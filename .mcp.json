@@ -2,7 +2,11 @@
   "mcpServers": {
     "supabase": {
       "type": "http",
-      "url": "https://mcp.supabase.com/mcp?features=docs,account,database,debugging,development,functions,branching,storage"
+      "url": "https://mcp.supabase.com/mcp?project_ref=thasvikhncxkztmxtqgd&features=docs,account,database,debugging,development,functions,branching,storage"
+    },
+    "expo": {
+      "type": "http",
+      "url": "https://mcp.expo.dev/mcp"
     }
   }
 }
