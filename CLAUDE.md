@@ -5,7 +5,8 @@ Mobile app built with **Expo (React Native)**, backed by **Supabase**, with **AW
 ## Stack
 - App: Expo + Expo Router, TypeScript
 - Backend: Supabase (Postgres, Auth, Storage, Edge Functions), managed via the Supabase CLI (`supabase/` folder) and the Supabase MCP server (`.mcp.json`)
-- Cloud: AWS via the AWS CLI / AWS MCP server
+- Supabase project: `scribe`, ref `thasvikhncxkztmxtqgd`, region `us-east-2` (Ohio)
+- Cloud: AWS via the AWS CLI / AWS MCP server, home region `us-east-2` (other regions are denied on this account)
 - Design: Apple Human Interface Guidelines — native feel first
 
 ## Project skills (`.claude/skills/`)
