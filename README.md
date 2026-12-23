@@ -2,4 +2,55 @@
 
 Scribe: a mobile second-brain app that captures screenshots, videos, slides, PDFs, AI chats and recordings, organizes them into areas, and lets you ask for and act on them later.
 
-Built with Expo (React Native) and Supabase. See CLAUDE.md for the stack and agent skills.
+Built with Expo (React Native) and Supabase, with AWS for background work. See `CLAUDE.md` for the stack and agent skills.
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `src/app` | Screens (Expo Router). `sign-in`, and the four tabs under `(tabs)` |
+| `src/components`, `src/providers`, `src/lib` | Glass, tab bar, toast and other shared pieces; sign-in, theme and toast state; tokens and helpers |
+| `packages/shared` | Code shared by the app, the Edge Functions and the workers: model IDs and queue message shapes |
+| `supabase/migrations`, `supabase/tests` | The database, its access rules, and the tests that prove one person cannot reach another's data |
+| `supabase/functions` | Edge Functions. `pipeline-ping` proves the Supabase → AWS → Supabase round trip |
+| `workers` | AWS Lambda functions and their SAM template (queue, dead-letter queue, dispatcher, durable worker) |
+| `docs/DEVIATIONS.md` | Where the build differs from the PRD or the design, and why |
+
+## Run the app
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in the two public Supabase values
+npx expo run:ios             # first build; add --device to pick your iPhone
+```
+
+Only the publishable key belongs in `.env.local`. Secret keys never go in the app.
+
+## Checks
+
+| Command | What it checks |
+| --- | --- |
+| `npm run typecheck` and `npm run lint` | Types and lint |
+| `npm test` | Unit tests: design tokens, sign-in and toast logic, queue messages, workers |
+| `npm run test:functions` | Edge Function tests (Deno) |
+| `supabase start` then `npm run test:db` | Migrations and row-level security, on a local database |
+| `npm run e2e` | Screen tests (Maestro) on a simulator, against the local database |
+| `npm run roundtrip` | Sends a test message through the deployed Edge Function and waits for the worker's answer |
+
+`src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
+
+### Screen tests
+
+The screen tests sign in with accounts that exist only on the local database (`supabase/local/test-users.json`).
+
+```bash
+supabase start
+npm run seed:local
+eval "$(node scripts/local-stack.mjs)"       # points the build at the local database
+EXPO_PUBLIC_E2E=1 npx expo run:ios --configuration Release
+npm run e2e
+```
+
+## Accounts
+
+Scribe is invitation only and sign-ups are off. Add a person in the Supabase dashboard under Authentication → Add user, with "Auto confirm user" on. Their profile row is created automatically.
