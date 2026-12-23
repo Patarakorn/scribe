@@ -3,7 +3,9 @@
 Mobile app built with **Expo (React Native)**, backed by **Supabase**, with **AWS** for extra infrastructure where needed.
 
 ## Stack
-- App: Expo + Expo Router, TypeScript
+- App: Expo SDK 58 + Expo Router, TypeScript. Routes in `src/app/`, code under `src/` (see `AGENTS.md` for Expo's agent rules)
+- Expo project: `@perce-mato/scribe` (ID `2c3a7d32-13e5-4aec-a05d-d348c502e07a`), linked in `app.json`
+- Supabase client: `src/lib/supabase.ts`, reading `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from `.env.local` (also set as EAS env vars)
 - Backend: Supabase (Postgres, Auth, Storage, Edge Functions), managed via the Supabase CLI (`supabase/` folder) and the Supabase MCP server (`.mcp.json`, scoped to the scribe project)
 - Expo MCP server (`.mcp.json`): docs, EAS builds and app screenshots for Claude
 - Supabase project: `scribe`, ref `thasvikhncxkztmxtqgd`, region `us-east-2` (Ohio)
@@ -21,6 +23,9 @@ Load the matching skill before starting work in its area:
 Skills from GitHub are pinned in `skills-lock.json`. Update them with `npx skills update -p`.
 
 ## Rules
-- Never commit secrets. Keep keys in `.env` (gitignored); only `EXPO_PUBLIC_` vars reach the client, so never put the Supabase service-role key there.
+- Never commit secrets. Keep keys in `.env` (gitignored); `EXPO_PUBLIC_` vars ship inside the app, so only the publishable key goes there, never a secret or service-role key.
 - Every Supabase table gets RLS enabled with explicit policies.
 - Schema changes go through `supabase migration new <name>`, never ad-hoc edits on the remote database.
+- Install packages with `npx @expo/agent-cli install <pkg>`, not npm directly.
+
+@AGENTS.md
