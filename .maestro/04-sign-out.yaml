@@ -1,0 +1,18 @@
+appId: com.percemato.scribe
+name: 04-sign-out
+---
+- launchApp
+- assertVisible: 'Hi, Perce'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: sign-out
+- assertVisible: 'Scribe is invitation only.'
+- assertNotVisible:
+    id: tab-ask
+
+# Signing out really ended the session: a restart still shows sign-in.
+- stopApp
+- launchApp
+- assertVisible: 'Scribe is invitation only.'

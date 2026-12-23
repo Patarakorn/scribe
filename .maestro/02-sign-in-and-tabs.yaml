@@ -1,0 +1,70 @@
+appId: com.percemato.scribe
+name: 02-sign-in-and-tabs
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- tapOn:
+    id: email
+- inputText: ${EMAIL}
+- tapOn:
+    id: password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: sign-in-button
+
+# iOS may offer to save the password after a first sign-in. It is a system sheet, not part of the app.
+- runFlow:
+    when:
+      visible: 'Save Password?'
+    commands:
+      - tapOn: 'Not Now'
+
+# Lands on Ask with the composer focused: the keyboard is up, so the bar is hidden.
+- assertVisible: 'Hi, Perce'
+- assertVisible: 'explore your memory'
+- assertVisible:
+    id: composer-input
+- assertNotVisible:
+    id: tab-areas
+- assertNotVisible:
+    id: capture-button
+
+# Putting the keyboard away brings the bar back.
+- tapOn: 'explore your memory'
+- assertVisible:
+    id: tab-ask
+- assertVisible:
+    id: capture-button
+
+- tapOn:
+    id: tab-areas
+- assertVisible: 'Areas'
+- assertVisible: 'Areas appear as you save.'
+- assertVisible:
+    id: capture-button
+
+- tapOn:
+    id: tab-reminders
+- assertVisible: 'Reminders'
+- assertVisible: 'Nothing due.'
+- assertVisible:
+    id: capture-button
+
+- tapOn:
+    id: tab-profile
+- assertVisible: 'Profile'
+- assertVisible: 'Perce Mato'
+- assertVisible: 'Sign out'
+- assertVisible:
+    id: capture-button
+
+- tapOn:
+    id: tab-ask
+- assertVisible: 'Hi, Perce'
+
+# Focusing the composer hides the bar again.
+- tapOn:
+    id: composer-input
+- assertNotVisible:
+    id: tab-areas

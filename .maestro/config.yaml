@@ -1,0 +1,11 @@
+# Screen tests for the M0 shell. Run them with `npm run e2e`, which builds nothing:
+# it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
+flows:
+  - '*.yaml'
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-wrong-password
+    - 02-sign-in-and-tabs
+    - 03-stays-signed-in
+    - 04-sign-out
