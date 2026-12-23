@@ -1,18 +1,70 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { DarkTheme, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { E2E } from '@/lib/env';
+import { queryClient } from '@/lib/query';
+import { palettes } from '@/lib/tokens';
+import { AuthProvider, useAuth } from '@/providers/auth';
+import { ThemeProvider } from '@/providers/theme';
+import { ToastProvider } from '@/providers/toast';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const BACKGROUND = palettes.standard.bg;
+const NAVIGATION_THEME = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: BACKGROUND, card: BACKGROUND, primary: palettes.standard.accent },
+};
+
+function Screens() {
+  const { loading, session } = useAuth();
+  const signedIn = Boolean(session);
+
+  // The splash stays up until the stored session has been read, so sign-in never flashes for a signed-in person.
+  useEffect(() => {
+    if (!loading) SplashScreen.hide();
+  }, [loading]);
+
+  if (loading) return null;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: BACKGROUND }, animation: 'fade' }}>
+      <Stack.Protected guard={signedIn}>
+        <Stack.Screen name="(tabs)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+      {/* Signed in only: with two open routes the router would pick the first by name, and sign-in must be the only one. */}
+      <Stack.Protected guard={E2E && signedIn}>
+        <Stack.Screen name="gallery" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: BACKGROUND }}>
+      <KeyboardProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <ThemeProvider>
+              <ToastProvider>
+                <NavigationTheme value={NAVIGATION_THEME}>
+                  <StatusBar style="light" />
+                  <Screens />
+                </NavigationTheme>
+              </ToastProvider>
+            </ThemeProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }
