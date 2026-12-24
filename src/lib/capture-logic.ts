@@ -44,6 +44,7 @@ const FLICK_MIN_DRAG = 12;
 
 /** Past 110 pt, or a quick flick down: a flick should not have to travel the whole way. */
 export function shouldCloseSheet(dragY: number, velocityY: number): boolean {
+  'worklet';
   if (dragY > SHEET_CLOSE_DRAG) return true;
   return dragY >= FLICK_MIN_DRAG && velocityY >= FLICK_VELOCITY;
 }

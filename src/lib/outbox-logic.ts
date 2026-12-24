@@ -5,6 +5,8 @@ import { CAPTURE_TYPES } from '@scribe/shared/items';
 import type { CaptureInput } from '@/lib/capture-logic';
 
 export type OutboxEntry = CaptureInput & {
+  /** Context typed on the card before the capture was sent. Saved once the server has the capture. */
+  note?: string;
   /** The server has the save. */
   created: boolean;
   /** The original and its thumbnail are in storage. */

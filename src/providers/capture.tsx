@@ -1,0 +1,525 @@
+import type { CaptureType } from '@scribe/shared/items';
+import * as Crypto from 'expo-crypto';
+import * as Haptics from 'expo-haptics';
+import { usePathname } from 'expo-router';
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import { batchDismissAfter, batchNoun, removedMessage, type BatchNoun } from '@/lib/batch-logic';
+import { captureName, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
+import { isOnline, useOnline } from '@/lib/connectivity';
+import { discardCapture } from '@/lib/files';
+import { prepareDocument, prepareImage } from '@/lib/image';
+import {
+  acceptReminder,
+  changeLibrary,
+  createArea,
+  deleteArea,
+  fileItem,
+  itemFromCapture,
+  readLibrary,
+  recordCorrection,
+  removeSaves,
+  retrySave,
+  saveContext,
+  useLibrary,
+  useLibraryRealtime,
+} from '@/lib/library';
+import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
+import { outbox } from '@/lib/outbox';
+import { newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import {
+  addReminder,
+  applyCapture,
+  applyFiled,
+  areaCreated,
+  correctionFor,
+  dismissAfter,
+  holdReview,
+  settlePlan,
+  startReview,
+  toggleArea,
+  wentOffline,
+  type ReviewChip,
+  type ReviewState,
+  type SettlePlan,
+} from '@/lib/review-logic';
+import { useAuth } from '@/providers/auth';
+import { useToast } from '@/providers/toast';
+
+export type PickedPicture = { uri: string; fileName?: string | null; mimeType?: string | null; type?: 'screenshot' | 'photo' };
+
+export type BatchState = {
+  itemIds: string[];
+  noun: BatchNoun;
+  /** The pictures as they were picked, shown until the saves have thumbnails of their own. */
+  thumbs: string[];
+  open: boolean;
+  reopened: boolean;
+  held: boolean;
+  offline: boolean;
+};
+
+export type AreaFormState = {
+  name: string;
+  emoji: string;
+  /** The save that goes into the new Area, when the sheet was opened from the review card. */
+  moveItemId: string | null;
+};
+
+export type AreaFormResult = 'ok' | 'exists' | 'failed';
+
+type CaptureApi = {
+  library: Library;
+  /** False until the library has been read once, from the phone or the server. */
+  libraryReady: boolean;
+  libraryFailed: boolean;
+  waiting: WaitingItem[];
+
+  sheetOpen: boolean;
+  step: CaptureStep;
+  openSheet: () => void;
+  closeSheet: () => void;
+  setStep: (step: CaptureStep) => void;
+
+  saveText: (type: 'note' | 'chat', text: string) => void;
+  savePictures: (pictures: PickedPicture[]) => void;
+  saveDocument: (document: { uri: string; name?: string | null }) => void;
+
+  review: ReviewState | null;
+  holdReviewCard: () => void;
+  pressReviewChip: (chip: ReviewChip) => void;
+  addReviewReminder: () => void;
+  setReviewNote: (note: string) => void;
+  finishReview: () => void;
+  undoReview: () => void;
+
+  batch: BatchState | null;
+  holdBatch: () => void;
+  toggleBatch: () => void;
+  moveBatchItem: (itemId: string, areaId: string) => void;
+  finishBatch: () => void;
+  undoBatch: () => void;
+
+  areaForm: AreaFormState | null;
+  openAreaForm: (prefill?: Partial<AreaFormState>) => void;
+  closeAreaForm: () => void;
+  submitAreaForm: (input: { name: string; emoji: string; coverStyle: 'painting' | 'print' | 'sketch' }) => Promise<AreaFormResult>;
+
+  retry: (item: ItemRow) => void;
+};
+
+const CaptureContext = createContext<CaptureApi | null>(null);
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const tick = () => {
+  if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+};
+
+/**
+ * Everything behind capture (PRD 6.2): the sheet, sending, the card that follows a save, and the
+ * library those saves land in. Screens draw what this holds and call it; they keep no capture state.
+ */
+export function CaptureProvider({ children }: { children: ReactNode }) {
+  const userId = useAuth().session?.user.id;
+  const toast = useToast();
+  const online = useOnline();
+  const pathname = usePathname();
+
+  const libraryQuery = useLibrary(userId);
+  const library = libraryQuery.data ?? EMPTY_LIBRARY;
+  useLibraryRealtime(userId);
+
+  const [entries, setEntries] = useState<readonly OutboxEntry[]>([]);
+  const [sheet, setSheet] = useState<{ open: boolean; step: CaptureStep }>({ open: false, step: 'home' });
+  const [review, setReview] = useState<ReviewState | null>(null);
+  const [batch, setBatch] = useState<BatchState | null>(null);
+  const [areaForm, setAreaForm] = useState<AreaFormState | null>(null);
+
+  // Callbacks registered once (the outbox, timers) read the latest values through these.
+  const toastRef = useRef(toast);
+  const pendingNotes = useRef(new Map<string, string>());
+  useEffect(() => {
+    toastRef.current = toast;
+  });
+
+  // ------------------------------------------------------------ the outbox
+
+  useEffect(() => {
+    if (!userId) return;
+    outbox.open(userId, {
+      onChange: (next) => setEntries([...next]),
+      onCreated: (entry, response) => {
+        changeLibrary(userId, (current) => {
+          // The server's own row may have arrived first; it is the better one.
+          const withItem = current.items.some((item) => item.id === entry.id) ? current : putItem(current, itemFromCapture(entry));
+          return response.area_ids.length > 0 ? setItemAreas(withItem, entry.id, response.area_ids) : withItem;
+        });
+        setReview((current) => (current?.itemId === entry.id ? applyCapture(current, response) : current));
+        const note = pendingNotes.current.get(entry.id) ?? entry.note;
+        pendingNotes.current.delete(entry.id);
+        if (note) void saveContext(entry.id, note);
+      },
+      onWaiting: (entry) => {
+        setReview((current) => (current?.itemId === entry.id ? wentOffline(current) : current));
+        setBatch((current) => (current?.itemIds.includes(entry.id) ? { ...current, offline: true } : current));
+      },
+      onRejected: (entry) => {
+        setReview((current) => (current?.itemId === entry.id ? null : current));
+        toastRef.current.show({ text: 'Couldn’t save that. Try again.' });
+      },
+      onOrphan: (id) => void removeSaves(userId, [id]),
+    });
+    return () => {
+      outbox.close();
+      setEntries([]);
+      setReview(null);
+      setBatch(null);
+      setAreaForm(null);
+      setSheet({ open: false, step: 'home' });
+    };
+  }, [userId]);
+
+  // Coming back online: say how many captures were waiting, then send them.
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) {
+      const message = reconnectMessage(waitingCount(outbox.entries()));
+      if (message) toastRef.current.show({ text: message });
+      outbox.flush();
+      setBatch((current) => (current?.offline ? { ...current, offline: false } : current));
+    }
+    wasOnline.current = online;
+  }, [online]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') outbox.flush();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const waiting: WaitingItem[] = entries
+    .filter((entry) => entry.waiting)
+    .map((entry) => ({ ...itemFromCapture(entry), areaIds: entry.created ? itemAreaIds(library, entry.id) : (entry.areaIds ?? []) }));
+
+  // ------------------------------------------------------------ closing the review card
+
+  const keepNote = (itemId: string, text: string) => {
+    const note = text.trim();
+    if (!note) return;
+    // Not created yet: the note travels with the capture. Otherwise it is saved now.
+    if (outbox.update(itemId, { note })) return;
+    if (outbox.entries().some((entry) => entry.id === itemId && !entry.created)) pendingNotes.current.set(itemId, note);
+    else void saveContext(itemId, note);
+  };
+
+  const createProposed = async (itemId: string, plan: Extract<SettlePlan, { kind: 'create' }>) => {
+    if (!userId) return;
+    // The pipeline may have filed it while the card was open.
+    if (itemAreaIds(readLibrary(userId), itemId).length > 0) return;
+    const made = await createArea(userId, { name: plan.proposal.name, emoji: plan.proposal.emoji, createdBy: 'ai' });
+    if (!made) {
+      if (plan.fallbackAreaId) void fileItem(userId, itemId, [plan.fallbackAreaId], 'ai');
+      return;
+    }
+    await fileItem(userId, itemId, [made.area.id], 'ai');
+    if (made.existed) return;
+    // Undo needs somewhere else to put the save.
+    const fallback = plan.fallbackAreaId ?? readLibrary(userId).areas.find((area) => area.id !== made.area.id)?.id ?? null;
+    toastRef.current.show({
+      text: `Created ${made.area.emoji} ${made.area.name}`,
+      actions: fallback
+        ? [
+            {
+              label: 'Undo',
+              onPress: () => {
+                void fileItem(userId, itemId, [fallback], 'ai').then(() => deleteArea(userId, made.area.id));
+              },
+            },
+          ]
+        : [],
+    });
+  };
+
+  /** Done, Skip, the ten seconds running out, or leaving the screen: whatever is still open is settled. */
+  const closeReview = (state: ReviewState) => {
+    setReview(null);
+    if (!userId) return;
+    keepNote(state.itemId, state.note);
+    if (state.phase === 'saving' || state.phase === 'offline') return;
+    const correction = correctionFor(state, library.areas);
+    if (correction) void recordCorrection(state.itemId, correction);
+    const plan = settlePlan(state);
+    if (plan.kind === 'file') void fileItem(userId, state.itemId, [plan.areaId], 'ai');
+    if (plan.kind === 'create') void createProposed(state.itemId, plan);
+  };
+
+  // The card leaves by itself after ten seconds, unless it was touched or a sheet is open over it.
+  const reviewDelay = review && !areaForm ? dismissAfter(review) : null;
+  const reviewRef = useRef(review);
+  useEffect(() => {
+    reviewRef.current = review;
+  });
+  const reviewKey = review ? `${review.itemId}:${review.phase}` : null;
+  useEffect(() => {
+    if (reviewDelay === null) return;
+    const timer = setTimeout(() => {
+      if (reviewRef.current) closeReview(reviewRef.current);
+    }, reviewDelay);
+    return () => clearTimeout(timer);
+    // The timer restarts only when the card itself changes, not on every keystroke in it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewDelay, reviewKey]);
+
+  // If the pipeline files an unsure save while its card is open, the card follows.
+  const filedIds = review?.phase === 'low' ? itemAreaIds(library, review.itemId) : [];
+  const filedKey = filedIds.join(',');
+  useEffect(() => {
+    if (filedKey) setReview((current) => (current ? applyFiled(current, filedKey.split(',')) : current));
+  }, [filedKey]);
+
+  // Cards belong to the screen they appeared on.
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (reviewRef.current) closeReview(reviewRef.current);
+    setBatch(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  // ------------------------------------------------------------ the batch card
+
+  const batchDelay = batch ? batchDismissAfter(batch) : null;
+  const batchKey = batch ? `${batch.itemIds[0]}:${batch.open}:${batch.reopened}` : null;
+  useEffect(() => {
+    if (batchDelay === null) return;
+    const timer = setTimeout(() => setBatch(null), batchDelay);
+    return () => clearTimeout(timer);
+  }, [batchDelay, batchKey]);
+
+  // ------------------------------------------------------------ capturing
+
+  /** A new capture settles whatever card is still showing. */
+  const begin = () => {
+    if (review) closeReview(review);
+    setBatch(null);
+    toast.dismiss();
+    setSheet({ open: false, step: 'home' });
+    tick();
+  };
+
+  const saveText: CaptureApi['saveText'] = (type, text) => {
+    if (!userId) return;
+    const draft = draftFromText(type, text);
+    const id = Crypto.randomUUID();
+    const connected = isOnline();
+    begin();
+    setReview(startReview({ itemId: id, type, thumbUri: null, online: connected }));
+    outbox.add(newEntry({ id, type, capturedAt: new Date().toISOString(), timezone: timeZone(), text: draft.text }, connected));
+  };
+
+  const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string }[], batchId: string | undefined) => {
+    const zone = timeZone();
+    void Promise.all(
+      files.map(async (file) => {
+        try {
+          const prepared = file.type === 'document' ? await prepareDocument(file.id, file.uri, file.name) : await prepareImage(file.id, file.uri, file.name);
+          // Undone while it was being converted.
+          if (outbox.wasCancelled(file.id)) {
+            discardCapture(file.id, true);
+            return true;
+          }
+          outbox.add(newEntry({ id: file.id, type: file.type, capturedAt: file.capturedAt, timezone: zone, file: prepared, batchId }, isOnline()));
+          return true;
+        } catch {
+          discardCapture(file.id, true);
+          setReview((current) => (current?.itemId === file.id ? null : current));
+          setBatch((current) => {
+            if (!current?.itemIds.includes(file.id)) return current;
+            const at = current.itemIds.indexOf(file.id);
+            const itemIds = current.itemIds.filter((id) => id !== file.id);
+            return itemIds.length > 0 ? { ...current, itemIds, thumbs: current.thumbs.filter((_, index) => index !== at) } : null;
+          });
+          return false;
+        }
+      }),
+    ).then((results) => {
+      const failed = results.filter((ok) => !ok).length;
+      if (failed > 0) toastRef.current.show({ text: failed === 1 ? 'Couldn’t read that file.' : `Couldn’t read ${failed} files.` });
+    });
+  };
+
+  const savePictures: CaptureApi['savePictures'] = (pictures) => {
+    if (!userId || pictures.length === 0) return;
+    const now = Date.now();
+    const zone = timeZone();
+    const files = pictures.map((picture, index) => {
+      const type = picture.type ?? pickedType(picture);
+      // A millisecond apart, so the pictures keep the order they were picked in.
+      const capturedAt = new Date(now + pictures.length - index).toISOString();
+      return { id: Crypto.randomUUID(), type, uri: picture.uri, name: captureName(type, picture.fileName, capturedAt, zone), capturedAt };
+    });
+    const connected = isOnline();
+    begin();
+    if (files.length === 1) {
+      setReview(startReview({ itemId: files[0].id, type: files[0].type, thumbUri: files[0].uri, online: connected }));
+      saveFiles(files, undefined);
+      return;
+    }
+    setBatch({
+      itemIds: files.map((file) => file.id),
+      noun: batchNoun(files.map((file) => file.type)),
+      thumbs: files.map((file) => file.uri),
+      open: false,
+      reopened: false,
+      held: false,
+      offline: !connected,
+    });
+    saveFiles(files, Crypto.randomUUID());
+  };
+
+  const saveDocument: CaptureApi['saveDocument'] = (document) => {
+    if (!userId) return;
+    const capturedAt = new Date().toISOString();
+    const id = Crypto.randomUUID();
+    const connected = isOnline();
+    begin();
+    setReview(startReview({ itemId: id, type: 'document', thumbUri: null, online: connected }));
+    saveFiles([{ id, type: 'document', uri: document.uri, name: captureName('document', document.name, capturedAt, timeZone()), capturedAt }], undefined);
+  };
+
+  // ------------------------------------------------------------ the review card's controls
+
+  const pressReviewChip: CaptureApi['pressReviewChip'] = (chip) => {
+    if (!review || !userId) return;
+    if (chip.kind !== 'area') {
+      setReview(holdReview(review));
+      setAreaForm({ name: review.proposal?.name ?? '', emoji: review.proposal?.emoji ?? '📁', moveItemId: review.itemId });
+      return;
+    }
+    const next = holdReview(toggleArea(review, chip.areaId));
+    setReview(next);
+    if (next.areaIds === review.areaIds) return;
+    if (next.phase === 'offline') outbox.update(review.itemId, { areaIds: next.areaIds });
+    else void fileItem(userId, review.itemId, next.areaIds, 'user');
+  };
+
+  const addReviewReminder = () => {
+    if (!review?.reminder || review.reminderAdded) return;
+    const reminderId = review.reminder.id;
+    setReview(holdReview(addReminder(review)));
+    void acceptReminder(reminderId).then((ok) => {
+      if (!ok) toastRef.current.show({ text: 'Couldn’t add the reminder. Try again.' });
+    });
+  };
+
+  const undoSaves = (itemIds: string[], message: string) => {
+    if (!userId) return;
+    const known = outbox.cancel(itemIds);
+    void removeSaves(userId, known);
+    toast.show({ text: message });
+  };
+
+  // ------------------------------------------------------------ the batch card's controls
+
+  const moveBatchItem: CaptureApi['moveBatchItem'] = (itemId, areaId) => {
+    if (!userId) return;
+    const before = itemAreaIds(library, itemId);
+    if (before.length === 1 && before[0] === areaId) return;
+    if (outbox.update(itemId, { areaIds: [areaId] })) return;
+    void fileItem(userId, itemId, [areaId], 'user');
+    const name = (id: string) => library.areas.find((area) => area.id === id)?.name;
+    const from = before.map(name).filter((value): value is string => Boolean(value));
+    const to = name(areaId);
+    if (from.length > 0 && to) void recordCorrection(itemId, { before: { areas: from }, after: { areas: [to] } });
+  };
+
+  // ------------------------------------------------------------ the New Area sheet
+
+  const submitAreaForm: CaptureApi['submitAreaForm'] = async (input) => {
+    if (!userId || !areaForm) return 'failed';
+    const moveItemId = areaForm.moveItemId;
+    const made = await createArea(userId, { ...input, createdBy: 'user' });
+    if (!made) return 'failed';
+    // From the Areas screen, a name that is taken is a mistake to point out. From the card, it is where the save goes.
+    if (made.existed && !moveItemId) return 'exists';
+    setAreaForm(null);
+    if (moveItemId) {
+      setReview((current) => (current?.itemId === moveItemId ? areaCreated(current, made.area.id) : current));
+      if (!outbox.update(moveItemId, { areaIds: [made.area.id] })) void fileItem(userId, moveItemId, [made.area.id], 'user');
+      return 'ok';
+    }
+    toast.show({
+      text: `Created ${made.area.emoji} ${made.area.name}`,
+      actions: [{ label: 'Undo', onPress: () => void deleteArea(userId, made.area.id) }],
+    });
+    return 'ok';
+  };
+
+  const api: CaptureApi = {
+    library,
+    libraryReady: libraryQuery.data !== undefined,
+    libraryFailed: libraryQuery.isError && libraryQuery.data === undefined,
+    waiting,
+
+    sheetOpen: sheet.open,
+    step: sheet.step,
+    openSheet: () => {
+      toast.dismiss();
+      setSheet({ open: true, step: 'home' });
+    },
+    closeSheet: () => setSheet((current) => ({ ...current, open: false })),
+    setStep: (step) => setSheet((current) => ({ ...current, step })),
+
+    saveText,
+    savePictures,
+    saveDocument,
+
+    review,
+    holdReviewCard: () => setReview((current) => (current ? holdReview(current) : current)),
+    pressReviewChip,
+    addReviewReminder,
+    setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
+    finishReview: () => {
+      if (review) closeReview(review);
+    },
+    undoReview: () => {
+      if (!review) return;
+      setReview(null);
+      undoSaves([review.itemId], 'Removed');
+    },
+
+    batch,
+    holdBatch: () => setBatch((current) => (current && !current.held ? { ...current, held: true } : current)),
+    toggleBatch: () => setBatch((current) => (current ? { ...current, open: !current.open, reopened: current.reopened || current.open, held: true } : current)),
+    moveBatchItem,
+    finishBatch: () => setBatch(null),
+    undoBatch: () => {
+      if (!batch) return;
+      setBatch(null);
+      undoSaves(batch.itemIds, removedMessage(batch.itemIds.length, batch.noun));
+    },
+
+    areaForm,
+    openAreaForm: (prefill) => setAreaForm({ name: '', emoji: '📁', moveItemId: null, ...prefill }),
+    closeAreaForm: () => setAreaForm(null),
+    submitAreaForm,
+
+    retry: (item) => {
+      if (!userId) return;
+      void retrySave(userId, item).then((ok) => {
+        if (!ok) toastRef.current.show({ text: 'Couldn’t try again. Check your connection.' });
+      });
+    },
+  };
+
+  return <CaptureContext value={api}>{children}</CaptureContext>;
+}
+
+export function useCapture(): CaptureApi {
+  const api = use(CaptureContext);
+  if (!api) throw new Error('useCapture must be used inside CaptureProvider');
+  return api;
+}

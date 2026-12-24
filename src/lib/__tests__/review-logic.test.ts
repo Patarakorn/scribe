@@ -30,7 +30,7 @@ const response = (over: Partial<CaptureResponse> = {}): CaptureResponse => ({
   id: 'i1',
   status: 'queued',
   area_ids: ['fun'],
-  triage: { kind: 'list', areas: [{ area_id: 'fun', confidence: 0.86 }], new_area: null, reminder: null },
+  triage: { kind: 'screenshot', areas: [{ area_id: 'fun', confidence: 0.86 }], new_area: null, reminder: null },
   reminder: null,
   ...over,
 });
