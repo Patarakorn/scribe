@@ -80,6 +80,21 @@ describe('rewrite', () => {
     expect(t.store.table('actionables')).toEqual([{ id: 'x1', item_id: ITEM, user_id: USER, ord: 0, text: 'Buy tofu instead', user_edited: true }]);
   });
 
+  it('keeps the picture a link save opened with, and its words', async () => {
+    const hero = { path: `${USER}/${ITEM}/lead.jpg`, caption: null, focus: null };
+    const t = setup({
+      type: 'reel',
+      title: 'Tsukemen worth the queue',
+      raw_text: 'Tsukemen worth the queue\n\nThree shops near Tokyo Station.\n\nRokurinsha opens at 7:30.\n\nGo before ten.',
+      article: { ...OLD_ARTICLE, hero },
+    });
+    await runRewrite(job, async () => t.deps);
+    const article = t.item().article as { hero: unknown; blocks: { text: string }[] };
+    expect(t.item()).toMatchObject({ title: 'Tsukemen worth the queue', dek: 'Three shops near Tokyo Station.', view: 'article' });
+    expect(article.hero).toEqual(hero);
+    expect(article.blocks.map((entry) => entry.text)).toEqual(['With your note in mind: Ana is vegetarian', 'Rokurinsha opens at 7:30.', 'Go before ten.']);
+  });
+
   it('keeps the old article and stops "Rewriting…" when the model cannot be reached', async () => {
     const t = setup({}, {}, { understand: async () => Promise.reject(new Error('responses request failed with 503')) });
     expect(await runRewrite(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'failed' });

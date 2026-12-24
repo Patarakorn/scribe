@@ -59,6 +59,9 @@ describe('storedName', () => {
     expect(storedName({ ...base, type: 'chat', source_url: 'https://chat.example/share/1' }, tz)).toBe('AI chat link, Dec 18');
     expect(storedName({ ...base, type: 'recording' }, tz)).toBe('Recording Dec 18');
     expect(storedName({ ...base, type: 'photo' }, tz)).toBe('Photo, Dec 18');
+    // With no file name, a save that has been read goes by its title, as the design's Files does.
+    expect(storedName({ ...base, type: 'reel', title: ' Tsukemen, explained ' }, tz)).toBe('Tsukemen, explained');
+    expect(storedName({ ...base, type: 'recording', title: 'Lecture 14' }, tz)).toBe('Recording Dec 18');
   });
 
   it('dates in the person’s own time zone', () => {

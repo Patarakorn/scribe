@@ -41,9 +41,9 @@ const FILTER_OF: Record<ItemType, Exclude<AreaFilter, 'all'>> = {
 export const areaFilterLabel = (filter: AreaFilter): string => FILTER_LABELS[filter];
 export const areaFilterOf = (type: ItemType): Exclude<AreaFilter, 'all'> => FILTER_OF[type];
 
-type Named = { type: ItemType; original_name: string | null; source_url: string | null; captured_at: string };
+type Named = { type: ItemType; original_name: string | null; source_url: string | null; captured_at: string; title?: string | null };
 
-/** The name a save is kept under: its file name, or what it is and the day it was saved. */
+/** The name a save is kept under: its file name, else its title, else what it is and the day it was saved. */
 export function storedName(item: Named, timeZone: string): string {
   const date = shortDate(new Date(item.captured_at), timeZone);
   if (item.type === 'note') return `Typed note, ${date}`;
@@ -51,7 +51,7 @@ export function storedName(item: Named, timeZone: string): string {
   const name = item.original_name?.trim();
   if (name) return name;
   if (item.type === 'recording') return `Recording ${date}`;
-  return `${typeLabel(item.type)}, ${date}`;
+  return item.title?.trim() || `${typeLabel(item.type)}, ${date}`;
 }
 
 type Dated = { type: ItemType; captured_at: string };

@@ -125,10 +125,12 @@ export async function regenerateCover(job: CoverJob, deps: PipelineDeps): Promis
   await deps.db.update('job_log', { id: job.job_id }, { status: 'running' });
   const holding = { ...mine, cover_job_id: job.job_id };
   try {
-    const result = await paintInto(area, job.user_id, COVER_ALTERNATES, deps);
+    // An Area that never had a cover gets one picture, like the one that comes with a first save.
+    const first = !area.cover_path;
+    const result = await paintInto(area, job.user_id, first ? 1 : COVER_ALTERNATES, deps);
     await deps.db.update('areas', holding, {
       cover_path: result.paths[0],
-      cover_alternates: result.paths,
+      ...(first ? {} : { cover_alternates: result.paths }),
       cover_style: result.style,
       cover_focus: result.focus,
       cover_status: 'ready',

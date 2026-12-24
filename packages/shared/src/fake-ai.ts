@@ -166,7 +166,14 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
   const match = fixture(input.type, input.width, input.height);
   const key = keyOf(input.areas, match.area.name);
   const filed = key ? { areas: [key], new_area: null } : { areas: [], new_area: { name: match.area.name, emoji: match.area.emoji } };
-  if (match === PHOTO) return { ...empty, ...filed, title: 'Photo', view: 'media_only' };
+  if (match === PHOTO) {
+    // Words came with the save (a link's text, a seeded library): write the article from them.
+    const parts = input.rawText.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length === 0 || parts[0].startsWith('Scene:')) return { ...empty, ...filed, title: 'Photo', view: 'media_only' };
+    const [title, ...rest] = parts;
+    const dek = rest.length > 1 && rest[0].length <= 160 ? rest[0] : null;
+    return { ...empty, ...filed, title: title.split('\n')[0].slice(0, 120), dek, view: 'article', blocks: (dek ? rest.slice(1) : rest).map((part) => block('p', part)) };
+  }
   if (match === FIXTURES['900x1948']) {
     return {
       ...empty,

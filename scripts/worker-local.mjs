@@ -5,6 +5,7 @@
 //
 // The worker is TypeScript, so it is bundled first, the same way SAM bundles the Lambda.
 import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { assertLocal, localStack } from './local-stack.mjs';
@@ -24,4 +25,9 @@ await build({
 const { url, secretKey } = localStack();
 assertLocal(url);
 const { runLocalWorker } = await import(pathToFileURL(outfile).href);
-await runLocalWorker({ supabaseUrl: url, serviceKey: secretKey, once: process.argv.includes('--once') });
+
+// Local runs paint nothing: covers come from the stand-in pictures in fixtures/m2/covers, by style.
+const styleOf = (prompt) => (/sketch/i.test(prompt) ? 'sketch' : /poster|print/i.test(prompt) ? 'print' : 'painting');
+const samplePicture = async (prompt, index) => new Uint8Array(await readFile(`${root}fixtures/m2/covers/${styleOf(prompt)}-${index % 4}.jpg`));
+
+await runLocalWorker({ supabaseUrl: url, serviceKey: secretKey, once: process.argv.includes('--once'), samplePicture });

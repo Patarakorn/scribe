@@ -293,7 +293,13 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
-  const today = localDate(deps.now(), input.timezone);
+  // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
+  const zone = knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
+  if (profile && profile.timezone !== zone) {
+    const moved = await user.update(`profiles?id=eq.${userId}`, { timezone: zone });
+    if (!moved.ok) console.error('could not keep the time zone', { status: moved.status });
+  }
+  const today = localDate(deps.now(), zone);
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
@@ -550,6 +556,15 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
   return json({ id, status: 'rewriting' });
 }
 
+function knownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function cover(context: Context, areaId: string): Promise<Response> {
   const { user, server, userId, deps } = context;
   const [found, profile] = await Promise.all([
@@ -603,8 +618,10 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   const [itemsResult, linksResult, areasResult] = await Promise.all([
     user.select(`items?select=id,type,title,dek&id=in.(${ids})&deleted_at=is.null`),
     user.select(`item_areas?select=item_id,area_id&item_id=in.(${ids})`),
-    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select('areas?select=id,name,emoji,sort&deleted_at=is.null&order=sort.asc,created_at.asc'),
   ]);
+  // An Area Scribe makes goes after the ones the person already has.
+  const lastSort = areasResult.rows.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0);
   let areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
   const live = new Set(areas.map((area) => area.id));
   const housed = new Set(linksResult.rows.filter((link) => live.has(String(link.area_id))).map((link) => String(link.item_id)));
@@ -650,7 +667,7 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   if (plan.home && 'create' in plan.home) {
     const proposal = plan.home.create;
     const id = deps.uuid();
-    const made = await user.insert('areas', { id, user_id: userId, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting' });
+    const made = await user.insert('areas', { id, user_id: userId, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort: lastSort + 1 });
     if (made.ok) {
       created = { id, ...proposal };
       homeId = id;
@@ -687,5 +704,7 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
     console.error('refile could not file the saves', { area_id: areaId, status: written.status });
     return json({ error: 'try again' }, 500);
   }
+  // An Area made here already holds saves: its first cover is painted now. Never this call's problem.
+  if (created) await cover(context, created.id).catch(() => null);
   return json({ moves, created });
 }

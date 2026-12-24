@@ -162,6 +162,18 @@ describe('Regenerate cover', () => {
     expect(t.store.table('job_log')[0]).toMatchObject({ status: 'done', model: 'stand-in' });
   });
 
+  it('paints one picture when the Area has never had a cover', async () => {
+    // Asked for by the app when a save is filed by hand into an Area with a plain cover.
+    const t = setup({ areas: [claimed({ cover_path: null })], job_log: [queued] });
+    expect(await regenerateCover(coverJob, t.deps)).toEqual({ status: 'ready' });
+    expect(t.paint.mock.calls[0][0].count).toBe(1);
+    expect(t.covers()).toHaveLength(1);
+    expect(t.fun()).toMatchObject({ cover_status: 'ready', cover_job_id: null });
+    expect(t.fun().cover_path).toBeTruthy();
+    // Nothing to choose from until Regenerate cover is asked for.
+    expect(t.fun().cover_alternates ?? []).toEqual([]);
+  });
+
   it('does nothing for a job that no longer holds the claim', async () => {
     const t = setup({ areas: [claimed({ cover_job_id: 'a-newer-job' })], job_log: [queued] });
     expect(await regenerateCover(coverJob, t.deps)).toEqual({ status: 'skipped' });

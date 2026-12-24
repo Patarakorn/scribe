@@ -37,6 +37,7 @@ type Item = {
   status: string;
   raw_text: string | null;
   context_note: string | null;
+  article?: { hero?: { path: string; focus: string | null } | null } | null;
   title: string | null;
   title_edited: boolean;
   dek: string | null;
@@ -51,7 +52,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -172,7 +173,10 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       height: item.original_height,
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
-    const hero = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
+    // A rewrite never loses the picture the article already opened with.
+    const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
+    const kept = options.again && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
+    const hero = saved ?? kept;
     const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero });
     if (!result) throw new Error('understand answer was not usable');
 
@@ -256,7 +260,7 @@ export async function fail(job: Job, deps: PipelineDeps, message: string, detail
 
 // ------------------------------------------------------------------ settle (PRD 6.13, "when nothing fits")
 
-type AreaRow = AreaRef & { created_by?: string };
+type AreaRow = AreaRef & { created_by?: string; sort?: number };
 
 /**
  * Decides where the save lives once it has been read.
@@ -298,7 +302,7 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
 }
 
 async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Understood): Promise<void> {
-  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji' });
+  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,sort' });
   let live = await liveAreas();
   let targets = understood.area_ids.filter((id) => live.some((area) => area.id === id));
 
@@ -313,7 +317,9 @@ async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood
       if (!home) {
         const id = crypto.randomUUID();
         try {
-          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting' });
+          // After the Areas the person already has, not among them.
+          const sort = live.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0) + 1;
+          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort });
           home = { id, ...proposal };
         } catch (error) {
           // The app created the same Area a moment ago (the unique index refused ours): use theirs.

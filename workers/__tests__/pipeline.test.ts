@@ -19,6 +19,7 @@ const area = (n: number, name: string, emoji: string, over: Row = {}) => ({
   name,
   emoji,
   created_by: 'user',
+  sort: n - 1,
   deleted_at: null,
   ...over,
 });
@@ -257,7 +258,8 @@ describe('when nothing fits', () => {
     await t.run();
     expect(t.waits).toEqual([SETTLE_AFTER_SECONDS - 4]);
     const created = t.table('areas').find((row) => row.name === 'Hosting')!;
-    expect(created).toMatchObject({ user_id: USER, emoji: '🍲', created_by: 'ai', cover_style: 'painting' });
+    // After the six Areas the person has (0 to 5), not among them.
+    expect(created).toMatchObject({ user_id: USER, emoji: '🍲', created_by: 'ai', cover_style: 'painting', sort: 6 });
     expect(t.table('item_areas')).toEqual([{ item_id: ITEM, area_id: created.id, user_id: USER, assigned_by: 'ai' }]);
     expect(t.saved().status).toBe('ready');
   });

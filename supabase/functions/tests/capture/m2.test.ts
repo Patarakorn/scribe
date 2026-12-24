@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 
 import { handleCapture } from '../../capture/handler.ts';
-import { backend, FUN, ITEM, post, SCHOOL, TOKEN_A, TOKEN_B, USER_A, USER_B } from './backend.ts';
+import { backend, FUN, ITEM, note, post, SCHOOL, TOKEN_A, TOKEN_B, USER_A, USER_B } from './backend.ts';
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 const THEIRS = 'a0000009-0000-4000-8000-000000000000';
@@ -207,6 +207,12 @@ Deno.test('refile: when nothing fits it creates the proposed Area, but never the
   const made = b.tables.areas.find((area) => area.name === 'Hosting')!;
   assertEquals({ user_id: made.user_id, emoji: made.emoji, created_by: made.created_by, cover_style: made.cover_style }, { user_id: USER_A, emoji: '🍲', created_by: 'ai', cover_style: 'painting' });
   assertEquals(body, { moves: [{ item_id: ITEM, area_id: made.id }], created: { id: made.id, name: 'Hosting', emoji: '🍲' } });
+  // The new Area goes after the ones the person still has (School 1, Sports 2), not among them.
+  assertEquals(made.sort, 3);
+  // It holds a save already, so its first cover is asked for straight away.
+  const covers = b.tables.job_log.filter((row) => row.stage === 'cover');
+  assertEquals(covers.map((row) => ({ area_id: row.area_id, status: row.status })), [{ area_id: made.id, status: 'queued' }]);
+  assertEquals(made.cover_status, 'painting');
 
   const same = seeded([saved()], { triage: { body: () => ({ moves: [{ save: 's1', area: null }], new_area: { name: ' fun ', emoji: '🎈' } }) } });
   deleted(same);
@@ -245,4 +251,18 @@ Deno.test('refile: only for an Area of the caller’s that is deleted, and only 
   assertEquals(body.moves.map((move: { item_id: string }) => move.item_id), [ITEM]);
   assertEquals(b.tables.item_areas.some((row) => row.item_id === ITEM_2), false);
   assert(TOKEN_A.length > 0);
+});
+
+// ------------------------------------------------------------------ the person's time zone
+
+Deno.test('create: the phone’s time zone becomes the person’s, so saves are dated where they live', async () => {
+  const b = backend();
+  const response = await handleCapture(post(note({ timezone: 'Asia/Bangkok' })), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals(b.tables.profiles.find((row) => row.id === USER_A)!.timezone, 'Asia/Bangkok');
+  assertEquals(b.tables.profiles.find((row) => row.id === USER_B)!.timezone, 'UTC', 'nobody else’s moves');
+
+  const odd = backend();
+  await handleCapture(post(note({ timezone: 'Not/AZone' })), odd.deps);
+  assertEquals(odd.tables.profiles.find((row) => row.id === USER_A)!.timezone, 'America/New_York', 'a zone the clock does not know is not kept');
 });
