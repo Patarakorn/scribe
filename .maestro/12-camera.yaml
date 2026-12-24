@@ -12,9 +12,13 @@ name: 12-camera
 - tapOn: 'Not now'
 - assertVisible: 'AI chat'
 
+# Continue hands over to the system's own question.
 - tapOn:
     id: source-camera
 - tapOn: 'Continue'
+- tapOn:
+    text: 'Allow'
+    optional: true
 - assertVisible: 'Cancel'
 - tapOn:
     id: camera-cancel

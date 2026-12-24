@@ -74,6 +74,7 @@ type CaptureApi = {
   /** False until the library has been read once, from the phone or the server. */
   libraryReady: boolean;
   libraryFailed: boolean;
+  reloadLibrary: () => void;
   waiting: WaitingItem[];
 
   sheetOpen: boolean;
@@ -274,10 +275,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
   // If the pipeline files an unsure save while its card is open, the card follows.
   const filedIds = review?.phase === 'low' ? itemAreaIds(library, review.itemId) : [];
-  const filedKey = filedIds.join(',');
-  useEffect(() => {
-    if (filedKey) setReview((current) => (current ? applyFiled(current, filedKey.split(',')) : current));
-  }, [filedKey]);
+  if (review && filedIds.length > 0) setReview(applyFiled(review, filedIds));
 
   // Cards belong to the screen they appeared on.
   const lastPath = useRef(pathname);
@@ -306,7 +304,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     if (review) closeReview(review);
     setBatch(null);
     toast.dismiss();
-    setSheet({ open: false, step: 'home' });
+    // The step stays as it is while the sheet shrinks away; opening it again starts from the sources.
+    setSheet((current) => ({ ...current, open: false }));
     tick();
   };
 
@@ -462,6 +461,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     library,
     libraryReady: libraryQuery.data !== undefined,
     libraryFailed: libraryQuery.isError && libraryQuery.data === undefined,
+    reloadLibrary: () => void libraryQuery.refetch(),
     waiting,
 
     sheetOpen: sheet.open,

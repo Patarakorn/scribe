@@ -3,7 +3,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { NO_CONNECTION, signInErrorMessage } from '@/lib/auth-logic';
-import { queryClient } from '@/lib/query';
+import { clearCache } from '@/lib/query';
 import { supabase } from '@/lib/supabase';
 
 type Auth = {
@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       // Nothing from one account may be shown to the next.
-      if (!next) queryClient.clear();
+      if (!next) clearCache();
     });
     return () => {
       live = false;

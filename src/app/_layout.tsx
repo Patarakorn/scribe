@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { DarkTheme, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { E2E } from '@/lib/env';
-import { queryClient } from '@/lib/query';
+import { persistOptions, queryClient } from '@/lib/query';
 import { palettes } from '@/lib/tokens';
 import { AuthProvider, useAuth } from '@/providers/auth';
 import { ThemeProvider } from '@/providers/theme';
@@ -52,7 +52,8 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: BACKGROUND }}>
       <KeyboardProvider>
-        <QueryClientProvider client={queryClient}>
+        {/* What was last loaded is kept on the phone, so the app opens with content and works offline. */}
+        <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
           <AuthProvider>
             <ThemeProvider>
               <ToastProvider>
@@ -63,7 +64,7 @@ export default function RootLayout() {
               </ToastProvider>
             </ThemeProvider>
           </AuthProvider>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>
   );
