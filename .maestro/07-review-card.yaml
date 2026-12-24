@@ -36,8 +36,10 @@ name: 07-review-card
 - tapOn:
     id: tab-areas
 # The new Area is the last card, so bring it up from behind the tab bar.
+# (A plain "swipe up" starts on the tab bar and moves nothing.)
 - swipe:
-    direction: UP
+    start: 50%, 60%
+    end: 50%, 20%
 - assertVisible: 'Hosting'
 - tapOn: 'Hosting'
 - extendedWaitUntil:
