@@ -153,7 +153,7 @@ function restClient(settings: Settings, fetchImpl: typeof fetch, identity: { tok
 }
 
 type Rest = ReturnType<typeof restClient>;
-type Context = { settings: Settings; deps: CaptureDeps; userId: string; token: string; user: Rest; server: Rest };
+type Context = { settings: Settings; deps: CaptureDeps; userId: string; token: string; user: Rest; server: Rest; authMs: number; bodyMs: number };
 
 export async function handleCapture(request: Request, deps: CaptureDeps): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { Allow: 'POST' });
@@ -169,6 +169,7 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
   }
 
   // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+  const authStarted = performance.now();
   let userId: string | undefined;
   try {
     const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, {
@@ -181,7 +182,9 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     return json({ error: 'try again' }, 503);
   }
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
+  const authMs = performance.now() - authStarted;
 
+  const bodyStarted = performance.now();
   let body: unknown;
   try {
     const raw = await request.text();
@@ -200,6 +203,8 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     token,
     user: restClient(settings, deps.fetch, { token }),
     server: restClient(settings, deps.fetch, 'server'),
+    authMs,
+    bodyMs: performance.now() - bodyStarted,
   };
   try {
     switch (parsed.data.action) {
@@ -209,9 +214,13 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await uploaded(context, parsed.data.id);
       case 'retry':
         return await retry(context, parsed.data.id);
+      case 'warm':
+        // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
+        await context.user.select('areas?select=id&limit=1');
+        return json({ ok: true });
     }
   } catch (error) {
-    console.error('capture failed', { action: parsed.data.action, item_id: parsed.data.id, name: (error as Error).name });
+    console.error('capture failed', { action: parsed.data.action, item_id: 'id' in parsed.data ? parsed.data.id : null, name: (error as Error).name });
     return json({ error: 'try again' }, 500);
   }
 }
@@ -246,6 +255,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   if (input.batch_id) row.import_batch_id = input.batch_id;
 
   // The save itself and what triage needs to know, together.
+  const saveStarted = performance.now();
   const [inserted, areasResult, profileResult, goalsResult, correctionsResult] = await Promise.all([
     user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
     user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
@@ -265,6 +275,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const today = localDate(deps.now(), input.timezone);
 
   const started = deps.now().getTime();
+  const triageStarted = performance.now();
   const outcome = await triage(context, input, {
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
@@ -273,6 +284,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     link,
   });
   const result: TriageResult | null = outcome.result && !suggestions ? { ...outcome.result, reminder: null } : outcome.result;
+  const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
   const chosen = (input.area_ids ?? []).filter((id) => areas.some((area) => area.id === id));
@@ -308,13 +320,27 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   if (areasWrite && !areasWrite.ok) console.error('could not file the save', { item_id: input.id, status: areasWrite.status });
   if (reminderWrite && !reminderWrite.ok) console.error('could not suggest a reminder', { item_id: input.id, status: reminderWrite.status });
 
-  return json({
-    id: input.id,
-    status: queued ? 'queued' : 'failed',
-    area_ids: areasWrite && !areasWrite.ok ? [] : filed,
-    triage: result,
-    reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
-  });
+  // Where the time went, for the 2-second budget on the card. Durations only.
+  const ms = (value: number) => Math.max(0, Math.round(value));
+  const timing = [
+    `auth;dur=${ms(context.authMs)}`,
+    `body;dur=${ms(context.bodyMs)}`,
+    `save;dur=${ms(triageStarted - saveStarted)}`,
+    `triage;dur=${ms(writeStarted - triageStarted)}`,
+    `write;dur=${ms(performance.now() - writeStarted)}`,
+  ].join(', ');
+
+  return json(
+    {
+      id: input.id,
+      status: queued ? 'queued' : 'failed',
+      area_ids: areasWrite && !areasWrite.ok ? [] : filed,
+      triage: result,
+      reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
+    },
+    200,
+    { 'Server-Timing': timing },
+  );
 }
 
 /** The same capture sent again (a retry after a dropped connection): answer from what is stored. */

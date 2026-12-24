@@ -79,9 +79,12 @@ const rest = async (path, init = {}) => {
   if (!response.ok) throw new Error(`${init.method ?? 'GET'} ${path.split('?')[0]} failed with ${response.status}`);
   return response.status === 204 || init.headers?.Prefer === 'return=minimal' ? null : response.json();
 };
+// The app asks for the function to run next to the database (src/lib/capture-api.ts), so the timing does too.
+// SCRIBE_FN_REGION=none shows what it costs to let Supabase pick the region nearest the caller.
+const region = local || process.env.SCRIBE_FN_REGION === 'none' ? null : (process.env.SCRIBE_FN_REGION ?? 'us-east-2');
 const capture = async (body) => {
-  const response = await fetch(`${url}/functions/v1/capture`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  return { status: response.status, body: await response.json().catch(() => ({})) };
+  const response = await fetch(`${url}/functions/v1/capture`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', ...(region ? { 'x-region': region } : {}) }, body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json().catch(() => ({})), timing: response.headers.get('server-timing'), ranIn: response.headers.get('x-sb-edge-region') };
 };
 const upload = async (bucket, path, bytes) => {
   const response = await fetch(`${url}/storage/v1/object/${bucket}/${path}`, { method: 'POST', headers: { ...auth, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: bytes });
@@ -97,7 +100,8 @@ function prepare(fixture) {
   const sips = (args, target) => execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80', ...args, source, '--out', target], { stdio: 'ignore' });
   sips([], out('original'));
   sips(['-Z', '256'], out('thumb'));
-  sips(['-Z', '768'], out('triage'));
+  // The app's triage picture: 640 px on the long edge at quality 60 (src/lib/image.ts, src/lib/image-logic.ts).
+  execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '60', '-Z', '640', source, '--out', out('triage')], { stdio: 'ignore' });
   const size = execFileSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', out('original')], { encoding: 'utf8' });
   return {
     original: readFileSync(out('original')),
@@ -148,6 +152,13 @@ try {
   console.log(`Signed in. ${areas.length} Areas. ${local ? 'Local stack, stand-in model.' : 'Hosted project, real models.'}\n`);
 
   // ---------------------------------------------------------------- grocery screenshot
+  // Opening the capture sheet wakes the function (src/lib/capture-api.ts, warmCapture). Choosing a picture then takes
+  // a person at least a couple of seconds, so the save that follows finds it awake.
+  const warmStarted = performance.now();
+  const warm = await capture({ action: 'warm' });
+  console.log(`Sheet opened: warm-up answered ${warm.status} in ${Math.round(performance.now() - warmStarted)} ms`);
+  await sleep(2000);
+
   console.log(`Grocery screenshot, ${runs} run${runs === 1 ? '' : 's'}`);
   const triageTimes = [];
   const readyTimes = [];
@@ -158,8 +169,12 @@ try {
     triageTimes.push(answer.ms);
     readyTimes.push(done.ms);
     console.log(`  run ${run}: card ${Math.round(answer.ms)} ms, ready ${Math.round(done.ms)} ms, Area ${area ?? 'none'}, reminder ${answer.body.reminder ? 'yes' : 'no'}, view ${done.view ?? '-'}`);
+    // The function's own account of the card's time: checking the session, saving, the triage model, writing the result.
+    if (answer.timing) console.log(`         inside capture: ${answer.timing.replaceAll(';dur=', ' ').replaceAll(',', ' ms,')} ms${answer.ranIn ? `, ran in ${answer.ranIn}` : ''}`);
     check(answer.status === 200 && queued.status === 200, `run ${run}: capture accepted the save and queued it`);
-    check(Boolean(area), `run ${run}: the card has an Area`);
+    // Filed where Scribe is sure, or a new Area put forward when nothing fits: either way the card names an Area.
+    const proposed = answer.body.triage?.new_area?.name;
+    check(Boolean(area) || Boolean(proposed), `run ${run}: the card has an Area (${area ? `filed in ${area}` : proposed ? `proposes new Area "${proposed}"` : 'none'})`);
     check(Boolean(answer.body.reminder?.title), `run ${run}: the card has a suggested reminder`);
     check(done.status === 'ready', `run ${run}: the save became ready (${done.status})`);
     if (!local) {

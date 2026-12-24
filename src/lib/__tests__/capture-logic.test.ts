@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   SOURCES,
+  WARM_EVERY_MS,
   buildCreate,
   canSaveText,
   captureName,
@@ -10,6 +11,7 @@ import {
   pickedType,
   rawName,
   shouldCloseSheet,
+  shouldWarm,
   typeIcon,
 } from '@/lib/capture-logic';
 
@@ -134,5 +136,19 @@ describe('the request sent to capture', () => {
     );
     expect(JSON.stringify(request)).not.toContain('file://');
     expect(CaptureRequest.safeParse(request).success).toBe(true);
+  });
+});
+
+describe('warming the capture function when the sheet opens', () => {
+  it('warms the first time', () => {
+    expect(shouldWarm(null, 1_000)).toBe(true);
+  });
+
+  it('does not warm again while the last warm-up is still fresh', () => {
+    expect(shouldWarm(1_000, 1_000 + WARM_EVERY_MS - 1)).toBe(false);
+  });
+
+  it('warms again once the function may have gone idle', () => {
+    expect(shouldWarm(1_000, 1_000 + WARM_EVERY_MS)).toBe(true);
   });
 });

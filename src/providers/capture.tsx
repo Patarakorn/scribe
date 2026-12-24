@@ -6,6 +6,7 @@ import { createContext, use, useEffect, useRef, useState, type ReactNode } from 
 import { AppState } from 'react-native';
 
 import { batchDismissAfter, batchNoun, removedMessage, type BatchNoun } from '@/lib/batch-logic';
+import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
@@ -471,6 +472,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
       dismissKeyboard();
       toast.dismiss();
+      warmCapture();
       setSheet({ open: true, step: 'home' });
     },
     closeSheet: () => setSheet((current) => ({ ...current, open: false })),

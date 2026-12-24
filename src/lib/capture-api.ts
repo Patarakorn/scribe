@@ -1,12 +1,17 @@
 import { BUCKET_DERIVED, BUCKET_ORIGINALS, storagePaths, type CaptureRequest, type CaptureResponse } from '@scribe/shared/capture';
 
-import type { CaptureFile } from '@/lib/capture-logic';
+import { shouldWarm, type CaptureFile } from '@/lib/capture-logic';
 import { readBytes } from '@/lib/files';
 import { supabase } from '@/lib/supabase';
 
 const FUNCTION_URL = `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/capture`;
 const PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 const TIMEOUT_MS = 20_000;
+/**
+ * Where the database lives. Supabase would otherwise run the function near the phone, and from far away every one
+ * of its database calls then crosses the world. Run next to the database, the phone pays for one long hop only.
+ */
+const FUNCTION_REGION = 'us-east-2';
 
 /** `status` is the HTTP status, or null when the server could not be reached. */
 export type Sent<T> = { ok: true; data: T } | { ok: false; status: number | null; code?: string };
@@ -22,7 +27,7 @@ export async function callCapture<T = CaptureResponse>(body: CaptureRequest): Pr
   try {
     const response = await fetch(FUNCTION_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${token}`, 'x-region': FUNCTION_REGION },
       body: JSON.stringify(body),
       signal: abort.signal,
     });
@@ -37,6 +42,22 @@ export async function callCapture<T = CaptureResponse>(body: CaptureRequest): Pr
   } finally {
     clearTimeout(timer);
   }
+}
+
+let warmedAt: number | null = null;
+
+/**
+ * Wakes the capture function and the path a save takes through it (session check, Data API, database), saving
+ * nothing. Called when the capture sheet opens, so all of it is ready by the time there is something to send.
+ */
+export function warmCapture(): void {
+  const now = Date.now();
+  if (!shouldWarm(warmedAt, now)) return;
+  warmedAt = now;
+  void callCapture<{ ok: boolean }>({ action: 'warm' }).then((result) => {
+    // Offline or unreachable: try again the next time the sheet opens. The save itself will find out.
+    if (!result.ok) warmedAt = null;
+  });
 }
 
 function uploadStatus(error: unknown): number | null {

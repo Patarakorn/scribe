@@ -53,8 +53,10 @@ const Create = z
 
 const Uploaded = z.object({ action: z.literal('uploaded'), id: z.uuid() });
 const Retry = z.object({ action: z.literal('retry'), id: z.uuid() });
+/** Sent when the capture sheet opens: wakes the function and its connections. Saves nothing. */
+const Warm = z.object({ action: z.literal('warm') });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry]);
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm]);
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
 export type CaptureCreate = z.infer<typeof Create>;
 

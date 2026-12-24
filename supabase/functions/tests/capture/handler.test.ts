@@ -100,6 +100,15 @@ Deno.test('capture: saves a note under the caller, files it, suggests a reminder
   assertEquals({ model: triageLog.model, input_tokens: triageLog.input_tokens, output_tokens: triageLog.output_tokens, status: triageLog.status }, { model: 'gpt-6-luna', input_tokens: 321, output_tokens: 45, status: 'done' });
 });
 
+Deno.test('capture: says where the time went, as numbers only', async () => {
+  const b = backend();
+  const response = await handleCapture(post(note()), b.deps);
+  assertEquals(response.status, 200);
+  const timing = response.headers.get('server-timing') ?? '';
+  // Five phases in order, each a whole number of milliseconds. Nothing about the person or the save.
+  assert(/^auth;dur=\d+, body;dur=\d+, save;dur=\d+, triage;dur=\d+, write;dur=\d+$/.test(timing), `got "${timing}"`);
+});
+
 Deno.test('capture: counts the day in the person’s own time zone', async () => {
   const b = backend();
   // 03:30 UTC on the 25th is still the 24th in New York.
@@ -284,6 +293,34 @@ Deno.test('capture uploaded: another person cannot queue or even see the save', 
   const response = await handleCapture(post({ action: 'uploaded', id: ITEM }, TOKEN_B), b.deps);
   assertEquals(response.status, 404);
   assertEquals(b.sqsCalls().length, 0);
+});
+
+// ------------------------------------------------------------------ warm
+
+Deno.test('capture warm: checks the session, reads once as the caller and changes nothing', async () => {
+  const b = backend();
+  const before = JSON.stringify(b.tables);
+  const response = await handleCapture(post({ action: 'warm' }), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals(await json(response), { ok: true });
+
+  assertEquals(JSON.stringify(b.tables), before, 'nothing is written');
+  assertEquals(b.openaiCalls().length, 0, 'the model is not asked anything');
+  assertEquals(b.sqsCalls().length, 0);
+  // One read through the Data API, as the caller: the session, never the server key.
+  const reads = b.calls.filter((call) => new URL(call.request.url).pathname.startsWith('/rest/v1/'));
+  assertEquals(reads.length, 1);
+  assertEquals(reads[0].request.method, 'GET');
+  assertEquals(reads[0].request.headers.get('authorization'), `Bearer ${TOKEN_A}`);
+  assertEquals(reads[0].request.headers.get('apikey'), PUBLISHABLE_KEY);
+});
+
+Deno.test('capture warm: still needs a signed-in person', async () => {
+  const b = backend();
+  const response = await handleCapture(post({ action: 'warm' }, PUBLISHABLE_KEY), b.deps);
+  assertEquals(response.status, 401);
+  const reads = b.calls.filter((call) => new URL(call.request.url).pathname.startsWith('/rest/v1/'));
+  assertEquals(reads.length, 0);
 });
 
 // ------------------------------------------------------------------ retry

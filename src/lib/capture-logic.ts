@@ -49,6 +49,17 @@ export function shouldCloseSheet(dragY: number, velocityY: number): boolean {
   return dragY >= FLICK_MIN_DRAG && velocityY >= FLICK_VELOCITY;
 }
 
+/** How long a warm-up of the capture function is taken to last. An idle function is put to sleep after a few minutes. */
+export const WARM_EVERY_MS = 60_000;
+
+/**
+ * Opening the capture sheet wakes the capture function, so the save that follows does not pay for its start-up.
+ * Once a minute is enough.
+ */
+export function shouldWarm(lastWarmedAt: number | null, now: number): boolean {
+  return lastWarmedAt === null || now - lastWarmedAt >= WARM_EVERY_MS;
+}
+
 /** The file name kept with a capture. A camera photo has none of its own. */
 export function captureName(type: CaptureType, picked: string | null | undefined, capturedAt: string, timeZone: string): string {
   const name = picked?.trim();

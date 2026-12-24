@@ -89,6 +89,9 @@ M0's item 10 is closed: the edge fades now sit over a light blur of what scrolls
 | 14 | `supabase/functions/local.env` is committed. It holds two switches (stand-in model, local queue) and no secret. | `supabase functions serve` needs it, and both switches are ignored anywhere but on this machine. |
 | 15 | The keyboard is put away through the keyboard library (`src/lib/keyboard.ts`), not React Native's `Keyboard.dismiss()`. Opening the capture sheet also puts it away. | Found by hand in M1: right after sign-in, React Native had lost track of which field had focus, so a tap on the Ask screen left the keyboard up, covering the tab bar. The library asks iOS for the field that really has focus. |
 | 16 | `tsconfig.json` leaves Expo's generated `expo-env.d.ts` out of type-checking. | CI does not have that file (it is gitignored), and with it the local check accepted a CSS transition on a plain view that CI rejected and that would not have animated. Both now check the same, stricter, way. Nothing in the app needs the file's types today; if a later import does (an image import, say), take the line out and have CI generate the file. |
+| 17 | The app asks for the `capture` function to run in the database's region (`x-region: us-east-2`, `src/lib/capture-api.ts`). | Supabase otherwise runs a function in the region nearest the phone. Timed from Asia it ran in Tokyo, and each of its database calls crossed the Pacific: 0.2 to 1 s each, three in a row, and the card took up to 2.8 s. Next to the database they take about 50 ms each, and the phone pays for one long hop. If the database ever moves region, this constant moves with it. |
+| 18 | Opening the capture sheet sends `capture` a `warm` action, at most once a minute. It checks the session, reads one row as the caller and saves nothing. | The first call after some idle minutes paid for the function's start-up and its first database connection (2.8 s to the card). Warmed while the person chooses what to save, the save that follows took 1.3 s. |
+| 19 | `capture` answers `create` with a `Server-Timing` header: milliseconds for the session check, reading the request, saving, the triage model and writing the result. Numbers only. | So a slow card can be explained. `scripts/acceptance-m1.mjs` prints it for every run. |
 
 ### For Perce to confirm (visible choices made in M1)
 
@@ -121,6 +124,27 @@ Release test build, local Supabase, stand-in model. Screenshots are in `docs/wal
 - Increased contrast: the sheet, both cards, the tab bar and the Area bar are solid with a visible outline. Reduce Motion and Reduce Transparency: every flow above still completes; surfaces are solid under Reduce Transparency.
 
 Not possible on a simulator: a real camera picture. Perce checks that on his iPhone.
+
+### Timed on the hosted project with the real models (25 Dec 2026)
+
+`node scripts/acceptance-m1.mjs --runs 5`, signed in as the acceptance account, sending what the app sends (a 640 px picture for triage with the request, the original and the thumbnail to Storage beside it). Called from Asia, so every figure includes a trans-Pacific hop.
+
+| | PRD | Measured, five runs |
+|---|---|---|
+| Grocery screenshot: card with an Area and a suggested reminder | within 2 s | 1.3, 1.6, 1.3, 1.3, 1.7 s. Filed in Fun with "Buy groceries" each time |
+| Grocery screenshot: ready | within 20 s | 10.7, 11.7, 10.1, 13.5, 14.5 s, as a list |
+| Six pictures picked together | six saves, one card | six saves sharing one batch, all ready within 10.4 s; four filed in Fun, two in School |
+
+Inside the function, the triage model takes 0.75 to 1.0 s of that; the session check, the save and the writes take about 0.1 s together.
+
+After twelve idle minutes: the warm-up sent when the sheet opens took 1.0 s (it absorbs the function's start), and the save that followed had its card in 1.4 s.
+
+What it took to get there, and what is still true:
+
+- The first timing failed: 5.8 s to the card on a cold start and 2.8 s on one warm run. The cause was the function running in Tokyo, far from the database (row 17), and nothing waking it before a save (row 18).
+- The triage model is sometimes slow on its own: one of 46 timed calls took 2.6 s, which put that card at 3.0 s. Nothing on our side shortens that. The card is on screen at once either way ("Saved", with the shimmer) and fills in when the answer comes; after 4 s the function stops waiting and the pipeline files the save.
+- With these six Areas a grocery list has no obvious home. In two of the 46 runs the model was not sure enough of Fun to file there, and the card asked "Where should it go?" instead. The timing script counts a card that names an Area either way: filed, or a new Area put forward.
+- **Not done: the timing by hand in the app against the hosted project.** It needs the acceptance account's password typed into a build that talks to the production backend, which Claude does not do. The script makes the same calls the app makes. Perce checks it on his iPhone, with the real camera.
 
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
