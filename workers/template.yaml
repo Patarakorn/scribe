@@ -1,0 +1,233 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Scribe workers (M0). The one boundary between Supabase and AWS: Edge Functions send jobs to
+  the scribe-jobs queue, a dispatcher starts one named durable execution per job, and the
+  durable ingest function writes the result back to Supabase over HTTPS.
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Tags:
+      project: scribe
+
+Resources:
+  # ------------------------------------------------------------------ queues
+  JobsDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: scribe-jobs-dlq
+      MessageRetentionPeriod: 1209600 # 14 days, the maximum: time to notice and redrive
+      SqsManagedSseEnabled: true
+      RedriveAllowPolicy:
+        redrivePermission: byQueue
+        sourceQueueArns:
+          # Written out, not !GetAtt: the two queues refer to each other.
+          - !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:scribe-jobs
+      Tags:
+        - Key: project
+          Value: scribe
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: scribe-jobs
+      # At least six times the dispatcher's 10 s timeout, as Lambda asks for SQS triggers.
+      VisibilityTimeout: 60
+      MessageRetentionPeriod: 345600 # 4 days
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobsDeadLetterQueue.Arn
+        maxReceiveCount: 3
+      Tags:
+        - Key: project
+          Value: scribe
+
+  # One policy per queue: SQS rejects a queue policy that names any queue but its own.
+  JobsQueueTlsOnly:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref JobsQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt JobsQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  JobsDeadLetterQueueTlsOnly:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref JobsDeadLetterQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt JobsDeadLetterQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # ------------------------------------------------------------------ dispatcher (standard Lambda)
+  DispatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/scribe-dispatch
+      RetentionInDays: 14
+
+  DispatchFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      # src/ has no package.json on purpose: SAM then bundles with esbuild and runs no npm step.
+      # The workers are an npm workspace, so the dependencies (and @scribe/shared) are already in
+      # the repo's root node_modules; esbuild finds them from there and bundles them in.
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - dispatch.ts
+        Format: cjs
+        Target: es2023
+        Minify: false
+        Sourcemap: false
+    Properties:
+      FunctionName: scribe-dispatch
+      Description: Starts one named durable ingest execution per scribe-jobs message.
+      CodeUri: src/
+      Handler: dispatch.handler
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref DispatchLogGroup
+      Environment:
+        Variables:
+          INGEST_FUNCTION_ARN: !Ref IngestFunction.Alias
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: StartIngestExecutions
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Ref IngestFunction.Alias
+      Events:
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobsQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  # ------------------------------------------------------------------ ingest (durable Lambda)
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/scribe-ingest
+      RetentionInDays: 14
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - ingest.ts
+        Format: cjs
+        Target: es2023
+        Minify: false
+        Sourcemap: false
+    Properties:
+      FunctionName: scribe-ingest
+      Description: Durable ingest pipeline. M0 handles the ping job that proves the round trip.
+      CodeUri: src/
+      Handler: ingest.handler
+      Timeout: 60 # one invocation; the execution as a whole is bounded by DurableConfig
+      # DurableConfig can only be set when the function is created.
+      DurableConfig:
+        ExecutionTimeout: 900
+        RetentionPeriodInDays: 14
+      # Durable functions are invoked through a version or alias, never $LATEST.
+      AutoPublishAlias: live
+      LoggingConfig:
+        LogGroup: !Ref IngestLogGroup
+      Policies:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicDurableExecutionRolePolicy
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadSupabaseConfig
+              Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:GetParameters
+              Resource:
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-url
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+            - Sid: DecryptSupabaseServiceKey
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+                  kms:EncryptionContext:PARAMETER_ARN: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+
+  # ------------------------------------------------------------------ the Edge Functions' identity
+  # May send to scribe-jobs and nothing else. The access key is created by CLI at deploy time and
+  # piped straight into Supabase secrets, so it never appears in a template, output or file.
+  EdgeSenderUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: scribe-edge-sender
+      Policies:
+        - PolicyName: send-to-scribe-jobs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: SendJobs
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt JobsQueue.Arn
+      Tags:
+        - Key: project
+          Value: scribe
+
+Outputs:
+  QueueUrl:
+    Description: scribe-jobs queue URL (SCRIBE_SQS_QUEUE_URL for the Edge Functions)
+    Value: !Ref JobsQueue
+  QueueArn:
+    Description: scribe-jobs queue ARN
+    Value: !GetAtt JobsQueue.Arn
+  DlqUrl:
+    Description: Dead-letter queue URL (should stay empty)
+    Value: !Ref JobsDeadLetterQueue
+  DlqArn:
+    Description: Dead-letter queue ARN
+    Value: !GetAtt JobsDeadLetterQueue.Arn
+  DispatchFunctionName:
+    Description: SQS-triggered dispatcher
+    Value: !Ref DispatchFunction
+  IngestFunctionName:
+    Description: Durable ingest function
+    Value: !Ref IngestFunction
+  IngestAliasArn:
+    Description: Qualified ARN the dispatcher invokes
+    Value: !Ref IngestFunction.Alias
+  EdgeSenderUserName:
+    Description: IAM user whose access key the Edge Functions sign with
+    Value: !Ref EdgeSenderUser

@@ -1,0 +1,16 @@
+# SAM CLI settings for the scribe-workers stack. No secrets belong in this file.
+version = 0.1
+
+[default.global.parameters]
+stack_name = "scribe-workers"
+region = "us-east-2"
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_NAMED_IAM"
+resolve_s3 = true
+confirm_changeset = false
+fail_on_empty_changeset = false
+tags = "project=\"scribe\""

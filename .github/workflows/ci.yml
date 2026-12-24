@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Types, lint, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Public, non-secret placeholders so modules that read them at import time can load.
+      EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tokens file is up to date
+        run: npm run tokens && git diff --exit-code src/lib/tokens.ts
+      - run: npm run typecheck
+      - run: npm run typecheck --workspace @scribe/workers
+      - run: npm run lint
+      - run: npm test
+
+  functions:
+    name: Edge Function tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test --config supabase/functions/tests/deno.json --allow-env --allow-net=127.0.0.1 supabase/functions
+
+  database:
+    name: Migrations and row-level security
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.8.0
+      - name: Start the local database
+        run: supabase start -x studio,imgproxy,logflare,vector,supavisor,mailpit,postgres-meta,realtime,edge-runtime
+      - run: supabase test db
+      - name: Security and performance advisors
+        run: supabase db advisors
+      - if: always()
+        run: supabase stop --no-backup

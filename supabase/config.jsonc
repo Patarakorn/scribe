@@ -25,7 +25,8 @@
     // `postgres` are reachable through the Data API roles (`anon`, `authenticated`, `service_role`)
     // without explicit GRANTs, matching the cloud default. Set to `false` to require explicit GRANTs
     // instead. Left unset, a fresh project falls back to `true`.
-    // "auto_expose_new_tables": true,
+    // Scribe grants access table by table in its migrations, so nothing is exposed by default.
+    "auto_expose_new_tables": false,
 
     "tls": {
       // Enable HTTPS endpoints locally using a self-signed certificate.
@@ -202,8 +203,8 @@
     // Allows refresh tokens to be reused after expiry, up to the specified interval in seconds.
     // Requires enable_refresh_token_rotation = true.
     "refresh_token_reuse_interval": 10,
-    // Allow/disallow new user signups to your project. Existing users can still sign in.
-    "enable_signup": true,
+    // Scribe is invitation only: Perce adds each account by hand, so nobody can sign themselves up.
+    "enable_signup": false,
     // Allow/disallow anonymous sign-ins to your project.
     "enable_anonymous_sign_ins": false,
     // Allow/disallow testing manual linking of accounts
@@ -454,6 +455,12 @@
       // Allow dynamic client registration
       "allow_dynamic_registration": false
     }
+  },
+
+  // pipeline-ping checks the project's secret key itself (API keys are not JWTs), so the
+  // platform's JWT check is turned off for it. It rejects every other caller.
+  "functions": {
+    "pipeline-ping": { "verify_jwt": false }
   },
 
   "edge_runtime": {

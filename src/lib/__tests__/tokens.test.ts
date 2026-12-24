@@ -1,0 +1,116 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+import { renderTokens } from '../../../scripts/build-tokens.mjs';
+import { glass, layout, motion, palettes, typography } from '../tokens';
+
+describe('colour tokens (PRD section 9, design .app rules)', () => {
+  it('builds the surface ramp from L 0.155, C 0.006, H 65 in 0.034 steps', () => {
+    const p = palettes.standard;
+    expect(p.bg).toBe('#0e0c0a');
+    expect(p.s1).toBe('#161311');
+    expect(p.s2).toBe('#1d1b18');
+    expect(p.s3).toBe('#252320');
+    expect(p.line).toBe('#322f2d');
+  });
+
+  it('has the warm text ramp, accent, ink and red', () => {
+    const p = palettes.standard;
+    expect(p.t1).toBe('#f2f0ec');
+    expect(p.t2).toBe('#c4c0bb');
+    expect(p.t3).toBe('#a19e99');
+    expect(p.accent).toBe('#9da8f5');
+    expect(p.ink).toBe('#111428');
+    expect(p.red).toBe('#fc928a');
+  });
+
+  it('mixes soft as 20% accent into s1 in OKLCH', () => {
+    expect(palettes.standard.soft).toBe('#3b2a25');
+  });
+
+  it('gives each reminder tile its tint and a 13% wash over s1', () => {
+    const t = palettes.standard.tiles;
+    expect(t.today.tint).toBe('#64bced');
+    expect(t.scheduled.tint).toBe('#f4928a');
+    expect(t.all.tint).toBe('#c59fe1');
+    expect(t.flagged.tint).toBe('#ebb25f');
+    expect(t.completed.tint).toBe('#7bcc98');
+    expect(t.today.wash).toBe('#29241a');
+  });
+
+  it('steps wider and lifts secondary text under increased contrast', () => {
+    const p = palettes.increased;
+    expect(p.bg).toBe(palettes.standard.bg);
+    expect(p.s1).toBe('#181613');
+    expect(p.s3).toBe('#2e2b29');
+    expect(p.line).toBe('#403d3a');
+    expect(p.t1).toBe(palettes.standard.t1);
+    expect(p.t2).toBe('#e0ddda');
+    expect(p.t3).toBe('#c6c4c0');
+    expect(p.accent).toBe('#9da8f5');
+  });
+
+  it('exposes the same keys in both palettes', () => {
+    expect(Object.keys(palettes.increased).sort()).toEqual(Object.keys(palettes.standard).sort());
+  });
+});
+
+describe('glass tokens', () => {
+  it('uses the design gradient, blur and highlight', () => {
+    expect(glass.regular.gradient).toEqual(['#58545180', '#2e2b2785']);
+    expect(glass.dark.gradient).toEqual(['#33302ce6', '#1c1916f0']);
+    expect(glass.blur).toBe(22);
+    expect(glass.highlight).toBe('rgba(255,255,255,0.24)');
+    expect(glass.border).toBe('rgba(255,255,255,0.1)');
+  });
+
+  it('outlines glass at 1.5pt white 62% under increased contrast', () => {
+    expect(glass.contrastOutline).toEqual({ width: 1.5, color: 'rgba(255,255,255,0.62)' });
+  });
+});
+
+describe('layout tokens', () => {
+  it('matches the tab bar and capture button in the design', () => {
+    expect(layout.tabBar).toMatchObject({ height: 62, side: 16, bottom: 26, gap: 10, padding: 5, icon: 25 });
+    expect(layout.capture).toMatchObject({ size: 62, icon: 26 });
+  });
+
+  it('matches component sizes', () => {
+    expect(layout.circleButton).toBe(44);
+    expect(layout.minTouch).toBe(44);
+    expect(layout.chip).toMatchObject({ height: 36, radius: 18 });
+    expect(layout.card.radius).toBe(22);
+    expect(layout.primaryButton.height).toBe(50);
+    expect(layout.field).toMatchObject({ height: 50, radius: 16 });
+    expect(layout.composer).toMatchObject({ minHeight: 56, radius: 28, side: 12 });
+    expect(layout.toast).toMatchObject({ side: 16, radius: 24, minHeight: 48 });
+  });
+});
+
+describe('motion tokens', () => {
+  it('matches the timing table', () => {
+    expect(motion.press).toMatchObject({ scale: 0.955, duration: 160 });
+    expect(motion.tab.duration).toBe(80);
+    expect(motion.rise).toMatchObject({ distance: 10, duration: 260 });
+    expect(motion.keyboard.duration).toBe(240);
+    expect(motion.shimmer.duration).toBe(1500);
+  });
+});
+
+describe('type tokens', () => {
+  it('matches the interface scale', () => {
+    expect(typography.largeTitle).toMatchObject({ fontSize: 34, fontWeight: '700' });
+    expect(typography.section).toMatchObject({ fontSize: 20, fontWeight: '700' });
+    expect(typography.caption.fontSize).toBe(13);
+    expect(typography.label).toMatchObject({ fontSize: 12.5, fontWeight: '600', textTransform: 'uppercase' });
+  });
+});
+
+describe('generated file', () => {
+  it('is up to date with scripts/build-tokens.mjs', () => {
+    const onDisk = readFileSync(fileURLToPath(new URL('../tokens.ts', import.meta.url)), 'utf8');
+    expect(onDisk).toBe(renderTokens());
+  });
+});

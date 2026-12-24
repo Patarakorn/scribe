@@ -1,0 +1,8 @@
+appId: com.percemato.scribe
+name: 03-stays-signed-in
+---
+# No clearState: this run follows 02 and must find the session still there after a full restart.
+- stopApp
+- launchApp
+- assertVisible: 'Hi, Perce'
+- assertNotVisible: 'Scribe is invitation only.'

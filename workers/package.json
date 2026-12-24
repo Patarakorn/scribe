@@ -1,0 +1,23 @@
+{
+  "name": "@scribe/workers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "validate": "SAM_CLI_TELEMETRY=0 sam validate --lint",
+    "build": "SAM_CLI_TELEMETRY=0 sam build",
+    "deploy": "SAM_CLI_TELEMETRY=0 sam deploy"
+  },
+  "dependencies": {
+    "@aws-sdk/client-lambda": "^3.1196.0",
+    "@aws-sdk/client-ssm": "^3.1196.0",
+    "@aws/durable-execution-sdk-js": "^3.3.0",
+    "@scribe/shared": "*"
+  },
+  "devDependencies": {
+    "@aws/durable-execution-sdk-js-testing": "^1.4.2",
+    "@types/aws-lambda": "^8.10.166",
+    "esbuild": "^0.28.2"
+  }
+}

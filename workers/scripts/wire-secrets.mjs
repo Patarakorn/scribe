@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// Moves the two secrets across the Supabase/AWS boundary without showing them to anyone.
+//
+//   node workers/scripts/wire-secrets.mjs supabase-to-aws [--dry-run]
+//     Supabase URL + secret key  ->  Parameter Store (/scribe/supabase-url, /scribe/supabase-service-role-key)
+//     so the ingest Lambda can write back to Supabase.
+//
+//   node workers/scripts/wire-secrets.mjs aws-to-supabase [--dry-run] [--rotate]
+//     a new access key of the send-only IAM user + the queue URL  ->  Edge Function secrets
+//     (SCRIBE_AWS_ACCESS_KEY_ID, SCRIBE_AWS_SECRET_ACCESS_KEY, SCRIBE_AWS_REGION, SCRIBE_SQS_QUEUE_URL)
+//     so the Edge Functions can send to scribe-jobs. Run it after `sam deploy`.
+//
+// Values are read from one CLI and handed to the other in memory. Nothing secret is printed,
+// passed as a command-line argument or written inside the repository. The Supabase CLI only
+// takes secrets as arguments or as a file, so that one step uses a file readable by you alone,
+// in a private temporary folder, deleted as soon as the CLI returns.
+// --dry-run does every read and no write.
+import { execFile } from 'node:child_process';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
+const PROJECT_REF = 'thasvikhncxkztmxtqgd';
+const REGION = 'us-east-2';
+const STACK = 'scribe-workers';
+const URL_PARAMETER = '/scribe/supabase-url';
+const KEY_PARAMETER = '/scribe/supabase-service-role-key';
+
+const [command, ...flags] = process.argv.slice(2);
+const dryRun = flags.includes('--dry-run');
+const rotate = flags.includes('--rotate');
+const say = (text) => console.log(text);
+
+/** Runs a CLI and returns its JSON output. Errors carry the tool and exit code only, never output. */
+async function json(tool, args) {
+  let stdout;
+  try {
+    ({ stdout } = await run(tool, args, { maxBuffer: 4 * 1024 * 1024 }));
+  } catch (error) {
+    throw new Error(`${tool} ${args.slice(0, 2).join(' ')} failed (${error.code ?? 'error'})`);
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw new Error(`${tool} ${args.slice(0, 2).join(' ')} did not return JSON`);
+  }
+}
+
+async function supabaseToAws() {
+  const keys = await json('supabase', ['projects', 'api-keys', `--remote=${PROJECT_REF}`, '--reveal', '-o', 'json']);
+  const secret = Array.isArray(keys) ? keys.find((key) => key.type === 'secret' && key.name === 'default')?.api_key : undefined;
+  if (!secret || !secret.startsWith('sb_secret_') || /[·•*]{3,}/.test(secret)) {
+    throw new Error('the Supabase CLI did not return the project\'s default secret key');
+  }
+  const parameters = [
+    { Name: URL_PARAMETER, Type: 'String', Value: `https://${PROJECT_REF}.supabase.co`, Description: 'Scribe Supabase project URL' },
+    { Name: KEY_PARAMETER, Type: 'SecureString', Value: secret, Description: 'Scribe Supabase secret key (bypasses RLS)' },
+  ];
+  if (dryRun) {
+    for (const parameter of parameters) say(`dry run: would write ${parameter.Name} (${parameter.Type}, ${parameter.Value.length} characters)`);
+    return;
+  }
+  const { PutParameterCommand, SSMClient } = await import('@aws-sdk/client-ssm');
+  const ssm = new SSMClient({ region: REGION });
+  for (const parameter of parameters) {
+    const { Version } = await ssm.send(new PutParameterCommand({ ...parameter, Overwrite: true }));
+    say(`wrote ${parameter.Name} (${parameter.Type}), version ${Version}`);
+  }
+}
+
+async function awsToSupabase() {
+  const aws = (args) => json('aws', [...args, '--region', REGION, '--output', 'json']);
+  const stacks = await aws(['cloudformation', 'describe-stacks', '--stack-name', STACK]);
+  const outputs = Object.fromEntries((stacks.Stacks?.[0]?.Outputs ?? []).map((output) => [output.OutputKey, output.OutputValue]));
+  const queueUrl = outputs.QueueUrl;
+  const userName = outputs.EdgeSenderUserName;
+  if (!queueUrl || !userName) throw new Error(`stack ${STACK} has no QueueUrl / EdgeSenderUserName outputs. Has it been deployed?`);
+
+  const existing = (await aws(['iam', 'list-access-keys', '--user-name', userName])).AccessKeyMetadata ?? [];
+  if (existing.length > 0 && !rotate) {
+    throw new Error(
+      `${userName} already has ${existing.length} access key(s): ${existing.map((key) => key.AccessKeyId).join(', ')}. ` +
+        'Pass --rotate to create a new one, then delete the old one yourself.',
+    );
+  }
+  if (existing.length >= 2) throw new Error(`${userName} already has two access keys, the IAM limit. Delete one first.`);
+
+  if (dryRun) {
+    say(`dry run: would create an access key for ${userName} and set four Edge Function secrets (queue ${queueUrl})`);
+    return;
+  }
+
+  const created = (await aws(['iam', 'create-access-key', '--user-name', userName])).AccessKey;
+  const folder = await mkdtemp(join(tmpdir(), 'scribe-secrets-'));
+  const file = join(folder, 'edge.env');
+  try {
+    await chmod(folder, 0o700);
+    await writeFile(
+      file,
+      [
+        `SCRIBE_AWS_ACCESS_KEY_ID='${created.AccessKeyId}'`,
+        `SCRIBE_AWS_SECRET_ACCESS_KEY='${created.SecretAccessKey}'`,
+        `SCRIBE_AWS_REGION='${REGION}'`,
+        `SCRIBE_SQS_QUEUE_URL='${queueUrl}'`,
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
+    try {
+      // Output is discarded, not relayed: whatever the CLI prints stays off the screen.
+      await run('supabase', ['secrets', 'set', `--remote=${PROJECT_REF}`, '--env-file', file, '--yes']);
+    } catch (error) {
+      throw new Error(
+        `supabase secrets set failed (${error.code ?? 'error'}). The new access key ${created.AccessKeyId} is unused: ` +
+          `delete it with "aws iam delete-access-key --user-name ${userName} --access-key-id ${created.AccessKeyId}".`,
+      );
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  say(`created access key ${created.AccessKeyId} for ${userName}`);
+  say('set Edge Function secrets: SCRIBE_AWS_ACCESS_KEY_ID, SCRIBE_AWS_SECRET_ACCESS_KEY, SCRIBE_AWS_REGION, SCRIBE_SQS_QUEUE_URL');
+  for (const key of existing) {
+    say(`old key still active: ${key.AccessKeyId} (delete with "aws iam delete-access-key --user-name ${userName} --access-key-id ${key.AccessKeyId}")`);
+  }
+}
+
+const commands = { 'supabase-to-aws': supabaseToAws, 'aws-to-supabase': awsToSupabase };
+if (!commands[command]) {
+  console.error('usage: node workers/scripts/wire-secrets.mjs <supabase-to-aws | aws-to-supabase> [--dry-run] [--rotate]');
+  process.exit(2);
+}
+commands[command]().catch((error) => {
+  console.error(`FAILED: ${error.message}`);
+  process.exit(1);
+});
