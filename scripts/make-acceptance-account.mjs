@@ -1,5 +1,5 @@
 // Creates (or resets) the one test account on the HOSTED Scribe project that the timed
-// acceptance run signs in as, and writes its sign-in details to .env.acceptance.local (gitignored).
+// acceptance run signs in as, and writes its sign-in details to .acceptance-account.local (gitignored).
 //
 //   node scripts/make-acceptance-account.mjs            create it, or give it a new password
 //   node scripts/make-acceptance-account.mjs --remove   delete the account and the file
@@ -18,7 +18,7 @@ const run = promisify(execFile);
 const PROJECT_REF = 'thasvikhncxkztmxtqgd';
 const URL_BASE = `https://${PROJECT_REF}.supabase.co`;
 const EMAIL = 'm1-acceptance@scribe.test';
-const FILE = fileURLToPath(new URL('../.env.acceptance.local', import.meta.url));
+const FILE = fileURLToPath(new URL('../.acceptance-account.local', import.meta.url));
 const AREAS = [
   ['School', '🎓'],
   ['Sports', '🏀'],
@@ -75,4 +75,4 @@ await call('/rest/v1/areas', {
 });
 
 writeFileSync(FILE, `# Sign-in for the hosted acceptance account. Made by scripts/make-acceptance-account.mjs. Never commit.\nSCRIBE_TEST_EMAIL=${EMAIL}\nSCRIBE_TEST_PASSWORD=${password}\n`, { mode: 0o600 });
-console.log(`The acceptance account is ready with ${AREAS.length} Areas. Its sign-in details are in .env.acceptance.local.`);
+console.log(`The acceptance account is ready with ${AREAS.length} Areas. Its sign-in details are in .acceptance-account.local.`);

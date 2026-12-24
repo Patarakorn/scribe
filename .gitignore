@@ -12,6 +12,8 @@ android/
 # Env & secrets
 .env
 .env*.local
+# Sign-in for the hosted acceptance account. Not named .env*: Expo bundles every root file that starts with .env in development.
+.acceptance-account.local
 *.pem
 *.p8
 *.p12
@@ -50,3 +52,6 @@ yarn-error.*
 
 # Local worker bundle
 workers/.local/
+
+# Design images used by the local demo seed (kept out of the public repo)
+fixtures/design/

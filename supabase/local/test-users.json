@@ -39,6 +39,14 @@
       "password": "local-only-basil-2",
       "display_name": "Sam Friend",
       "areas": []
+    },
+    {
+      "key": "demo",
+      "email": "demo@scribe.test",
+      "password": "demo-e7fc7f514e83",
+      "display_name": "Perce Mato",
+      "about": "Filled by scripts/seed-demo.mjs with the design library: six Areas with covers and 35 saves.",
+      "areas": []
     }
   ]
 }
