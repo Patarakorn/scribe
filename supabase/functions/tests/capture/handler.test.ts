@@ -135,7 +135,7 @@ Deno.test('capture: saves an image with its file paths and waits for the upload 
   assertEquals(item.thumb_path, `${USER_A}/${ITEM}/thumb.jpg`);
   assertEquals(item.original_mime, 'image/jpeg');
   assertEquals(item.original_name, 'Screenshot Dec 24.png');
-  assertEquals([item.original_width, item.original_height], [1170, 2532]);
+  assertEquals([item.original_width, item.original_height], [900, 1948]);
   assertEquals(item.import_batch_id, '9b2e7a44-1c1f-4e0a-9d2b-000000000001');
   assertEquals(item.raw_text ?? null, null);
 

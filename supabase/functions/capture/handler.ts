@@ -1,0 +1,462 @@
+// capture: every save from the app starts here (PRD 3.4, 10.2).
+//
+//   create    save the item, run triage, file it, suggest a reminder, queue text saves
+//   uploaded  the original file is in Storage: queue the save for the pipeline
+//   retry     a failed save goes back in the queue
+//
+// Who the caller is comes from Supabase Auth, never from the request body. Everything the
+// caller could do from the app (items, Areas, reminders) is written with the caller's own token,
+// so row-level security applies here too. The server key is used for the two things the app has
+// no right to write: the job log and the daily usage counter.
+//
+// Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
+import { ingestJob } from '../_shared/job-message.ts';
+import { CaptureRequest, type CaptureCreate, type CaptureReminder, storagePaths } from '../_shared/shared/capture.ts';
+import { bareUrl } from '../_shared/shared/chat.ts';
+import { localDate } from '../_shared/shared/dates.ts';
+import { fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
+import { MODELS } from '../_shared/shared/models.ts';
+import { respondJson } from '../_shared/shared/openai.ts';
+import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
+import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
+import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
+
+export type CaptureDeps = {
+  env: { get(name: string): string | undefined };
+  fetch: typeof fetch;
+  now: () => Date;
+  uuid: () => string;
+  /** How long the card may wait for triage. The save is returned without it after this. */
+  triageTimeoutMs?: number;
+};
+
+const TRIAGE_TIMEOUT_MS = 4000;
+const MAX_BODY_CHARS = 1_000_000;
+/** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
+const FAILED = 'Something went wrong while reading this.';
+/** Hosts that can only be this machine: the local stack as functions and tools reach it. */
+const LOCAL_HOSTS = new Set(['kong', 'localhost', '127.0.0.1', 'host.docker.internal', '[::1]']);
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+
+type Settings = {
+  supabaseUrl: string;
+  serverKey: string;
+  publishableKey: string;
+  queue: { mode: 'local' } | { mode: 'sqs'; config: SqsConfig };
+  ai: { mode: 'fake' } | { mode: 'openai'; apiKey: string };
+};
+
+function firstKey(raw: string | undefined): string | undefined {
+  try {
+    const named = JSON.parse(raw ?? '{}') as Record<string, unknown>;
+    if (typeof named.default === 'string') return named.default;
+    return Object.values(named).find((value): value is string => typeof value === 'string');
+  } catch {
+    return undefined;
+  }
+}
+
+function loadSettings(env: CaptureDeps['env'], request: Request): Settings | { missing: string[] } {
+  const supabaseUrl = env.get('SUPABASE_URL')?.replace(/\/+$/, '');
+  const serverKey = firstKey(env.get('SUPABASE_SECRET_KEYS')) ?? env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const publishableKey = firstKey(env.get('SUPABASE_PUBLISHABLE_KEYS')) ?? env.get('SUPABASE_ANON_KEY') ?? request.headers.get('apikey') ?? undefined;
+
+  let local = false;
+  try {
+    local = supabaseUrl !== undefined && LOCAL_HOSTS.has(new URL(supabaseUrl).hostname);
+  } catch {
+    // Not a URL: reported as missing below.
+  }
+  // The stand-ins exist for this machine only. On a hosted project the switches do nothing.
+  const fakeAi = local && env.get('SCRIBE_AI') === 'fake';
+  const localQueue = local && env.get('SCRIBE_QUEUE_MODE') === 'local';
+
+  const sqs: Partial<SqsConfig> = {
+    accessKeyId: env.get('SCRIBE_AWS_ACCESS_KEY_ID'),
+    secretAccessKey: env.get('SCRIBE_AWS_SECRET_ACCESS_KEY'),
+    region: env.get('SCRIBE_AWS_REGION'),
+    queueUrl: env.get('SCRIBE_SQS_QUEUE_URL'),
+  };
+  const openaiKey = env.get('OPENAI_API_KEY');
+
+  const missing = [
+    !supabaseUrl && 'SUPABASE_URL',
+    !serverKey && 'SUPABASE_SECRET_KEYS',
+    !publishableKey && 'SUPABASE_PUBLISHABLE_KEYS',
+    !fakeAi && !openaiKey && 'OPENAI_API_KEY',
+    !localQueue && !sqs.accessKeyId && 'SCRIBE_AWS_ACCESS_KEY_ID',
+    !localQueue && !sqs.secretAccessKey && 'SCRIBE_AWS_SECRET_ACCESS_KEY',
+    !localQueue && !sqs.region && 'SCRIBE_AWS_REGION',
+    !localQueue && !sqs.queueUrl && 'SCRIBE_SQS_QUEUE_URL',
+  ].filter((name): name is string => typeof name === 'string');
+  if (missing.length > 0) return { missing };
+
+  return {
+    supabaseUrl: supabaseUrl!,
+    serverKey: serverKey!,
+    publishableKey: publishableKey!,
+    queue: localQueue ? { mode: 'local' } : { mode: 'sqs', config: sqs as SqsConfig },
+    ai: fakeAi ? { mode: 'fake' } : { mode: 'openai', apiKey: openaiKey! },
+  };
+}
+
+type Row = Record<string, unknown>;
+
+/** A small Data API client bound to one identity: the caller, or the server. */
+function restClient(settings: Settings, fetchImpl: typeof fetch, identity: { token: string } | 'server') {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (identity === 'server') {
+    headers.apikey = settings.serverKey;
+    // New keys (sb_secret_...) are not JWTs and go on apikey only; the legacy key is also the Bearer token.
+    if (!settings.serverKey.startsWith('sb_')) headers.Authorization = `Bearer ${settings.serverKey}`;
+  } else {
+    headers.apikey = settings.publishableKey;
+    headers.Authorization = `Bearer ${identity.token}`;
+  }
+  const base = `${settings.supabaseUrl}/rest/v1/`;
+
+  const call = async (method: string, path: string, body?: unknown, prefer?: string): Promise<{ ok: boolean; status: number; rows: Row[] }> => {
+    const response = await fetchImpl(base + path, {
+      method,
+      headers: prefer ? { ...headers, Prefer: prefer } : headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let rows: Row[] = [];
+    if (response.ok && response.status !== 204) {
+      try {
+        const parsed = await response.json();
+        if (Array.isArray(parsed)) rows = parsed as Row[];
+      } catch {
+        // An empty body on success is fine.
+      }
+    } else {
+      await response.body?.cancel();
+    }
+    return { ok: response.ok, status: response.status, rows };
+  };
+
+  return {
+    headers,
+    select: (path: string) => call('GET', path),
+    insert: (table: string, rows: Row | Row[], options: { ignoreDuplicates?: string; returning?: boolean } = {}) =>
+      call(
+        'POST',
+        options.ignoreDuplicates ? `${table}?on_conflict=${options.ignoreDuplicates}` : table,
+        rows,
+        [options.ignoreDuplicates && 'resolution=ignore-duplicates', options.returning ? 'return=representation' : 'return=minimal'].filter(Boolean).join(','),
+      ),
+    update: (path: string, patch: Row, returning = false) => call('PATCH', path, patch, returning ? 'return=representation' : 'return=minimal'),
+    rpc: (name: string, args: Row) => call('POST', `rpc/${name}`, args),
+  };
+}
+
+type Rest = ReturnType<typeof restClient>;
+type Context = { settings: Settings; deps: CaptureDeps; userId: string; token: string; user: Rest; server: Rest };
+
+export async function handleCapture(request: Request, deps: CaptureDeps): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { Allow: 'POST' });
+
+  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token) return json({ error: 'unauthorized' }, 401);
+
+  const settings = loadSettings(deps.env, request);
+  if ('missing' in settings) {
+    // Names only. Values never reach the log.
+    console.error('capture is missing settings', { missing: settings.missing });
+    return json({ error: 'capture is not configured' }, 500);
+  }
+
+  // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+  let userId: string | undefined;
+  try {
+    const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
+    });
+    if (who.ok) userId = ((await who.json()) as { id?: unknown }).id as string | undefined;
+    else await who.body?.cancel();
+  } catch (error) {
+    console.error('could not reach Auth', { name: (error as Error).name });
+    return json({ error: 'try again' }, 503);
+  }
+  if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
+
+  let body: unknown;
+  try {
+    const raw = await request.text();
+    if (raw.length > MAX_BODY_CHARS) return json({ error: 'invalid request' }, 400);
+    body = JSON.parse(raw);
+  } catch {
+    return json({ error: 'invalid request' }, 400);
+  }
+  const parsed = CaptureRequest.safeParse(body);
+  if (!parsed.success) return json({ error: 'invalid request' }, 400);
+
+  const context: Context = {
+    settings,
+    deps,
+    userId,
+    token,
+    user: restClient(settings, deps.fetch, { token }),
+    server: restClient(settings, deps.fetch, 'server'),
+  };
+  try {
+    switch (parsed.data.action) {
+      case 'create':
+        return await create(context, parsed.data);
+      case 'uploaded':
+        return await uploaded(context, parsed.data.id);
+      case 'retry':
+        return await retry(context, parsed.data.id);
+    }
+  } catch (error) {
+    console.error('capture failed', { action: parsed.data.action, item_id: parsed.data.id, name: (error as Error).name });
+    return json({ error: 'try again' }, 500);
+  }
+}
+
+// ------------------------------------------------------------------ create
+
+async function create(context: Context, input: CaptureCreate): Promise<Response> {
+  const { user, userId, deps } = context;
+  const isText = input.type === 'note' || input.type === 'chat';
+  const link = input.type === 'chat' ? bareUrl(input.text ?? '') : null;
+  const paths = input.original ? storagePaths(userId, input.id, input.original.mime) : null;
+
+  const row: Row = {
+    id: input.id,
+    user_id: userId,
+    type: input.type,
+    status: 'queued',
+    captured_at: input.captured_at,
+  };
+  if (isText && link) row.source_url = link;
+  else if (isText) row.raw_text = input.text;
+  if (input.original && paths) {
+    Object.assign(row, {
+      original_path: paths.original,
+      original_name: input.original.name,
+      original_mime: input.original.mime,
+      thumb_path: paths.thumb,
+      original_width: input.original.width ?? null,
+      original_height: input.original.height ?? null,
+    });
+  }
+  if (input.batch_id) row.import_batch_id = input.batch_id;
+
+  // The save itself and what triage needs to know, together.
+  const [inserted, areasResult, profileResult, goalsResult, correctionsResult] = await Promise.all([
+    user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
+    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
+    user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
+    user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
+  ]);
+  if (!inserted.ok) {
+    console.error('could not save the item', { item_id: input.id, status: inserted.status });
+    return json({ error: 'could not save' }, 500);
+  }
+  if (inserted.rows.length === 0) return await existing(context, input.id);
+
+  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
+  const suggestions = profile?.settings?.suggestions_on !== false;
+  const today = localDate(deps.now(), input.timezone);
+
+  const started = deps.now().getTime();
+  const outcome = await triage(context, input, {
+    areas,
+    goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
+    corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
+    today,
+    link,
+  });
+  const result: TriageResult | null = outcome.result && !suggestions ? { ...outcome.result, reminder: null } : outcome.result;
+
+  // Areas the person already picked win. Otherwise Scribe files only where it is confident.
+  const chosen = (input.area_ids ?? []).filter((id) => areas.some((area) => area.id === id));
+  const filed = chosen.length > 0 ? chosen : result ? confidentAreaIds(result) : [];
+  const assignedBy = chosen.length > 0 ? 'user' : 'ai';
+  const reminder: CaptureReminder | null = result?.reminder ? { id: deps.uuid(), ...result.reminder } : null;
+
+  const [areasWrite, reminderWrite, , , , queued] = await Promise.all([
+    filed.length > 0
+      ? user.insert('item_areas', filed.map((area_id) => ({ item_id: input.id, area_id, user_id: userId, assigned_by: assignedBy })), { ignoreDuplicates: 'item_id,area_id' })
+      : null,
+    reminder
+      ? user.insert('reminders', { ...reminder, user_id: userId, status: 'suggested', created_via: 'suggestion', source_item_id: input.id })
+      : null,
+    result ? user.update(`items?id=eq.${input.id}`, { triage: result }) : null,
+    context.server.rpc('bump_usage', { p_user_id: userId, p_day: today, p_captures: 1 }),
+    context.server.insert('job_log', {
+      id: deps.uuid(),
+      user_id: userId,
+      item_id: input.id,
+      stage: 'triage',
+      status: result ? 'done' : 'failed',
+      model: context.settings.ai.mode === 'fake' ? 'stand-in' : MODELS.triage,
+      input_tokens: outcome.usage?.input_tokens ?? null,
+      output_tokens: outcome.usage?.output_tokens ?? null,
+      duration_ms: Math.max(0, deps.now().getTime() - started),
+      error: outcome.error,
+      finished_at: deps.now().toISOString(),
+    }),
+    // Text is ready to read now. A file is queued once it is in Storage (`uploaded`).
+    isText ? enqueue(context, input.id) : true,
+  ]);
+  if (areasWrite && !areasWrite.ok) console.error('could not file the save', { item_id: input.id, status: areasWrite.status });
+  if (reminderWrite && !reminderWrite.ok) console.error('could not suggest a reminder', { item_id: input.id, status: reminderWrite.status });
+
+  return json({
+    id: input.id,
+    status: queued ? 'queued' : 'failed',
+    area_ids: areasWrite && !areasWrite.ok ? [] : filed,
+    triage: result,
+    reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
+  });
+}
+
+/** The same capture sent again (a retry after a dropped connection): answer from what is stored. */
+async function existing(context: Context, id: string): Promise<Response> {
+  const { user } = context;
+  const [item, filed, reminders] = await Promise.all([
+    user.select(`items?select=id,status,triage&id=eq.${id}`),
+    user.select(`item_areas?select=area_id&item_id=eq.${id}`),
+    user.select(`reminders?select=id,title,due_date,due_time&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
+  ]);
+  // Not visible to the caller: the id belongs to someone else.
+  if (item.rows.length === 0) return json({ error: 'conflict' }, 409);
+  const reminder = reminders.rows[0];
+  return json({
+    id,
+    status: item.rows[0].status,
+    area_ids: filed.rows.map((entry) => entry.area_id),
+    triage: item.rows[0].triage ?? null,
+    reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null } : null,
+    duplicate: true,
+  });
+}
+
+/** Corrections are written by the app as { areas: [names] } before and after. */
+function correction(row: Row): AreaCorrection | null {
+  const names = (value: unknown) => {
+    const list = (value as { areas?: unknown } | null)?.areas;
+    return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+  };
+  const to = names(row.after);
+  if (to.length === 0) return null;
+  return { from: names(row.before).join(', ') || null, to: to.join(', ') };
+}
+
+type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
+
+async function triage(
+  context: Context,
+  input: CaptureCreate,
+  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; today: string; link: string | null },
+): Promise<TriageOutcome> {
+  const { settings, deps } = context;
+  if (settings.ai.mode === 'fake') {
+    const raw = fakeTriageRaw({ type: input.type, text: input.text, width: input.original?.width, height: input.original?.height, areas: known.areas, today: known.today });
+    return { result: normalizeTriage(raw, known.areas), usage: null, error: null };
+  }
+
+  const prompt = triagePrompt({
+    type: input.type,
+    text: input.text ?? null,
+    fileName: input.type === 'document' ? (input.original?.name ?? null) : null,
+    image: input.triage_image ?? null,
+    areas: known.areas,
+    goals: known.goals,
+    corrections: known.corrections,
+    today: known.today,
+    weekday: weekdayName(known.today),
+  });
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), deps.triageTimeoutMs ?? TRIAGE_TIMEOUT_MS);
+  try {
+    const answer = await respondJson(
+      { apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: abort.signal },
+      { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'triage', schema: TRIAGE_JSON_SCHEMA }, effort: 'none', maxOutputTokens: 400 },
+    );
+    const result = normalizeTriage(answer.json, known.areas);
+    if (!result) console.error('triage answer was not usable', { item_id: input.id });
+    return { result, usage: answer.usage, error: result ? null : 'answer was not usable' };
+  } catch (error) {
+    // AiError messages carry a status and an error code only, never the prompt or the answer.
+    const reason = abort.signal.aborted ? 'timed out' : error instanceof Error && error.name === 'AiError' ? error.message : 'request failed';
+    console.error('triage failed', { item_id: input.id, reason });
+    return { result: null, usage: null, error: reason.slice(0, 200) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ------------------------------------------------------------------ the queue
+
+/** Records the job, then sends it. Returns false when the save could not be queued (it is then marked failed). */
+async function enqueue(context: Context, itemId: string): Promise<boolean> {
+  const { settings, deps, server, user, userId } = context;
+  const jobId = deps.uuid();
+  // The row exists before the message does, so the worker always finds its job.
+  const recorded = await server.insert('job_log', { id: jobId, user_id: userId, item_id: itemId, stage: 'ingest', status: 'queued' });
+  let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
+
+  if (!reason && settings.queue.mode === 'sqs') {
+    try {
+      await sendMessage(settings.queue.config, JSON.stringify(ingestJob(jobId, itemId, userId)), { fetch: deps.fetch, now: deps.now });
+    } catch (error) {
+      reason = error instanceof Error ? error.message : 'queue send failed';
+    }
+  }
+  // In local mode the queued job_log row is the queue: `npm run worker:local` picks it up.
+  if (!reason) return true;
+
+  console.error('could not queue the save', { item_id: itemId, job_id: jobId, reason });
+  await Promise.all([
+    recorded.ok ? server.update(`job_log?id=eq.${jobId}`, { status: 'failed', error: reason.slice(0, 500), finished_at: deps.now().toISOString() }) : null,
+    user.update(`items?id=eq.${itemId}`, { status: 'failed', error: FAILED }),
+  ]);
+  return false;
+}
+
+// ------------------------------------------------------------------ uploaded
+
+async function uploaded(context: Context, id: string): Promise<Response> {
+  const { user, server, settings, deps, token } = context;
+  const found = await user.select(`items?select=id,status,original_path&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (typeof item.original_path !== 'string') return json({ error: 'not_a_file' }, 409);
+
+  // Called twice (a retry after a dropped connection): the first call already queued it.
+  const jobs = await server.select(`job_log?select=id&item_id=eq.${id}&stage=eq.ingest&limit=1`);
+  if (jobs.rows.length > 0) return json({ id, status: item.status });
+
+  // Asked as the caller, so Storage's own policies decide whether this file is theirs to see.
+  const path = item.original_path.split('/').map(encodeURIComponent).join('/');
+  const check = await deps.fetch(`${settings.supabaseUrl}/storage/v1/object/authenticated/originals/${path}`, {
+    method: 'HEAD',
+    headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
+  });
+  await check.body?.cancel();
+  if (!check.ok) return json({ error: 'original_missing' }, 409);
+
+  const queued = await enqueue(context, id);
+  return json({ id, status: queued ? 'queued' : 'failed' });
+}
+
+// ------------------------------------------------------------------ retry
+
+async function retry(context: Context, id: string): Promise<Response> {
+  const { user } = context;
+  // One statement moves failed -> queued, so two taps on Retry cannot queue two jobs.
+  const moved = await user.update(`items?id=eq.${id}&status=eq.failed&deleted_at=is.null`, { status: 'queued', error: null }, true);
+  if (moved.rows.length === 0) {
+    const found = await user.select(`items?select=id&id=eq.${id}&deleted_at=is.null`);
+    return found.rows.length === 0 ? json({ error: 'not found' }, 404) : json({ error: 'not_failed' }, 409);
+  }
+  const queued = await enqueue(context, id);
+  return json({ id, status: queued ? 'queued' : 'failed' });
+}

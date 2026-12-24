@@ -239,7 +239,7 @@ export const shot = (over: Record<string, unknown> = {}) => ({
   captured_at: '2026-12-24T14:59:58.000Z',
   timezone: 'America/New_York',
   type: 'screenshot',
-  original: { name: 'Screenshot Dec 24.png', mime: 'image/jpeg', bytes: 412_345, width: 1170, height: 2532 },
+  original: { name: 'Screenshot Dec 24.png', mime: 'image/jpeg', bytes: 412_345, width: 900, height: 1948 },
   triage_image: 'QUJDRA==',
   ...over,
 });
