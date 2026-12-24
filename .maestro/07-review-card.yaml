@@ -1,0 +1,70 @@
+appId: com.percemato.scribe
+name: 07-review-card
+---
+- runFlow: common/sign-in.yaml
+
+# Nothing fits: the card asks, offers a new Area first, and suggests a reminder.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Hot pot dinner at mine on Saturday'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible: 'Saved. Where should it go\?'
+    timeout: 10000
+- assertVisible: 'New Area: .*Hosting'
+- assertVisible: 'Hot pot dinner at mine on Saturday'
+- tapOn:
+    id: reminder-add
+- assertVisible: 'Added'
+- assertVisible: 'Set for .*'
+- tapOn:
+    id: review-context
+- inputText: 'for the flatmates'
+- tapOn:
+    id: review-skip
+
+# Skipped: Scribe makes the Area it proposed and says so.
+- extendedWaitUntil:
+    visible: 'Created .*Hosting'
+    timeout: 10000
+- assertVisible: 'Undo'
+- tapOn:
+    id: tab-areas
+- assertVisible: 'Hosting'
+- tapOn: 'Hosting'
+- extendedWaitUntil:
+    visible: 'Hot pot dinner at mine on Saturday'
+    timeout: 20000
+- tapOn:
+    id: area-back
+
+# The next one fits the new Area. A chip adds a second Area; Undo removes the save.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Recipe for the party punch'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Hosting'
+    timeout: 10000
+- tapOn:
+    id: chip-fun
+- assertVisible:
+    id: review-title
+    text: 'Saved to .*Hosting, .*Fun'
+- tapOn:
+    id: review-undo
+- assertVisible: 'Removed'
+- assertNotVisible:
+    id: review-card

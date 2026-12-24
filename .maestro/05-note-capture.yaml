@@ -1,0 +1,59 @@
+appId: com.percemato.scribe
+name: 05-note-capture
+---
+- runFlow: common/sign-in.yaml
+
+# The + opens the capture sheet with its eight sources; the tab bar steps back.
+- tapOn:
+    id: capture-button
+- assertVisible: 'Camera'
+- assertVisible: 'Photos'
+- assertVisible: 'Files'
+- assertVisible: 'Paste link'
+- assertVisible: 'Note'
+- assertVisible: 'Voice note'
+- assertVisible: 'Record'
+- assertVisible: 'AI chat'
+- assertNotVisible:
+    id: tab-areas
+
+# Note: Save is off until something is typed; Back returns to the grid and keeps the text.
+- tapOn:
+    id: source-note
+- assertVisible: 'Write a note'
+- tapOn:
+    id: note-input
+- inputText: 'Study for the algorithms exam on Friday'
+- tapOn:
+    id: sheet-back
+- assertVisible: 'AI chat'
+- tapOn:
+    id: source-note
+- assertVisible: 'Study for the algorithms exam on Friday'
+- tapOn:
+    id: text-save
+
+# The review card names the Area. Done closes it.
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 10000
+- assertVisible: 'Note · just now'
+- assertVisible: 'Add context \(optional\)'
+- tapOn:
+    id: review-done
+- assertNotVisible:
+    id: review-card
+
+# The save is in its Area and turns into its title when it has been read.
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Study for the algorithms exam on Friday'
+    timeout: 20000
+- assertVisible: 'Note · Today'
+- tapOn:
+    id: area-back
+- assertVisible: 'Areas'

@@ -1,0 +1,42 @@
+appId: com.percemato.scribe
+name: 11-offline
+---
+- runFlow: common/sign-in.yaml
+
+# With no connection (test builds have a switch for it) a capture is kept on the phone.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Gym training plan for January'
+- tapOn:
+    id: text-save
+- assertVisible: 'Saved on this iPhone'
+- assertVisible: 'Will send when you’re back online'
+- tapOn:
+    id: chip-sports
+- tapOn:
+    id: review-done
+
+- tapOn:
+    id: tab-areas
+- tapOn: 'Sports'
+- assertVisible: 'Typed note, .*'
+- assertVisible: 'Saved on this iPhone'
+
+# Back online: it is sent, and read like any other save.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- extendedWaitUntil:
+    visible: 'Back online. Sending 1 save'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: 'Gym training plan for January'
+    timeout: 20000
+- assertNotVisible: 'Saved on this iPhone'

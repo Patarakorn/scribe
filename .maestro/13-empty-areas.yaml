@@ -1,0 +1,23 @@
+appId: com.percemato.scribe
+name: 13-empty-areas
+---
+# A person with nothing saved yet.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- tapOn:
+    id: email
+- inputText: ${FRIEND_EMAIL}
+- tapOn:
+    id: password
+- inputText: ${FRIEND_PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-areas
+- assertVisible: 'Areas appear as you save.'
+- tapOn:
+    id: new-area-empty
+- assertVisible: 'Create Area'

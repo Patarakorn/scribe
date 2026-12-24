@@ -1,0 +1,33 @@
+appId: com.percemato.scribe
+name: 12-camera
+---
+- runFlow: common/sign-in.yaml
+
+# Camera asks in the app's own words first. Not now goes back to the sources.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-camera
+- assertVisible: 'To capture what’s in front of you.'
+- tapOn: 'Not now'
+- assertVisible: 'AI chat'
+
+- tapOn:
+    id: source-camera
+- tapOn: 'Continue'
+- assertVisible: 'Cancel'
+- tapOn:
+    id: camera-cancel
+- assertVisible: 'AI chat'
+
+# The simulator has no camera, so test builds photograph a stored frame.
+- tapOn:
+    id: source-camera
+- tapOn:
+    id: shutter
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Fun'
+    timeout: 10000
+- assertVisible: 'Photo · just now'

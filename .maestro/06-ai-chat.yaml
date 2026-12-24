@@ -1,0 +1,28 @@
+appId: com.percemato.scribe
+name: 06-ai-chat
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-chat
+- assertVisible: 'Add an AI chat'
+- tapOn:
+    id: chat-input
+- inputText: "User: How do I deploy an agent safely\nAssistant: Start with a small durable function and add checks."
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- assertVisible: 'Chat · just now'
+- tapOn:
+    id: review-skip
+- tapOn:
+    id: tab-areas
+- tapOn: 'Building'
+- extendedWaitUntil:
+    visible: 'How do I deploy an agent safely.*'
+    timeout: 20000

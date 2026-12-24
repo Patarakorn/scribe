@@ -36,7 +36,9 @@ name: 02-sign-in-and-tabs
 - tapOn:
     id: tab-areas
 - assertVisible: 'Areas'
-- assertVisible: 'Areas appear as you save.'
+# The test account starts with six Areas.
+- assertVisible: 'School'
+- assertVisible: 'Building'
 - assertVisible:
     id: capture-button
 

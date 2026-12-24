@@ -1,0 +1,53 @@
+appId: com.percemato.scribe
+name: 08-photos-batch
+---
+- runFlow: common/sign-in.yaml
+
+# Six pictures picked together: six saves, one card. (Test builds stand in for the system picker.)
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-six
+- extendedWaitUntil:
+    visible: 'Saved 6 screenshots'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: '4 in Fun, 2 in School'
+    timeout: 15000
+- assertNotVisible:
+    id: review-card
+
+# Opening the card lists each save with its Area chips.
+- tapOn:
+    id: batch-toggle
+- assertVisible:
+    id: batch-row-0
+- assertVisible:
+    id: batch-row-5
+- tapOn:
+    id: batch-done
+- assertNotVisible:
+    id: batch-card
+
+# One of the six cannot be read the first time: it says so, and Retry reads it.
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'CS 124 problem set 9'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: 'Couldn’t read this'
+    timeout: 20000
+- tapOn: 'Retry'
+- extendedWaitUntil:
+    visible: 'Office hours moved to Wednesdays'
+    timeout: 20000
+- assertNotVisible: 'Couldn’t read this'
+- tapOn:
+    id: area-back
+- tapOn: 'Fun'
+- extendedWaitUntil:
+    visible: 'Trivia night at The Sinclair'
+    timeout: 20000
+- assertVisible: 'Karaoke playlist'
