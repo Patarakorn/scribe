@@ -1,6 +1,6 @@
 import { AREA_EMOJI, AREA_NAME_MAX } from '@scribe/shared/areas';
 import { useState } from 'react';
-import { Keyboard, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
+import { dismissKeyboard } from '@/lib/keyboard';
 import { layout, motion, typography } from '@/lib/tokens';
 import { useCapture, type AreaFormState } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -53,7 +54,7 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
           haptic
           onPress={() => {
             // The picker needs the room the keyboard takes.
-            if (!picking) Keyboard.dismiss();
+            if (!picking) dismissKeyboard();
             setPicking(!picking);
           }}
           accessibilityRole="button"

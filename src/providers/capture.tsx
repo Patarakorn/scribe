@@ -10,6 +10,7 @@ import { captureName, draftFromText, pickedType, type CaptureStep } from '@/lib/
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
 import { prepareDocument, prepareImage } from '@/lib/image';
+import { dismissKeyboard } from '@/lib/keyboard';
 import {
   acceptReminder,
   changeLibrary,
@@ -467,6 +468,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     sheetOpen: sheet.open,
     step: sheet.step,
     openSheet: () => {
+      // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
+      dismissKeyboard();
       toast.dismiss();
       setSheet({ open: true, step: 'home' });
     },

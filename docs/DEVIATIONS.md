@@ -87,6 +87,7 @@ M0's item 10 is closed: the edge fades now sit over a light blur of what scrolls
 | 12 | Test builds (`EXPO_PUBLIC_E2E=1`) show four small buttons under the sources that stand in for the Photos picker, the Files picker and Airplane Mode, and the shutter photographs a stored frame. | Maestro cannot drive the system pickers, and the simulator has no camera. Release builds contain none of this. |
 | 13 | The database tests now look only at their own two accounts. | They failed on a developer database that already held saves. |
 | 14 | `supabase/functions/local.env` is committed. It holds two switches (stand-in model, local queue) and no secret. | `supabase functions serve` needs it, and both switches are ignored anywhere but on this machine. |
+| 15 | The keyboard is put away through the keyboard library (`src/lib/keyboard.ts`), not React Native's `Keyboard.dismiss()`. Opening the capture sheet also puts it away. | Found by hand in M1: right after sign-in, React Native had lost track of which field had focus, so a tap on the Ask screen left the keyboard up, covering the tab bar. The library asks iOS for the field that really has focus. |
 
 ### For Perce to confirm (visible choices made in M1)
 
@@ -102,6 +103,23 @@ No board settles these. Each is small; say the word and I will change it.
 8. **Rows in an Area do not open yet** (M2).
 9. **The New Area sheet** puts the keyboard away when the emoji picker opens, so the sheet still fits, and shows two messages of its own: "You already have an Area with that name." and "Couldn’t create the Area. Try again."
 10. **Other short messages not on a board:** "Couldn’t save that. Try again.", "Couldn’t read that file.", "Camera is off for Scribe" (with Settings), "Couldn’t take the photo. Try again.", "Couldn’t add the reminder. Try again.", "Couldn’t try again. Check your connection.", "Couldn’t load your Areas." with "Try again", and "This Area is no longer here."
+
+### Walked by hand on the simulator (24 Dec 2026)
+
+Release test build, local Supabase, stand-in model. Screenshots are in `docs/walkthrough/m1/`.
+
+- Note → "Saved. Where should it go?" with "New Area: 🍲 Hosting" first → the New Area sheet, filled in → "Saved to 🍲 Hosting" → context typed with the card riding above the keyboard → Add → "Added", "Set for Sat, Dec 26" → Done.
+- Six test screenshots → "Saved 6 screenshots", "4 in Fun, 2 in School", opened to the six rows with their chips. One could not be read: "Couldn’t read this" with Retry in School, and Retry read it.
+- **Six real photos from the system Photos picker** ("Select up to 20 photos.") → "Saved 6 photos", "6 in Fun", converted on the simulator and listed with their thumbnails.
+- Camera: Scribe's own question first, then the system question, then the viewfinder; the shutter gave "Saved to 🎈 Fun", "Photo · just now". The simulator has no camera, so the picture itself is a stored frame.
+- AI chat transcript → "Saved to ✈️ Travel", "Chat · just now"; Undo → "Removed".
+- Files opens the system file picker; Cancel returns to the sheet.
+- Grocery screenshot → "Saved to 🎈 Fun" with "Buy groceries · Sat, Dec 26, 10:00 AM" and Add.
+- Offline: "Saved on this iPhone", "Will send when you’re back online" → School picked → waiting row "Typed note, Dec 24" with the cloud-off icon → back online: "Back online. Sending 1 save" and the row became the note.
+- The sheet closes by dragging its grabber down. An Area's name moves into a bar at the top once it scrolls away.
+- Increased contrast: the sheet, both cards, the tab bar and the Area bar are solid with a visible outline. Reduce Motion and Reduce Transparency: every flow above still completes; surfaces are solid under Reduce Transparency.
+
+Not possible on a simulator: a real camera picture. Perce checks that on his iPhone.
 
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 

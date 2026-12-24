@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { FadeIn, useAnimatedStyle } from 'react-native-reanimated';
 
@@ -14,6 +14,7 @@ import { useProfile } from '@/lib/profile';
 import { layout, motion } from '@/lib/tokens';
 import { Press } from '@/components/press';
 import { useAuth } from '@/providers/auth';
+import { dismissKeyboard } from '@/lib/keyboard';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
@@ -53,7 +54,7 @@ export default function Ask() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Pressable accessible={false} onPress={Keyboard.dismiss} style={{ flex: 1 }}>
+      <Pressable accessible={false} onPress={dismissKeyboard} style={{ flex: 1 }}>
         <Animated.View
           style={[
             {
@@ -81,7 +82,6 @@ export default function Ask() {
                     key={label}
                     disabled={index !== 0}
                     onPress={() => {
-                      Keyboard.dismiss();
                       openSheet();
                     }}
                     accessibilityRole="button"
