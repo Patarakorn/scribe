@@ -13,12 +13,8 @@ name: 02-sign-in-and-tabs
 - tapOn:
     id: sign-in-button
 
-# iOS may offer to save the password after a first sign-in. It is a system sheet, not part of the app.
-- runFlow:
-    when:
-      visible: 'Save Password?'
-    commands:
-      - tapOn: 'Not Now'
+# iOS would offer to save the password here. Maestro cannot see that system sheet, so `npm run e2e`
+# turns password AutoFill off on the simulator for the run.
 
 # Lands on Ask with the composer focused: the keyboard is up, so the bar is hidden.
 - assertVisible: 'Hi, Perce'

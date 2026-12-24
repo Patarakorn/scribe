@@ -35,6 +35,7 @@ The design was re-read at the start of M0. The app follows the design in each of
 | 11 | Glass buttons do not brighten while pressed; on iOS 26 the glass itself reacts to touch. | A brightness filter on a parent makes iOS flatten the layer, and the glass then draws on a white square. |
 | 12 | The test-only gallery route opens only when signed in. | With two routes open while signed out, the router picks the first by name, which put the gallery in front of sign-in. |
 | 13 | Each queue has its own TLS-only policy instead of one shared policy. | SQS rejects a queue policy that names any queue but its own. |
+| 14 | `npm run e2e` turns password AutoFill off on the simulator for the run and restores it afterwards. The app itself is unchanged and still offers to save the password. | Maestro cannot see or dismiss the system's "Save Password?" sheet, which covers the app after sign-in. |
 
 ### For Perce to confirm (visible choices made in M0)
 

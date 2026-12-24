@@ -51,6 +51,8 @@ EXPO_PUBLIC_E2E=1 npx expo run:ios --configuration Release
 npm run e2e
 ```
 
+Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro` (plain `brew install maestro` is a different program). `npm run e2e` finds Homebrew's Java by itself. For the length of the run it turns password AutoFill off on the simulator, because Maestro cannot dismiss the system's "Save Password?" sheet. The flows expect the on-screen keyboard, so in the Simulator app leave I/O → Keyboard → Connect Hardware Keyboard off.
+
 ## Accounts
 
 Scribe is invitation only and sign-ups are off. Add a person in the Supabase dashboard under Authentication → Add user, with "Auto confirm user" on. Their profile row is created automatically.

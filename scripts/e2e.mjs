@@ -2,9 +2,19 @@
 // Needs: the local stack running, and a Release simulator build of the app made with
 //   EXPO_PUBLIC_E2E=1 and the local address (see README, "Screen tests").
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { localStack } from './local-stack.mjs';
+
+// Maestro needs Java. Homebrew's openjdk is not linked into the system, so macOS cannot find it
+// unless JAVA_HOME says where it is. A JAVA_HOME that is already set is left alone.
+function withJava(env) {
+  if (env.JAVA_HOME) return env;
+  const home = ['/opt/homebrew/opt/openjdk', '/usr/local/opt/openjdk']
+    .map((prefix) => `${prefix}/libexec/openjdk.jdk/Contents/Home`)
+    .find((path) => existsSync(path));
+  return home ? { ...env, JAVA_HOME: home, PATH: `${home}/bin:${env.PATH ?? ''}` } : env;
+}
 
 localStack(); // fails early, with a clear message, when the stack is not up
 
@@ -14,9 +24,26 @@ if (seeded.status !== 0) process.exit(seeded.status ?? 1);
 const { users } = JSON.parse(readFileSync(new URL('../supabase/local/test-users.json', import.meta.url), 'utf8'));
 const owner = users.find((user) => user.key === 'owner');
 
-const run = spawnSync('maestro', ['test', '-e', `EMAIL=${owner.email}`, '-e', `PASSWORD=${owner.password}`, '.maestro', ...process.argv.slice(2)], {
+// iOS offers to save the password after a sign-in. That sheet belongs to the system, covers the app,
+// and Maestro can neither see nor tap it, so the flows stop there. Password AutoFill is turned off
+// on the simulator for the run and put back as it was afterwards.
+const args = process.argv.slice(2);
+const named = args.findIndex((arg) => arg === '--udid' || arg === '--device');
+const simulator = named >= 0 && args[named + 1] ? args[named + 1].split(',')[0] : 'booted';
+const autoFill = ['com.apple.WebUI', 'AutoFillPasswords'];
+const simDefaults = (...rest) => spawnSync('xcrun', ['simctl', 'spawn', simulator, 'defaults', ...rest], { encoding: 'utf8' });
+const before = simDefaults('read', ...autoFill);
+simDefaults('write', ...autoFill, '-bool', 'NO');
+function restoreAutoFill() {
+  if (before.status === 0) simDefaults('write', ...autoFill, '-bool', before.stdout.trim() === '1' ? 'YES' : 'NO');
+  else simDefaults('delete', ...autoFill);
+}
+
+const run = spawnSync('maestro', ['test', '-e', `EMAIL=${owner.email}`, '-e', `PASSWORD=${owner.password}`, '.maestro', ...args], {
   stdio: 'inherit',
   cwd: new URL('..', import.meta.url).pathname,
+  env: withJava(process.env),
 });
+restoreAutoFill();
 if (run.error) console.error('Could not run Maestro. Is it installed? https://maestro.dev');
 process.exit(run.status ?? 1);
