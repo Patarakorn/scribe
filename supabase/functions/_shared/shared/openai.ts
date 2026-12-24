@@ -1,6 +1,6 @@
 // GENERATED from packages/shared/src/openai.ts by scripts/sync-shared.mjs. Do not edit: change the source and run `npm run sync:shared`.
-// The two OpenAI calls Scribe makes, as plain fetch (PRD 3.6): Responses with a strict JSON
-// answer, and embeddings. Shared by the capture function (Deno) and the workers (Node).
+// The OpenAI calls Scribe makes, as plain fetch (PRD 3.6): Responses with a strict JSON
+// answer, embeddings, and image generation for Area covers. Shared by the capture function (Deno) and the workers (Node).
 //
 // Errors carry the status and the provider's error code only. The response body can quote the
 // prompt back, and the prompt holds what the person saved, so the body never leaves this file.
@@ -107,6 +107,34 @@ export async function embed(call: AiCall, model: string, inputs: string[]): Prom
   const vectors = data.map((entry) => entry.embedding as number[]);
   if (vectors.length !== inputs.length) throw new AiError('embedding count did not match', null, true);
   return { vectors, usage: { input_tokens: Number(result.usage?.prompt_tokens ?? 0), output_tokens: 0 } };
+}
+
+export type PaintRequest = { model: string; prompt: string; count: number; size: string; quality?: 'low' | 'medium' | 'high' };
+
+/** Image generation. Returns JPEG bytes, one per picture asked for. */
+export async function paint(call: AiCall, request: PaintRequest): Promise<{ images: Uint8Array[] }> {
+  const result = await post(call, 'images/generations', {
+    model: request.model,
+    prompt: request.prompt,
+    n: request.count,
+    size: request.size,
+    quality: request.quality ?? 'medium',
+    output_format: 'jpeg',
+    output_compression: 85,
+  });
+  const images: Uint8Array[] = [];
+  for (const entry of Array.isArray(result?.data) ? result.data : []) {
+    if (typeof entry?.b64_json === 'string' && entry.b64_json.length > 0) images.push(fromBase64(entry.b64_json));
+  }
+  if (images.length === 0) throw new AiError('image answer was empty', null, true);
+  return { images };
+}
+
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 /** Base64 for request bodies, in pieces so a 25 MB PDF does not overflow the call stack. */

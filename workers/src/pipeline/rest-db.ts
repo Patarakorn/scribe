@@ -83,5 +83,26 @@ export function createRestDb(config: SupabaseConfig, fetchImpl: typeof fetch = f
       }
       return new Uint8Array(await response.arrayBuffer());
     },
+
+    async upload(bucket, path, bytes, contentType) {
+      const encoded = path.split('/').map(encodeURIComponent).join('/');
+      const response = await fetchImpl(`${config.supabaseUrl}/storage/v1/object/${bucket}/${encoded}`, {
+        method: 'POST',
+        // Paths are new each time (a fresh id per picture); a retried step may send the same one again.
+        headers: { ...headers, 'Content-Type': contentType, 'x-upsert': 'true', 'cache-control': 'max-age=31536000' },
+        body: bytes as unknown as RequestInit['body'],
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error(`upload to ${bucket} failed with ${response.status}`);
+    },
+
+    async rpc(name, args) {
+      const response = await fetchImpl(`${rest}/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(args) });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`call to ${name} failed with ${response.status}`);
+      }
+      return (await response.json()) as never;
+    },
   };
 }

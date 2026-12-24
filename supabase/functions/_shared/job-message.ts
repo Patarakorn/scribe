@@ -21,3 +21,17 @@ export type IngestJob = { v: typeof JOB_VERSION; kind: 'ingest'; job_id: string;
 export function ingestJob(jobId: string, itemId: string, userId: string): IngestJob {
   return { v: JOB_VERSION, kind: 'ingest', job_id: jobId, item_id: itemId, user_id: userId };
 }
+
+export type CoverJob = { v: typeof JOB_VERSION; kind: 'cover'; job_id: string; area_id: string; user_id: string };
+
+/** Paints new covers for one Area. The Area's claim carries this job's id. */
+export function coverJob(jobId: string, areaId: string, userId: string): CoverJob {
+  return { v: JOB_VERSION, kind: 'cover', job_id: jobId, area_id: areaId, user_id: userId };
+}
+
+export type RewriteJob = { v: typeof JOB_VERSION; kind: 'rewrite'; job_id: string; item_id: string; user_id: string };
+
+/** Writes one save's article again around its new context note. */
+export function rewriteJob(jobId: string, itemId: string, userId: string): RewriteJob {
+  return { v: JOB_VERSION, kind: 'rewrite', job_id: jobId, item_id: itemId, user_id: userId };
+}

@@ -1,5 +1,5 @@
 // The stages of reading one save (PRD 10.3): extract, understand, embed, finish, then settle
-// where it is filed. `relate` arrives with M7 and `cover` with M2.
+// where it is filed. Cover art is in cover.ts, rewrites in rewrite.ts. `relate` arrives with M7.
 //
 // Rules every stage keeps:
 //   * It names the owner in every read and write of the person's data. The server key bypasses
@@ -14,7 +14,7 @@ import { BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText } from '@scribe/shared/chunk';
 import { localDate } from '@scribe/shared/dates';
-import { type ItemType, sourceLine } from '@scribe/shared/items';
+import { isImageType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
 import { normalizeUnderstand } from '@scribe/shared/understand';
 
@@ -54,14 +54,14 @@ const ITEM_COLUMNS =
   'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
-async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
+export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
   const rows = await deps.db.select<Item>('items', { id: job.item_id, user_id: job.user_id, deleted_at: null }, { columns: ITEM_COLUMNS, limit: 1 });
   return rows[0] ?? null;
 }
 
 const owned = (job: Job) => ({ id: job.item_id, user_id: job.user_id });
 
-async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null): Promise<void> {
+export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null): Promise<void> {
   const finished = deps.now();
   await deps.db.insert('job_log', {
     user_id: job.user_id,
@@ -171,7 +171,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       width: item.original_width,
       height: item.original_height,
     });
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns });
+    // An image save's article opens with the picture itself. A screenshot is read from the top.
+    const hero = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero });
     if (!result) throw new Error('understand answer was not usable');
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
@@ -211,12 +213,13 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
 
 // ------------------------------------------------------------------ embed
 
-export function embed(job: Job, deps: PipelineDeps): Promise<StageResult<{ chunks: number }>> {
+/** `quiet` leaves the status alone: a rewrite must not turn a readable save back into "Reading…". */
+export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean } = {}): Promise<StageResult<{ chunks: number }>> {
   return guarded<{ chunks: number }>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
     const started = Date.parse(deps.now());
-    await deps.db.update('items', owned(job), { status: 'embedding' });
+    if (!options.quiet) await deps.db.update('items', owned(job), { status: 'embedding' });
 
     // A photo with nothing to read is still findable by what Scribe called it.
     const text = item.raw_text?.trim() || [item.title, item.dek].filter(Boolean).join('. ');

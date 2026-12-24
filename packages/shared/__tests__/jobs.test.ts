@@ -35,6 +35,27 @@ describe('IngestJob', () => {
   });
 });
 
+describe('M2 jobs', () => {
+  const user = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const item = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+  const area = 'a0000003-0000-4000-8000-000000000000';
+
+  it('accepts a cover job for one Area of one user', () => {
+    const job = { v: 1, kind: 'cover', job_id: id, area_id: area, user_id: user };
+    expect(JobMessage.parse(job)).toEqual(job);
+    expect(executionName(job as never)).toBe(`cover-${id}`);
+    expect(JobMessage.safeParse({ v: 1, kind: 'cover', job_id: id, user_id: user }).success).toBe(false);
+    expect(JobMessage.safeParse({ v: 1, kind: 'cover', job_id: id, area_id: area }).success).toBe(false);
+  });
+
+  it('accepts a rewrite job for one save of one user', () => {
+    const job = { v: 1, kind: 'rewrite', job_id: id, item_id: item, user_id: user };
+    expect(JobMessage.parse(job)).toEqual(job);
+    expect(executionName(job as never)).toBe(`rewrite-${id}`);
+    expect(JobMessage.safeParse({ v: 1, kind: 'rewrite', job_id: id, item_id: item }).success).toBe(false);
+  });
+});
+
 describe('parseJobMessage', () => {
   it('parses a queue body', () => {
     const result = parseJobMessage(JSON.stringify({ v: 1, kind: 'ping', job_id: id }));

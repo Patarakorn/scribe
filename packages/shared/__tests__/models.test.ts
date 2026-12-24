@@ -9,5 +9,6 @@ describe('MODELS', () => {
     expect(MODELS.triage).toBe('gpt-6-luna');
     expect(MODELS.embedding).toBe('text-embedding-3-small');
     expect(EMBEDDING_DIMENSIONS).toBe(1536);
+    expect(MODELS.image).toBe('gpt-image-2.6-flare');
   });
 });

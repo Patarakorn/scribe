@@ -1,6 +1,7 @@
 // The real models (PRD 3.6). Model IDs come from packages/shared/src/models.ts and nowhere else.
+import { COVER_PICK_INSTRUCTIONS, COVER_PICK_JSON_SCHEMA, COVER_SIZE, coverPickInput } from '@scribe/shared/covers';
 import { MODELS } from '@scribe/shared/models';
-import { AiError, embed, respond, respondJson, toBase64, type AiCall } from '@scribe/shared/openai';
+import { AiError, embed, paint, respond, respondJson, toBase64, type AiCall } from '@scribe/shared/openai';
 import { EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, understandPrompt, weekdayName } from '@scribe/shared/prompts';
 import { UNDERSTAND_JSON_SCHEMA } from '@scribe/shared/understand';
 
@@ -51,6 +52,25 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
       settled(async () => {
         const answer = await embed(call, MODELS.embedding, texts);
         return { vectors: answer.vectors, usage: { model: MODELS.embedding, ...answer.usage } };
+      }),
+
+    pickCover: (input) =>
+      settled(async () => {
+        const answer = await respondJson(call, {
+          model: MODELS.triage,
+          instructions: COVER_PICK_INSTRUCTIONS,
+          content: [{ type: 'input_text', text: coverPickInput(input) }],
+          schema: { name: 'cover', schema: COVER_PICK_JSON_SCHEMA },
+          effort: 'none',
+          maxOutputTokens: 300,
+        });
+        return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
+      }),
+
+    paint: (input) =>
+      settled(async () => {
+        const answer = await paint(call, { model: MODELS.image, prompt: input.prompt, count: input.count, size: COVER_SIZE, quality: 'medium' });
+        return { images: answer.images, usage: { model: MODELS.image, input_tokens: 0, output_tokens: 0 } };
       }),
   };
 }

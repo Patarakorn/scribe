@@ -50,6 +50,23 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
       if (!file) throw new Error(`download of ${bucket} failed with 404`);
       return file;
     },
+    async upload(bucket, path, bytes) {
+      log.push({ op: 'upload', table: `${bucket}/${path}` });
+      files[`${bucket}/${path}`] = bytes;
+    },
+    async rpc(name, args) {
+      log.push({ op: 'rpc', table: name });
+      if (name !== 'claim_cover_generation') throw new Error(`the stand-in database has no function ${name}`);
+      const { p_user_id, p_day, p_limit } = args as { p_user_id: string; p_day: string; p_limit: number };
+      const row = table('usage_daily').find((entry) => entry.user_id === p_user_id && entry.day === p_day);
+      if (!row) {
+        table('usage_daily').push({ user_id: p_user_id, day: p_day, cover_generations: 1 });
+        return true as never;
+      }
+      if (((row.cover_generations as number) ?? 0) >= p_limit) return false as never;
+      row.cover_generations = ((row.cover_generations as number) ?? 0) + 1;
+      return true as never;
+    },
   };
 
   return { db, tables, table, log, files };

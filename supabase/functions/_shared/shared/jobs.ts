@@ -25,7 +25,27 @@ export const IngestJob = z.object({
 });
 export type IngestJob = z.infer<typeof IngestJob>;
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob]);
+/** Paints new covers for one Area, on request (PRD 6.4). The claim on the Area carries this job's id. */
+export const CoverJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('cover'),
+  job_id: z.uuid(),
+  area_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type CoverJob = z.infer<typeof CoverJob>;
+
+/** Writes one save's article again after its context note changed (PRD 6.5). */
+export const RewriteJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('rewrite'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type RewriteJob = z.infer<typeof RewriteJob>;
+
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };
