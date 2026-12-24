@@ -4,7 +4,7 @@ import { CaptureRequest, MAX_ORIGINAL_BYTES, MAX_TEXT_CHARS, MAX_TRIAGE_IMAGE_CH
 
 const id = '0b8f6a52-6f0e-4c53-9d0c-6f1d5c1d2e3f';
 const base = { action: 'create', id, captured_at: '2026-12-24T10:00:00.000Z', timezone: 'America/New_York' } as const;
-const image = { name: 'Screenshot Dec 24.jpg', mime: 'image/jpeg', bytes: 400_000, width: 1170, height: 2532 };
+const image = { name: 'Screenshot Dec 24.jpg', mime: 'image/jpeg', bytes: 400_000, width: 900, height: 1948 };
 
 describe('CaptureRequest', () => {
   it('accepts a note with text', () => {

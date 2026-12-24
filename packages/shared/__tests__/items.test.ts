@@ -15,7 +15,7 @@ describe('labels', () => {
     expect(sourceLine('screenshot', at, 'America/New_York')).toBe('From a screenshot, saved Dec 24');
     expect(sourceLine('note', at, 'America/New_York')).toBe('From a note you typed, saved Dec 24');
     expect(sourceLine('chat', at, 'America/New_York')).toBe('From an AI chat, saved Dec 24');
-    expect(sourceLine('document', at, 'America/New_York')).toBe('From a PDF, saved Dec 24');
+    expect(sourceLine('document', at, 'America/New_York')).toBe('From a PDF in Files, saved Dec 24');
     expect(sourceLine('photo', at, 'America/New_York')).toBe('From a photo, saved Dec 24');
     // 03:00 UTC on the 25th is still the 24th in New York.
     expect(sourceLine('photo', '2026-12-25T03:00:00.000Z', 'America/New_York')).toBe('From a photo, saved Dec 24');

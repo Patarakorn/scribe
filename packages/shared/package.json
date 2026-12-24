@@ -6,7 +6,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./models": "./src/models.ts",
-    "./jobs": "./src/jobs.ts"
+    "./jobs": "./src/jobs.ts",
+    "./areas": "./src/areas.ts",
+    "./capture": "./src/capture.ts",
+    "./chat": "./src/chat.ts",
+    "./chunk": "./src/chunk.ts",
+    "./dates": "./src/dates.ts",
+    "./items": "./src/items.ts",
+    "./triage": "./src/triage.ts",
+    "./understand": "./src/understand.ts",
+    "./prompts": "./src/prompts.ts",
+    "./fake-ai": "./src/fake-ai.ts",
+    "./openai": "./src/openai.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

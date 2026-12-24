@@ -18,14 +18,14 @@ const today = '2026-12-24';
 // The stand-in model used by local runs and screen tests. Its answers are fixed, so flows can assert on them.
 describe('stand-in triage', () => {
   it('files the grocery screenshot in Fun and suggests a Saturday reminder', () => {
-    const result = normalizeTriage(fakeTriageRaw({ type: 'screenshot', width: 1170, height: 2532, areas, today }), areas)!;
+    const result = normalizeTriage(fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas, today }), areas)!;
     expect(result.areas[0]).toEqual({ area_id: id(3), confidence: 0.86 });
     expect(result.reminder).toEqual({ title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00' });
     expect(result.kind).toBe('screenshot');
   });
 
   it('files the six batch screenshots four in Fun and two in School', () => {
-    const heights = [1600, 1700, 1800, 1900, 2000, 2100];
+    const heights = [1500, 1600, 1700, 1800, 1900, 2000];
     const picked = heights.map((height) => normalizeTriage(fakeTriageRaw({ type: 'screenshot', width: 1000, height, areas, today }), areas)!.areas[0].area_id);
     expect(picked).toEqual([id(3), id(3), id(3), id(3), id(1), id(1)]);
   });
@@ -52,9 +52,9 @@ describe('stand-in triage', () => {
 
 describe('stand-in pipeline', () => {
   it('reads the grocery screenshot as a checkable list', () => {
-    const text = fakeExtract({ type: 'screenshot', width: 1170, height: 2532, text: null, attempt: 1 }).text;
+    const text = fakeExtract({ type: 'screenshot', width: 900, height: 1948, text: null, attempt: 1 }).text;
     expect(text).toContain('Napa cabbage');
-    const result = normalizeUnderstand(fakeUnderstandRaw({ type: 'screenshot', width: 1170, height: 2532, rawText: text, areas, today }), {
+    const result = normalizeUnderstand(fakeUnderstandRaw({ type: 'screenshot', width: 900, height: 1948, rawText: text, areas, today }), {
       type: 'screenshot',
       areas,
       goals: [],
@@ -66,8 +66,8 @@ describe('stand-in pipeline', () => {
   });
 
   it('fails once on the marked fixtures, then reads them', () => {
-    expect(() => fakeExtract({ type: 'screenshot', width: 1000, height: 2100, text: null, attempt: 1 })).toThrow();
-    expect(fakeExtract({ type: 'screenshot', width: 1000, height: 2100, text: null, attempt: 2 }).text).toContain('Office hours');
+    expect(() => fakeExtract({ type: 'screenshot', width: 1000, height: 2000, text: null, attempt: 1 })).toThrow();
+    expect(fakeExtract({ type: 'screenshot', width: 1000, height: 2000, text: null, attempt: 2 }).text).toContain('Office hours');
     expect(() => fakeExtract({ type: 'note', text: 'An unreadable scan', width: null, height: null, attempt: 1 })).toThrow();
     expect(fakeExtract({ type: 'note', text: 'An unreadable scan', width: null, height: null, attempt: 2 }).text).toBe('An unreadable scan');
   });
