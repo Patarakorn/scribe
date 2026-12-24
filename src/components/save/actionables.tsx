@@ -60,7 +60,7 @@ function Pill({ pill, onPress, testID }: { pill: { set: boolean; label: string }
       accessibilityLabel={pill.set ? `Reminder set, ${pill.label}` : 'Remind me'}
       accessibilityHint={pill.set ? 'Removes the reminder' : undefined}
       testID={testID}
-      style={{ height: 30, paddingHorizontal: 10, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: pill.set ? 'transparent' : colors.s2 }}>
+      style={{ height: 30, paddingHorizontal: 10, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       <Icon name={pill.set ? 'tick' : 'bell'} small color={pill.set ? colors.t3 : colors.t1} />
       <Text style={{ fontSize: 13.5, fontWeight: '600', color: pill.set ? colors.t3 : colors.t1 }}>{pill.label}</Text>
     </Press>

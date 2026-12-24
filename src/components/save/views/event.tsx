@@ -44,8 +44,8 @@ function MapStrip({ event, onPress }: { event: EventData; onPress?: () => void }
           />
         </View>
       ) : null}
-      <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.4)' }}>
-        <Icon name="pin" size={22} color={colors.accent} />
+      <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', boxShadow: `0 0 0 2.5px ${colors.bg}, 0 4px 10px rgba(0,0,0,0.5)` }}>
+        <Icon name="pin" small color={colors.ink} />
       </View>
     </Press>
   );
