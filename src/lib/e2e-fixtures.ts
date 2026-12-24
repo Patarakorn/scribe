@@ -1,0 +1,34 @@
+import { Asset } from 'expo-asset';
+
+// Stored pictures for automated screen tests. A simulator has no camera, and a test cannot drive the
+// system's photo and file pickers, so test builds feed these through the same capture code instead.
+// The condition is written out here (not imported) so other builds leave the files out of the bundle.
+const FILES =
+  process.env.EXPO_PUBLIC_E2E === '1'
+    ? {
+        grocery: [{ module: require('../../fixtures/m1/groceries.png') as number, name: 'groceries.png' }],
+        six: [
+          { module: require('../../fixtures/m1/batch-1-trivia.png') as number, name: 'batch-1-trivia.png' },
+          { module: require('../../fixtures/m1/batch-2-board-games.png') as number, name: 'batch-2-board-games.png' },
+          { module: require('../../fixtures/m1/batch-3-karaoke.png') as number, name: 'batch-3-karaoke.png' },
+          { module: require('../../fixtures/m1/batch-4-movies.png') as number, name: 'batch-4-movies.png' },
+          { module: require('../../fixtures/m1/batch-5-problem-set.png') as number, name: 'batch-5-problem-set.png' },
+          { module: require('../../fixtures/m1/batch-6-office-hours.png') as number, name: 'batch-6-office-hours.png' },
+        ],
+        pdf: [{ module: require('../../fixtures/m1/lecture-14.pdf') as number, name: 'lecture-14.pdf' }],
+        frame: [{ module: require('../../fixtures/m1/photo.jpg') as number, name: 'photo.jpg' }],
+      }
+    : null;
+
+export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame';
+
+/** The stored files of one set, as local files. Empty outside test builds. */
+export async function fixtureFiles(set: FixtureSet): Promise<{ uri: string; name: string }[]> {
+  if (!FILES) return [];
+  return Promise.all(
+    FILES[set].map(async ({ module, name }) => {
+      const asset = await Asset.fromModule(module).downloadAsync();
+      return { uri: asset.localUri ?? asset.uri, name };
+    }),
+  );
+}

@@ -1,0 +1,21 @@
+# Signs in from a clean install and puts the keyboard away, so the tab bar and + are on screen.
+# Camera access starts unasked, so the app's own question is shown the first time (flow 12).
+appId: com.percemato.scribe
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      camera: unset
+- tapOn:
+    id: email
+- inputText: ${EMAIL}
+- tapOn:
+    id: password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- assertVisible:
+    id: capture-button

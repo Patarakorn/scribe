@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { FadeIn, useAnimatedStyle } from 'react-native-reanimated';
 
@@ -12,12 +12,15 @@ import { firstName } from '@/lib/auth-logic';
 import { useFrame } from '@/lib/frame';
 import { useProfile } from '@/lib/profile';
 import { layout, motion } from '@/lib/tokens';
+import { Press } from '@/components/press';
 import { useAuth } from '@/providers/auth';
+import { dismissKeyboard } from '@/lib/keyboard';
+import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
 const LOGO = require('@/assets/images/logo.png');
 
-/** First-run chips: they teach capture and asking. They start working with capture (M1) and Ask (M3). */
+/** First-run chips: they teach capture and asking. The first opens capture; the second starts working with Ask (M3). */
 const STARTER_CHIPS = ['Save your first thing with +', 'What can I ask?'];
 
 /** Gap between the composer and the keyboard, and between the composer and the greeting, on the boards. */
@@ -28,6 +31,7 @@ export default function Ask() {
   const { session } = useAuth();
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
+  const { openSheet } = useCapture();
   const profile = useProfile(session?.user.id);
   const [text, setText] = useState('');
   const hasText = text.trim().length > 0;
@@ -50,7 +54,7 @@ export default function Ask() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Pressable accessible={false} onPress={Keyboard.dismiss} style={{ flex: 1 }}>
+      <Pressable accessible={false} onPress={dismissKeyboard} style={{ flex: 1 }}>
         <Animated.View
           style={[
             {
@@ -73,9 +77,16 @@ export default function Ask() {
               <LargeTitle testID="greeting">Hi, {name}</LargeTitle>
               <Text style={{ fontSize: 17, color: colors.t3 }}>explore your memory</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 24, paddingHorizontal: 14 }}>
-                {STARTER_CHIPS.map((label) => (
-                  <View
+                {STARTER_CHIPS.map((label, index) => (
+                  <Press
                     key={label}
+                    disabled={index !== 0}
+                    onPress={() => {
+                      openSheet();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ disabled: index !== 0 }}
                     style={{
                       height: layout.chip.height,
                       paddingHorizontal: layout.chip.paddingX,
@@ -84,7 +95,7 @@ export default function Ask() {
                       justifyContent: 'center',
                     }}>
                     <Text style={{ fontSize: 14, fontWeight: '500', color: colors.t2 }}>{label}</Text>
-                  </View>
+                  </Press>
                 ))}
               </View>
             </Animated.View>

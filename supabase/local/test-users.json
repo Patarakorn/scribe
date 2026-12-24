@@ -1,7 +1,44 @@
 {
   "about": "Accounts for the LOCAL Supabase stack only (127.0.0.1). scripts/seed-local-users.mjs creates them and refuses any other address. They do not exist on the hosted project.",
   "users": [
-    { "key": "owner", "email": "perce@scribe.test", "password": "local-only-tomato-1", "display_name": "Perce Mato" },
-    { "key": "friend", "email": "friend@scribe.test", "password": "local-only-basil-2", "display_name": "Sam Friend" }
+    {
+      "key": "owner",
+      "email": "perce@scribe.test",
+      "password": "local-only-tomato-1",
+      "display_name": "Perce Mato",
+      "areas": [
+        {
+          "name": "School",
+          "emoji": "🎓"
+        },
+        {
+          "name": "Sports",
+          "emoji": "🏀"
+        },
+        {
+          "name": "Fun",
+          "emoji": "🎈"
+        },
+        {
+          "name": "Travel",
+          "emoji": "✈️"
+        },
+        {
+          "name": "Career",
+          "emoji": "💼"
+        },
+        {
+          "name": "Building",
+          "emoji": "🛠️"
+        }
+      ]
+    },
+    {
+      "key": "friend",
+      "email": "friend@scribe.test",
+      "password": "local-only-basil-2",
+      "display_name": "Sam Friend",
+      "areas": []
+    }
   ]
 }

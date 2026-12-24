@@ -1,0 +1,48 @@
+appId: com.percemato.scribe
+name: 09-screenshot-reminder
+---
+- runFlow: common/sign-in.yaml
+
+# The milestone's own example: a grocery screenshot gets an Area and a suggested reminder.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-grocery
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Fun'
+    timeout: 10000
+- assertVisible: 'Screenshot · just now'
+- assertVisible: 'Buy groceries'
+- tapOn:
+    id: reminder-add
+- assertVisible: 'Added'
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn: 'Fun'
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries'
+    timeout: 20000
+
+# A PDF from Files.
+- tapOn:
+    id: area-back
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pdf
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 10000
+- assertVisible: 'Document · just now'
+- tapOn:
+    id: review-done
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Lecture 14: Agent harnesses'
+    timeout: 20000

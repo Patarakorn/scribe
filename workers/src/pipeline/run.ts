@@ -1,0 +1,68 @@
+// Runs the stages in order. How a stage is run is the caller's choice: the durable function
+// wraps each one in a checkpointed step and waits with a durable timer; the local worker and
+// the tests run them inline.
+import { embed, extract, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
+import type { PipelineDeps } from './types';
+
+export { SETTLE_AFTER_SECONDS };
+export type { Job };
+
+export type Runner = {
+  step<T>(name: string, run: () => Promise<T>): Promise<T>;
+  wait(name: string, seconds: number): Promise<void>;
+  /** True for the error a stage ends with once its retries are spent. Anything else is rethrown. */
+  isStageFailure?(error: unknown): boolean;
+};
+
+export type PipelineResult = { item_id: string; status: 'ready' | 'failed' | 'skipped' };
+
+const inline: Runner = {
+  step: (_name, run) => run(),
+  wait: (_name, seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+};
+
+class Stop extends Error {
+  constructor(readonly outcome: { skipped: true } | { failed: string }) {
+    super('pipeline stopped');
+  }
+}
+
+/** Unwraps a stage result, or stops the pipeline for a skipped or failed save. */
+function passed<T>(result: StageResult<T>): { ok: true } & T {
+  if ('ok' in result) return result;
+  throw new Stop(result);
+}
+
+export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>, runner: Runner = inline): Promise<PipelineResult> {
+  const stage = <T>(name: string, run: (deps: PipelineDeps) => Promise<T>) => runner.step(name, async () => run(await getDeps()));
+
+  try {
+    passed(await stage('extract', (deps) => extract(job, deps)));
+    let understood = passed(await stage('understand', (deps) => understand(job, deps)));
+    passed(await stage('embed', (deps) => embed(job, deps)));
+    const finished = passed(await stage('finish', (deps) => finish(job, deps, understood.context)));
+    if (finished.reread) {
+      // A context note was added while the save was being read. Read it once more with the note.
+      understood = passed(await stage('understand-again', (deps) => understand(job, deps, { again: true })));
+      passed(await stage('finish-again', (deps) => finish(job, deps, null)));
+    }
+
+    const first = await stage('settle', (deps) => settle(job, deps, understood, false));
+    if (first.wait_seconds > 0) {
+      await runner.wait('settle-wait', first.wait_seconds);
+      await stage('settle-late', (deps) => settle(job, deps, understood, true));
+    }
+    return { item_id: job.item_id, status: 'ready' };
+  } catch (error) {
+    if (error instanceof Stop) {
+      if ('skipped' in error.outcome) return { item_id: job.item_id, status: 'skipped' };
+      const { failed } = error.outcome;
+      await stage('fail', (deps) => fail(job, deps, failed, failed));
+      return { item_id: job.item_id, status: 'failed' };
+    }
+    if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    const detail = error instanceof Error ? error.message : 'unknown error';
+    await stage('fail', (deps) => fail(job, deps, FAILED, detail));
+    return { item_id: job.item_id, status: 'failed' };
+  }
+}

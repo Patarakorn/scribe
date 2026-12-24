@@ -1,0 +1,90 @@
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { Easing, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+
+import { Glass } from '@/components/glass';
+import { Press } from '@/components/press';
+import { usePresence } from '@/lib/presence';
+import { layout, motion } from '@/lib/tokens';
+import { useTheme } from '@/providers/theme';
+
+/** Sheets sit 8 pt from the screen's edges, so their corners follow the phone's. */
+export const SHEET_INSET = 8;
+export const SHEET_RADIUS = 38;
+
+const RISE_EASING = Easing.bezier(...motion.rise.bezier);
+
+/** The dimmed layer behind a sheet. A tap on it closes the sheet. */
+export function Backdrop({ progress, dim, onPress }: { progress: SharedValue<number>; dim: number; onPress: () => void }) {
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())) }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${dim})` }, style]}>
+      {/* Not a control for VoiceOver: the sheet has its own way out, and the escape gesture. */}
+      <Pressable accessible={false} onPress={onPress} style={StyleSheet.absoluteFill} />
+    </Animated.View>
+  );
+}
+
+type SheetProps = {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+  /** How dark the layer behind is. */
+  dim?: number;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+};
+
+/**
+ * A dark glass sheet that rises from the bottom edge and stays above the keyboard.
+ * The capture sheet has its own, because it grows from the + button instead.
+ */
+export function Sheet({ open, onClose, children, dim = 0.5, style, testID }: SheetProps) {
+  const { reduceMotion } = useTheme();
+  const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING });
+  const { height } = useReanimatedKeyboardAnimation();
+
+  const panel = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ translateY: height.get() + (reduceMotion ? 0 : (1 - progress.get()) * motion.rise.distance) }],
+  }));
+
+  if (!mounted) return null;
+  return (
+    <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
+      <Backdrop progress={progress} dim={dim} onPress={onClose} />
+      <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
+        <Glass variant="dark" radius={SHEET_RADIUS} testID={testID} style={style}>
+          {children}
+        </Glass>
+      </Animated.View>
+    </View>
+  );
+}
+
+/** The 20 pt bold line at the top of a sheet. */
+export function SheetTitle({ children }: { children: string }) {
+  const { colors } = useTheme();
+  return (
+    <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.2, color: colors.t1, paddingHorizontal: 4, paddingBottom: 14 }}>
+      {children}
+    </Text>
+  );
+}
+
+/** The grey button beside a sheet's main action: Back, Cancel, Not now. */
+export function SheetButton({ label, onPress, width, testID }: { label: string; onPress: () => void; width: number; testID?: string }) {
+  const { colors } = useTheme();
+  const height = layout.primaryButton.height;
+  return (
+    <Press
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      style={{ width, height, borderRadius: height / 2, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>{label}</Text>
+    </Press>
+  );
+}

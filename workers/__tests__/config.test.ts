@@ -46,3 +46,23 @@ describe('worker configuration from Parameter Store', () => {
     expect((error as Error).message).not.toContain('example.supabase.co');
   });
 });
+
+describe('the model key from Parameter Store', () => {
+  it('is its own decrypted read, cached per container', async () => {
+    const { createSecretLoader, OPENAI_KEY_PARAMETER } = await import('../src/config');
+    const getParameters = vi.fn().mockResolvedValue({ Parameters: [{ Name: OPENAI_KEY_PARAMETER, Value: 'sk-test' }] });
+    const load = createSecretLoader(getParameters, OPENAI_KEY_PARAMETER);
+    await expect(load()).resolves.toBe('sk-test');
+    await load();
+    expect(getParameters).toHaveBeenCalledTimes(1);
+    expect(getParameters).toHaveBeenCalledWith({ Names: ['/scribe/openai-api-key'], WithDecryption: true });
+  });
+
+  it('names the missing parameter and tries again next time', async () => {
+    const { createSecretLoader, OPENAI_KEY_PARAMETER } = await import('../src/config');
+    const getParameters = vi.fn().mockResolvedValueOnce({ Parameters: [] }).mockResolvedValueOnce({ Parameters: [{ Name: OPENAI_KEY_PARAMETER, Value: 'sk-test' }] });
+    const load = createSecretLoader(getParameters, OPENAI_KEY_PARAMETER);
+    await expect(load()).rejects.toThrow('/scribe/openai-api-key');
+    await expect(load()).resolves.toBe('sk-test');
+  });
+});

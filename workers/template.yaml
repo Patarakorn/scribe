@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  Scribe workers (M0). The one boundary between Supabase and AWS: Edge Functions send jobs to
+  Scribe workers. The one boundary between Supabase and AWS: Edge Functions send jobs to
   the scribe-jobs queue, a dispatcher starts one named durable execution per job, and the
   durable ingest function writes the result back to Supabase over HTTPS.
 
@@ -153,10 +153,14 @@ Resources:
         Sourcemap: false
     Properties:
       FunctionName: scribe-ingest
-      Description: Durable ingest pipeline. M0 handles the ping job that proves the round trip.
+      Description: Durable ingest pipeline. Reads each save (extract, understand, embed) and answers the round-trip ping.
       CodeUri: src/
       Handler: ingest.handler
-      Timeout: 60 # one invocation; the execution as a whole is bounded by DurableConfig
+      # One invocation runs one stage at a time. Reading a long PDF with a model is the slowest
+      # of them; the execution as a whole is bounded by DurableConfig.
+      Timeout: 300
+      # A 25 MB PDF is held as bytes, as base64 and inside the request body while it is sent.
+      MemorySize: 1024
       # DurableConfig can only be set when the function is created.
       DurableConfig:
         ExecutionTimeout: 900
@@ -177,14 +181,18 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-url
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
-            - Sid: DecryptSupabaseServiceKey
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
+            # Decrypt only through Parameter Store, and only for the two SecureString parameters above.
+            - Sid: DecryptScribeSecrets
               Effect: Allow
               Action: kms:Decrypt
               Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
               Condition:
                 StringEquals:
                   kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
-                  kms:EncryptionContext:PARAMETER_ARN: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+                  kms:EncryptionContext:PARAMETER_ARN:
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
 
   # ------------------------------------------------------------------ the Edge Functions' identity
   # May send to scribe-jobs and nothing else. The access key is created by CLI at deploy time and

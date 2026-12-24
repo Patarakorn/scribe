@@ -16,6 +16,25 @@ describe('JobMessage', () => {
   });
 });
 
+describe('IngestJob', () => {
+  const user = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const item = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+
+  it('accepts an ingest job for one save of one user', () => {
+    const job = { v: 1, kind: 'ingest', job_id: id, item_id: item, user_id: user };
+    expect(JobMessage.parse(job)).toEqual(job);
+  });
+
+  it('rejects an ingest job without its save or its owner', () => {
+    expect(JobMessage.safeParse({ v: 1, kind: 'ingest', job_id: id, item_id: item }).success).toBe(false);
+    expect(JobMessage.safeParse({ v: 1, kind: 'ingest', job_id: id, user_id: user }).success).toBe(false);
+  });
+
+  it('names the execution after the job, so a retry of the same save is a new run', () => {
+    expect(executionName({ v: 1, kind: 'ingest', job_id: id, item_id: item, user_id: user })).toBe(`ingest-${id}`);
+  });
+});
+
 describe('parseJobMessage', () => {
   it('parses a queue body', () => {
     const result = parseJobMessage(JSON.stringify({ v: 1, kind: 'ping', job_id: id }));

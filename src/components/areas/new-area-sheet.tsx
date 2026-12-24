@@ -1,0 +1,189 @@
+import { AREA_EMOJI, AREA_NAME_MAX } from '@scribe/shared/areas';
+import { useState } from 'react';
+import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useKeyboardState } from 'react-native-keyboard-controller';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Icon } from '@/components/icon';
+import { Press } from '@/components/press';
+import { PrimaryButton } from '@/components/primary-button';
+import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
+import { dismissKeyboard } from '@/lib/keyboard';
+import { layout, motion, typography } from '@/lib/tokens';
+import { useCapture, type AreaFormState } from '@/providers/capture';
+import { useTheme } from '@/providers/theme';
+
+const STYLES = [
+  { key: 'painting', label: 'Painting', desc: 'Soft brushwork and rich colour, like an oil painting in a museum' },
+  { key: 'print', label: 'Print', desc: 'Flat shapes and clean lines, like a vintage poster' },
+  { key: 'sketch', label: 'Sketch', desc: 'Ink and pencil on old paper, like a page from a notebook' },
+] as const;
+type CoverStyle = (typeof STYLES)[number]['key'];
+
+function AreaForm({ initial }: { initial: AreaFormState }) {
+  const { colors, reduceMotion } = useTheme();
+  const { closeAreaForm, submitAreaForm } = useCapture();
+  const [name, setName] = useState(initial.name);
+  const [emoji, setEmoji] = useState(initial.emoji);
+  const [picking, setPicking] = useState(false);
+  const [coverStyle, setCoverStyle] = useState<CoverStyle>('painting');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ready = name.trim().length > 0 && !saving;
+  // The emoji in use leads, then the fourteen on the board.
+  const choices = [emoji, ...AREA_EMOJI.filter((choice) => choice !== emoji)];
+
+  const create = async () => {
+    if (!ready) return;
+    setSaving(true);
+    setError(null);
+    const result = await submitAreaForm({ name: name.trim(), emoji, coverStyle });
+    if (result === 'ok') return;
+    // The sheet stays open with what was typed, so it can be tried again.
+    setSaving(false);
+    setError(result === 'exists' ? 'You already have an Area with that name.' : 'Couldn’t create the Area. Try again.');
+  };
+
+  return (
+    <>
+      <SheetTitle>New Area</SheetTitle>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Press
+          haptic
+          onPress={() => {
+            // The picker needs the room the keyboard takes.
+            if (!picking) dismissKeyboard();
+            setPicking(!picking);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Choose an emoji"
+          accessibilityState={{ expanded: picking }}
+          testID="emoji-button"
+          style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: picking ? colors.soft : colors.field, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 24 }}>{emoji}</Text>
+        </Press>
+        <TextInput
+          value={name}
+          onChangeText={(next) => {
+            setName(next);
+            setError(null);
+          }}
+          onSubmitEditing={() => void create()}
+          maxLength={AREA_NAME_MAX}
+          placeholder="Name"
+          placeholderTextColor={colors.t3}
+          selectionColor={colors.accent}
+          keyboardAppearance="dark"
+          autoCapitalize="words"
+          returnKeyType="done"
+          accessibilityLabel="Area name"
+          testID="area-name"
+          style={{ flex: 1, height: layout.field.height, borderRadius: layout.field.radius, borderCurve: 'continuous', backgroundColor: colors.field, paddingHorizontal: layout.field.paddingX, paddingVertical: 0, fontSize: 16.5, color: colors.t1 }}
+        />
+      </View>
+
+      {error ? (
+        <Text accessibilityRole="alert" style={{ fontSize: 13.5, color: colors.red, marginTop: 8, marginHorizontal: 4 }}>
+          {error}
+        </Text>
+      ) : null}
+
+      {picking ? (
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, borderRadius: 18, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.08)', padding: 4 }}>
+          {choices.map((choice, index) => (
+            <Press
+              key={choice}
+              haptic
+              onPress={() => {
+                setEmoji(choice);
+                setPicking(false);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Use ${choice}`}
+              accessibilityState={{ selected: choice === emoji }}
+              testID={`emoji-${index}`}
+              style={{ width: 48, minHeight: layout.minTouch, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: choice === emoji ? 'rgba(255,255,255,0.14)' : 'transparent' }}>
+              <Text style={{ fontSize: 21 }}>{choice}</Text>
+            </Press>
+          ))}
+        </Animated.View>
+      ) : null}
+
+      <Text accessibilityRole="header" style={[typography.label, { color: colors.t3, marginTop: 18, marginHorizontal: 4, marginBottom: 8 }]}>
+        Cover
+      </Text>
+      <View style={{ gap: 8 }}>
+        {STYLES.map((style) => {
+          const on = style.key === coverStyle;
+          return (
+            <Press
+              key={style.key}
+              haptic
+              onPress={() => setCoverStyle(style.key)}
+              accessibilityRole="radio"
+              accessibilityLabel={style.label}
+              accessibilityHint={style.desc}
+              accessibilityState={{ selected: on }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 8, paddingLeft: 8, paddingRight: 12, borderRadius: 18, borderCurve: 'continuous', backgroundColor: on ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.06)' }}>
+              {/* Cover art is painted from M2 on; until then the sample is a plain tile. */}
+              <View style={{ width: 72, height: 52, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.s3 }} />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>{style.label}</Text>
+                <Text style={{ fontSize: 13.5, lineHeight: 17.5, color: colors.t2 }}>{style.desc}</Text>
+              </View>
+              <View
+                style={{
+                  width: layout.tick,
+                  height: layout.tick,
+                  borderRadius: layout.tick / 2,
+                  borderWidth: 1.6,
+                  borderColor: on ? colors.accent : colors.t3,
+                  backgroundColor: on ? colors.accent : 'transparent',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                {on ? <Icon name="tick" small color={colors.ink} /> : null}
+              </View>
+            </Press>
+          );
+        })}
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+        <SheetButton label="Cancel" width={110} onPress={closeAreaForm} testID="area-cancel" />
+        <PrimaryButton label="Create Area" dimmed={!ready} onPress={() => void create()} style={{ flex: 1 }} testID="area-create" />
+      </View>
+    </>
+  );
+}
+
+/**
+ * The New Area sheet: a name, an emoji and a cover style. It opens from the Areas screen and from
+ * the card after a capture, where the new Area takes that save.
+ */
+export function NewAreaSheet() {
+  const { areaForm, closeAreaForm } = useCapture();
+  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0));
+  // What was last asked for stays drawn while the sheet fades out.
+  const [shown, setShown] = useState<{ form: AreaFormState; seq: number } | null>(null);
+  if (areaForm && areaForm !== shown?.form) setShown({ form: areaForm, seq: (shown?.seq ?? 0) + 1 });
+
+  return (
+    <Sheet open={Boolean(areaForm)} onClose={closeAreaForm} testID="new-area-sheet">
+      <ScrollView
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={{ maxHeight: window.height - insets.top - keyboard - SHEET_INSET * 2 }}
+        contentContainerStyle={{ paddingTop: 22, paddingHorizontal: 16, paddingBottom: 18 }}>
+        {shown ? <AreaForm key={shown.seq} initial={shown.form} /> : null}
+      </ScrollView>
+    </Sheet>
+  );
+}

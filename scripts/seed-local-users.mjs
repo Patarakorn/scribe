@@ -1,5 +1,6 @@
 // Creates the test accounts in supabase/local/test-users.json on the LOCAL Supabase stack,
-// and puts their settings back to the defaults so screen tests start from a known state.
+// puts their settings back to the defaults and clears their saves, reminders and Areas, so
+// screen tests start from a known state.
 // Run it again at any time: existing accounts are updated, not duplicated.
 import { readFileSync } from 'node:fs';
 
@@ -40,5 +41,16 @@ for (const user of users) {
     }),
   });
   if (!reset.ok) throw new Error(`Could not reset the profile of ${user.email}: ${reset.status} ${await reset.text()}`);
-  console.log(`seeded ${user.email}`);
+  // Start from a known state: no saves, no reminders, and exactly the Areas listed for this account
+  // (the six from the design for the owner, none for the friend, who covers the first-run screens).
+  for (const table of ['items', 'reminders', 'areas', 'usage_daily']) {
+    const cleared = await fetch(`${url}/rest/v1/${table}?user_id=eq.${id}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=minimal' } });
+    if (!cleared.ok) throw new Error(`Could not clear ${table} for ${user.email}: ${cleared.status} ${await cleared.text()}`);
+  }
+  const areas = (user.areas ?? []).map((area, sort) => ({ user_id: id, name: area.name, emoji: area.emoji, sort, created_by: 'user' }));
+  if (areas.length > 0) {
+    const added = await fetch(`${url}/rest/v1/areas`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(areas) });
+    if (!added.ok) throw new Error(`Could not seed Areas for ${user.email}: ${added.status} ${await added.text()}`);
+  }
+  console.log(`seeded ${user.email} (${areas.length} Areas)`);
 }

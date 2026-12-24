@@ -1,0 +1,53 @@
+// GENERATED from packages/shared/src/chunk.ts by scripts/sync-shared.mjs. Do not edit: change the source and run `npm run sync:shared`.
+// Splits text for search (PRD 10.3): about 400 tokens a chunk with 15% overlap, breaking at
+// sentence ends. Tokens are estimated at four characters each, which is close enough for English.
+
+export const CHUNK_CHARS = 1600;
+export const OVERLAP_CHARS = Math.round(CHUNK_CHARS * 0.15);
+
+export type Chunk = { ord: number; content: string };
+type Unit = { text: string; gap: string };
+
+function units(text: string): Unit[] {
+  const parts = text.split(/(\n+|(?<=[.!?。！？])\s+)/);
+  const list: Unit[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const body = parts[i];
+    const gap = (parts[i + 1] ?? '').includes('\n') ? '\n' : ' ';
+    if (!body.trim()) continue;
+    // A run with no sentence end (a long token list, a wall of text) is cut by length.
+    for (let start = 0; start < body.length; start += CHUNK_CHARS) {
+      list.push({ text: body.slice(start, start + CHUNK_CHARS), gap: start + CHUNK_CHARS >= body.length ? gap : '' });
+    }
+  }
+  return list;
+}
+
+const join = (list: Unit[]) => list.map((unit, index) => (index === list.length - 1 ? unit.text : unit.text + unit.gap)).join('').trim();
+const size = (list: Unit[]) => list.reduce((total, unit) => total + unit.text.length + unit.gap.length, 0);
+
+export function chunkText(text: string): Chunk[] {
+  const all = units(text.trim());
+  if (all.length === 0) return [];
+  const chunks: Chunk[] = [];
+  let current: Unit[] = [];
+  let fresh = 0; // units in `current` that are not overlap carried from the previous chunk
+
+  const emit = () => {
+    chunks.push({ ord: chunks.length, content: join(current) });
+    const tail: Unit[] = [];
+    for (let i = current.length - 1; i >= 0 && size(tail) + current[i].text.length <= OVERLAP_CHARS; i--) tail.unshift(current[i]);
+    current = tail;
+    fresh = 0;
+  };
+
+  for (const unit of all) {
+    if (fresh > 0 && size(current) + unit.text.length > CHUNK_CHARS) emit();
+    // Overlap is a nicety: drop it when the next unit would not fit beside it.
+    if (fresh === 0 && size(current) + unit.text.length > CHUNK_CHARS) current = [];
+    current.push(unit);
+    fresh += 1;
+  }
+  if (fresh > 0) emit();
+  return chunks;
+}

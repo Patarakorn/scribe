@@ -49,6 +49,103 @@ These are small, and each follows a board, but they were not spelled out in the 
 6. **App icon**: the 512 px logo from the design, enlarged to 1024 px. A 1024 px original would be sharper.
 7. **Reminder tiles** show 0 and are not tappable until reminders exist (M4).
 
+## M1 Capture and pipeline
+
+M0's item 10 is closed: the edge fades now sit over a light blur of what scrolls underneath.
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17) | Batch card, failed row with Retry, offline card and row, capture limit and permission prompts were listed as missing | Boards now exist for all of them |
+| Nothing fits, card skipped or ignored | Scribe creates the proposed Area and says so | The prototype leaves the save in a guessed Area. **The app follows the PRD here**: the Area is created and a toast reads "Created 🍲 Hosting" with Undo |
+
+### Decisions taken with Perce before the build
+
+1. Real AI runs on the hosted project. The OpenAI key is stored by a script Perce runs himself (`node workers/scripts/wire-secrets.mjs openai`).
+2. Areas in M1 are the minimum needed to see saves: the grid, one Area's list and the New Area sheet. Cover art, the long-press menu, the gallery, filter chips, the List / Gallery / Map switch, swipe to delete, opening a save and the "Ask this Area" pill stay in M2.
+3. Offline capture is in M1. Daily captures are counted now; the limit and its message arrive in M9.
+4. Photos opens the system picker directly, with no question first, because the picker needs no permission. Camera keeps its own question.
+5. A pasted AI chat transcript works fully. A bare share link is saved with its address and shows "Couldn’t read this" with Retry until the reader arrives in M5.
+6. Paste link, Voice note and Record are drawn as on the board and do nothing yet. Screen readers announce them as unavailable. The clipboard row is not shown.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The app uploads straight to Storage, into the person's own folder, instead of asking `capture` for signed upload URLs. | One round trip fewer before the card appears. The storage rules from M0 already limit each person to their own folder, and `capture` checks that the file is there before it queues the work. |
+| 2 | The Edge Functions use a generated copy of `packages/shared` (`supabase/functions/_shared/shared`, written by `npm run sync:shared`). A unit test fails when the copy is stale. | Functions are bundled from `supabase/functions` only; importing a file from outside that folder is not a documented deploy path. |
+| 3 | On a developer's machine the queue is a `job_log` row that `npm run worker:local` picks up, and the model is a stand-in that answers from fixed rules. Both switch on only when the function's own address is this machine. | Screen tests and the local acceptance run need no cloud account and no model key, and give the same answer every time. |
+| 4 | Every model call sets `store: false`. | Saves are personal. Nothing is kept on the provider's side beyond the call. |
+| 5 | A stage that fails is tried three times in all, 2 and then 4 seconds apart; after the last attempt the save is marked failed with a short reason. | The PRD asks for retries but gives no schedule. |
+| 6 | When nothing fits and no Area was proposed, the save goes to an Area called "Unsorted" 📁, created on first use. | The PRD says every save is filed, and names no fallback. |
+| 7 | The context note typed on the card is read once: the save is understood again with the note if it had already finished. | A note added later is an edit, which belongs to M2. |
+| 8 | Deleted rows of `item_areas` reach the app through Realtime without an owner filter. They carry ids only. | Postgres sends just the key of a deleted row, so there is nothing to filter on. The app ignores ids it does not know. |
+| 9 | MMKV 4 runs on SDK 58 and holds the outbox and the saved lists. Two packages were added: `@react-native-masked-view/masked-view` (shimmering "Reading…") and `expo-asset` (test pictures in test builds). | Checked at the start of M1 as planned. |
+| 10 | A row that has just been read fades in. The board also blurs it for an instant. | React Native has no blur filter on iOS. |
+| 11 | The bar that appears at the top of an Area once its name has scrolled away is drawn with the blur and gradient on every iOS version. | A native Liquid Glass view cannot be faded in. |
+| 12 | Test builds (`EXPO_PUBLIC_E2E=1`) show four small buttons under the sources that stand in for the Photos picker, the Files picker and Airplane Mode, and the shutter photographs a stored frame. | Maestro cannot drive the system pickers, and the simulator has no camera. Release builds contain none of this. |
+| 13 | The database tests now look only at their own two accounts. | They failed on a developer database that already held saves. |
+| 14 | `supabase/functions/local.env` is committed. It holds two switches (stand-in model, local queue) and no secret. | `supabase functions serve` needs it, and both switches are ignored anywhere but on this machine. |
+| 15 | The keyboard is put away through the keyboard library (`src/lib/keyboard.ts`), not React Native's `Keyboard.dismiss()`. Opening the capture sheet also puts it away. | Found by hand in M1: right after sign-in, React Native had lost track of which field had focus, so a tap on the Ask screen left the keyboard up, covering the tab bar. The library asks iOS for the field that really has focus. |
+| 16 | `tsconfig.json` leaves Expo's generated `expo-env.d.ts` out of type-checking. | CI does not have that file (it is gitignored), and with it the local check accepted a CSS transition on a plain view that CI rejected and that would not have animated. Both now check the same, stricter, way. Nothing in the app needs the file's types today; if a later import does (an image import, say), take the line out and have CI generate the file. |
+| 17 | The app asks for the `capture` function to run in the database's region (`x-region: us-east-2`, `src/lib/capture-api.ts`). | Supabase otherwise runs a function in the region nearest the phone. Timed from Asia it ran in Tokyo, and each of its database calls crossed the Pacific: 0.2 to 1 s each, three in a row, and the card took up to 2.8 s. Next to the database they take about 50 ms each, and the phone pays for one long hop. If the database ever moves region, this constant moves with it. |
+| 18 | Opening the capture sheet sends `capture` a `warm` action, at most once a minute. It checks the session, reads one row as the caller and saves nothing. | The first call after some idle minutes paid for the function's start-up and its first database connection (2.8 s to the card). Warmed while the person chooses what to save, the save that follows took 1.3 s. |
+| 19 | `capture` answers `create` with a `Server-Timing` header: milliseconds for the session check, reading the request, saving, the triage model and writing the result. Numbers only. | So a slow card can be explained. `scripts/acceptance-m1.mjs` prints it for every run. |
+
+### For Perce to confirm (visible choices made in M1)
+
+No board settles these. Each is small; say the word and I will change it.
+
+1. **A batch that is not screenshots reads "Saved 6 photos".** PNG files from the picker count as screenshots, anything else as photos.
+2. **An Area with saves but no cover yet shows a plain fill**, not "Painting the cover", until covers exist in M2. The three cover styles in the New Area sheet show plain tiles for the same reason.
+3. **An offline save has no Area until it is sent**, unless one is picked on the offline card. Its waiting row shows in the picked Area.
+4. **A save Scribe is unsure about is not filed, and has no row, until the card is settled** (10 seconds at most).
+5. **The card appears at once with "Saved" and shimmering chips**, and fills in when Scribe answers. The batch card's second line shimmers the same way until the Areas are known.
+6. **At most 20 photos can be picked at once.**
+7. **The reminder row on the card can be added but not edited yet.** Editing arrives with reminders in M4.
+8. **Rows in an Area do not open yet** (M2).
+9. **The New Area sheet** puts the keyboard away when the emoji picker opens, so the sheet still fits, and shows two messages of its own: "You already have an Area with that name." and "Couldn’t create the Area. Try again."
+10. **Other short messages not on a board:** "Couldn’t save that. Try again.", "Couldn’t read that file.", "Camera is off for Scribe" (with Settings), "Couldn’t take the photo. Try again.", "Couldn’t add the reminder. Try again.", "Couldn’t try again. Check your connection.", "Couldn’t load your Areas." with "Try again", and "This Area is no longer here."
+
+### Walked by hand on the simulator (24 Dec 2026)
+
+Release test build, local Supabase, stand-in model. Screenshots are in `docs/walkthrough/m1/`.
+
+- Note → "Saved. Where should it go?" with "New Area: 🍲 Hosting" first → the New Area sheet, filled in → "Saved to 🍲 Hosting" → context typed with the card riding above the keyboard → Add → "Added", "Set for Sat, Dec 26" → Done.
+- Six test screenshots → "Saved 6 screenshots", "4 in Fun, 2 in School", opened to the six rows with their chips. One could not be read: "Couldn’t read this" with Retry in School, and Retry read it.
+- **Six real photos from the system Photos picker** ("Select up to 20 photos.") → "Saved 6 photos", "6 in Fun", converted on the simulator and listed with their thumbnails.
+- Camera: Scribe's own question first, then the system question, then the viewfinder; the shutter gave "Saved to 🎈 Fun", "Photo · just now". The simulator has no camera, so the picture itself is a stored frame.
+- AI chat transcript → "Saved to ✈️ Travel", "Chat · just now"; Undo → "Removed".
+- Files opens the system file picker; Cancel returns to the sheet.
+- Grocery screenshot → "Saved to 🎈 Fun" with "Buy groceries · Sat, Dec 26, 10:00 AM" and Add.
+- Offline: "Saved on this iPhone", "Will send when you’re back online" → School picked → waiting row "Typed note, Dec 24" with the cloud-off icon → back online: "Back online. Sending 1 save" and the row became the note.
+- The sheet closes by dragging its grabber down. An Area's name moves into a bar at the top once it scrolls away.
+- Increased contrast: the sheet, both cards, the tab bar and the Area bar are solid with a visible outline. Reduce Motion and Reduce Transparency: every flow above still completes; surfaces are solid under Reduce Transparency.
+
+Not possible on a simulator: a real camera picture. Perce checks that on his iPhone.
+
+### Timed on the hosted project with the real models (25 Dec 2026)
+
+`node scripts/acceptance-m1.mjs --runs 5`, signed in as the acceptance account, sending what the app sends (a 640 px picture for triage with the request, the original and the thumbnail to Storage beside it). Called from Asia, so every figure includes a trans-Pacific hop.
+
+| | PRD | Measured, five runs |
+|---|---|---|
+| Grocery screenshot: card with an Area and a suggested reminder | within 2 s | 1.3, 1.6, 1.3, 1.3, 1.7 s. Filed in Fun with "Buy groceries" each time |
+| Grocery screenshot: ready | within 20 s | 10.7, 11.7, 10.1, 13.5, 14.5 s, as a list |
+| Six pictures picked together | six saves, one card | six saves sharing one batch, all ready within 10.4 s; four filed in Fun, two in School |
+
+Inside the function, the triage model takes 0.75 to 1.0 s of that; the session check, the save and the writes take about 0.1 s together.
+
+After twelve idle minutes: the warm-up sent when the sheet opens took 1.0 s (it absorbs the function's start), and the save that followed had its card in 1.4 s.
+
+What it took to get there, and what is still true:
+
+- The first timing failed: 5.8 s to the card on a cold start and 2.8 s on one warm run. The cause was the function running in Tokyo, far from the database (row 17), and nothing waking it before a save (row 18).
+- The triage model is sometimes slow on its own: one of 46 timed calls took 2.6 s, which put that card at 3.0 s. Nothing on our side shortens that. The card is on screen at once either way ("Saved", with the shimmer) and fills in when the answer comes; after 4 s the function stops waiting and the pipeline files the save.
+- With these six Areas a grocery list has no obvious home. In two of the 46 runs the model was not sure enough of Fun to file there, and the card asked "Where should it go?" instead. The timing script counts a card that names an Area either way: filed, or a new Area put forward.
+- **Not done: the timing by hand in the app against the hosted project.** It needs the acceptance account's password typed into a build that talks to the production backend, which Claude does not do. The script makes the same calls the app makes. Perce checks it on his iPhone, with the real camera.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

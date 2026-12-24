@@ -1,4 +1,4 @@
-# Screen tests for the M0 shell. Run them with `npm run e2e`, which builds nothing:
+# Screen tests: the M0 shell (01–04) and M1 capture (05–13). Run them with `npm run e2e`, which builds nothing:
 # it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
 flows:
   - '*.yaml'
@@ -9,3 +9,12 @@ executionOrder:
     - 02-sign-in-and-tabs
     - 03-stays-signed-in
     - 04-sign-out
+    - 05-note-capture
+    - 06-ai-chat
+    - 07-review-card
+    - 08-photos-batch
+    - 09-screenshot-reminder
+    - 10-new-area
+    - 11-offline
+    - 12-camera
+    - 13-empty-areas

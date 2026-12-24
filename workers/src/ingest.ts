@@ -1,24 +1,39 @@
-// The ingest pipeline as a Lambda durable function (PRD 3.5). In M0 it knows one job: the ping
-// that proves the Supabase -> SQS -> Lambda -> Supabase round trip.
+// The ingest pipeline as a Lambda durable function (PRD 3.5).
+//
+//   ping    proves the Supabase -> SQS -> Lambda -> Supabase round trip (M0)
+//   ingest  reads one save: extract, understand, embed, finish, settle (M1)
 //
 // Replay rules that shape this file: code outside a step runs again on every replay, so it must
 // be deterministic (parsing the event is; reading the clock is not). Step results are
-// checkpointed in the execution history, so a step never returns a secret.
-import { type DurableContext, withDurableExecution } from '@aws/durable-execution-sdk-js';
+// checkpointed in the execution history, so a step never returns a secret or anything a person
+// saved: the stages write their results to the database and return ids and counts.
+import { createRetryStrategy, type DurableContext, StepError, withDurableExecution } from '@aws/durable-execution-sdk-js';
 import { JobMessage } from '@scribe/shared/jobs';
 import { z } from 'zod';
 
-import { loadSupabaseConfig } from './config';
+import { loadOpenAiKey, loadSupabaseConfig } from './config';
 import { markJobDone, type SupabaseConfig } from './job-log';
+import { createOpenAiAi } from './pipeline/ai-openai';
+import { createRestDb } from './pipeline/rest-db';
+import { runPipeline } from './pipeline/run';
+import type { PipelineDeps } from './pipeline/types';
 
 export type IngestDeps = {
   loadConfig: () => Promise<SupabaseConfig>;
+  /** Builds what the pipeline needs. Only called inside a step, and only for ingest jobs. */
+  loadPipeline: () => Promise<PipelineDeps>;
   fetch: typeof fetch;
   /** ISO time. Only ever called inside a step. */
   now: () => string;
 };
 
-export type IngestResult = { job_id: string; status: 'done'; finished_at: string };
+export type IngestResult =
+  | { job_id: string; status: 'done'; finished_at: string }
+  | { job_id: string; item_id: string; status: 'ready' | 'failed' | 'skipped' };
+
+// A model or network hiccup gets three tries a few seconds apart. A failure the stage knows is
+// final never reaches here: the stage returns it as a result instead of throwing.
+const stageRetry = createRetryStrategy({ maxAttempts: 3, initialDelay: { seconds: 2 }, backoffRate: 2 });
 
 export function createIngestHandler(deps: IngestDeps) {
   return withDurableExecution(async (event: unknown, context: DurableContext): Promise<IngestResult> => {
@@ -42,12 +57,36 @@ export function createIngestHandler(deps: IngestDeps) {
         });
         return { job_id: job.job_id, status: 'done', finished_at: finishedAt };
       }
+      case 'ingest': {
+        const result = await runPipeline(job, deps.loadPipeline, {
+          step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          wait: (name, seconds) => context.wait(name, { seconds }),
+          // Only a step that ran out of tries marks the save failed. Anything else (a replay
+          // mismatch, a lost checkpoint) is the runtime's to handle.
+          isStageFailure: (error) => error instanceof StepError,
+        });
+        return { job_id: job.job_id, ...result };
+      }
     }
   });
 }
 
+let pipeline: Promise<PipelineDeps> | undefined;
+
+/** The real database and models, built once per container. A failed load is not kept. */
+function loadPipeline(): Promise<PipelineDeps> {
+  pipeline ??= Promise.all([loadSupabaseConfig(), loadOpenAiKey()])
+    .then(([config, apiKey]) => ({ db: createRestDb(config), ai: createOpenAiAi(apiKey), now: () => new Date().toISOString() }))
+    .catch((error) => {
+      pipeline = undefined;
+      throw error;
+    });
+  return pipeline;
+}
+
 export const handler = createIngestHandler({
   loadConfig: loadSupabaseConfig,
+  loadPipeline,
   fetch: (input, init) => fetch(input, init),
   now: () => new Date().toISOString(),
 });

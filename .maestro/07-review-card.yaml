@@ -1,0 +1,75 @@
+appId: com.percemato.scribe
+name: 07-review-card
+---
+- runFlow: common/sign-in.yaml
+
+# Nothing fits: the card asks, offers a new Area first, and suggests a reminder.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Hot pot dinner at mine on Saturday'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible: 'Saved. Where should it go\?'
+    timeout: 10000
+- assertVisible: 'New Area: .*Hosting'
+- assertVisible: 'Hot pot dinner at mine on Saturday'
+- tapOn:
+    id: reminder-add
+- assertVisible: 'Added'
+- assertVisible: 'Set for .*'
+- tapOn:
+    id: review-context
+- inputText: 'for the flatmates'
+- tapOn:
+    id: review-skip
+
+# Skipped: Scribe makes the Area it proposed and says so.
+- extendedWaitUntil:
+    visible: 'Created .*Hosting'
+    timeout: 10000
+- assertVisible: 'Undo'
+- tapOn:
+    id: tab-areas
+# The new Area is the last card, so bring it up from behind the tab bar.
+# (A plain "swipe up" starts on the tab bar and moves nothing.)
+- swipe:
+    start: 50%, 60%
+    end: 50%, 20%
+- assertVisible: 'Hosting'
+- tapOn: 'Hosting'
+- extendedWaitUntil:
+    visible: 'Hot pot dinner at mine on Saturday'
+    timeout: 20000
+- tapOn:
+    id: area-back
+
+# The next one fits the new Area. A chip adds a second Area; Undo removes the save.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Recipe for the party punch'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Hosting'
+    timeout: 10000
+- tapOn:
+    id: chip-school
+- assertVisible:
+    id: review-title
+    text: 'Saved to .*Hosting, .*School'
+- tapOn:
+    id: review-undo
+- assertVisible: 'Removed'
+- assertNotVisible:
+    id: review-card

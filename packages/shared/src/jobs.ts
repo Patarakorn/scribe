@@ -11,7 +11,20 @@ export const PingJob = z.object({
   job_id: z.uuid(),
 });
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob]);
+/**
+ * Reads one save through the pipeline. It carries ids only: what was saved stays in the database.
+ * user_id is the owner, and every query the worker makes filters on it.
+ */
+export const IngestJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('ingest'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type IngestJob = z.infer<typeof IngestJob>;
+
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };

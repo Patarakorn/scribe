@@ -1,0 +1,62 @@
+appId: com.percemato.scribe
+name: 10-new-area
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: new-area
+- assertVisible: 'New Area'
+- assertVisible: 'Cover'
+- assertVisible: 'Painting'
+- assertVisible: 'Print'
+- assertVisible: 'Sketch'
+
+# Cancel closes it and makes nothing.
+- tapOn:
+    id: area-cancel
+- assertNotVisible: 'Create Area'
+
+- tapOn:
+    id: new-area
+- tapOn:
+    id: area-name
+- inputText: 'Recipes'
+- tapOn:
+    id: emoji-button
+- tapOn:
+    id: emoji-1
+- tapOn: 'Sketch'
+- tapOn:
+    id: area-create
+- extendedWaitUntil:
+    visible: 'Created .*Recipes'
+    timeout: 10000
+# The new Area is the last card, so bring it up from behind the tab bar.
+# (A plain "swipe up" starts on the tab bar and moves nothing.)
+- swipe:
+    start: 50%, 60%
+    end: 50%, 20%
+- assertVisible: 'Recipes'
+- tapOn: 'Recipes'
+- assertVisible: '0 saves'
+- assertVisible: 'Cover comes with the first save'
+- tapOn:
+    id: area-back
+
+# Undo on the toast takes the Area away again.
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+- tapOn:
+    id: new-area
+- tapOn:
+    id: area-name
+- inputText: 'Scratch'
+- tapOn:
+    id: area-create
+- extendedWaitUntil:
+    visible: 'Created .*Scratch'
+    timeout: 10000
+- tapOn: 'Undo'
+- assertNotVisible: 'Scratch'

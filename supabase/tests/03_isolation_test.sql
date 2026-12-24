@@ -122,12 +122,13 @@ do $$
 declare t record;
 begin
   for t in select name from tests.tables loop
-    execute format('insert into tests.snapshots select %L, to_jsonb(x) from public.%I x limit 1', t.name, t.name);
+    -- Only user A's rows: a developer's local database may hold other people's saves too.
+    execute format('insert into tests.snapshots select %L, to_jsonb(x) from public.%I x where x.user_id = %L limit 1', t.name, t.name, '00000000-0000-4000-8000-00000000000a');
   end loop;
 end $$;
 
 select is((select count(*)::int from tests.snapshots), 20, 'every table has a row owned by user A');
-select is((select fts @@ to_tsquery('english', 'coffee') from public.item_chunks limit 1), true, 'item_chunks.fts is generated from content');
+select is((select fts @@ to_tsquery('english', 'coffee') from public.item_chunks where user_id = '00000000-0000-4000-8000-00000000000a' limit 1), true, 'item_chunks.fts is generated from content');
 
 -- ---------------------------------------------------------------- user B tries
 select tests.as_user('00000000-0000-4000-8000-00000000000b');

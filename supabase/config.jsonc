@@ -459,8 +459,11 @@
 
   // pipeline-ping checks the project's secret key itself (API keys are not JWTs), so the
   // platform's JWT check is turned off for it. It rejects every other caller.
+  // capture keeps the platform's JWT check on, and then asks Auth who the caller is: the check
+  // alone also lets a project key through, and a key is not a person.
   "functions": {
-    "pipeline-ping": { "verify_jwt": false }
+    "pipeline-ping": { "verify_jwt": false },
+    "capture": { "verify_jwt": true }
   },
 
   "edge_runtime": {

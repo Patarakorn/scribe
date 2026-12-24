@@ -31,13 +31,15 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | Command | What it checks |
 | --- | --- |
 | `npm run typecheck` and `npm run lint` | Types and lint |
-| `npm test` | Unit tests: design tokens, sign-in and toast logic, queue messages, workers |
+| `npm test` | Unit tests: design tokens, sign-in, toast, capture, review card, batch card and outbox logic, shared schemas, queue messages, the ingest stages |
 | `npm run test:functions` | Edge Function tests (Deno) |
 | `supabase start` then `npm run test:db` | Migrations and row-level security, on a local database |
 | `npm run e2e` | Screen tests (Maestro) on a simulator, against the local database |
 | `npm run roundtrip` | Sends a test message through the deployed Edge Function and waits for the worker's answer |
+| `node scripts/acceptance-m1.mjs --local` | Saves the grocery screenshot and six photos on the local stack and checks the card, the Areas and the six saves. Without `--local` it times the same against the hosted project with the real model (needs `.env.acceptance.local`) |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
+`supabase/functions/_shared/shared` is a generated copy of `packages/shared/src`. Run `npm run sync:shared` after changing the source.
 
 ### Screen tests
 
@@ -46,6 +48,8 @@ The screen tests sign in with accounts that exist only on the local database (`s
 ```bash
 supabase start
 npm run seed:local
+npm run functions:local                      # in a second terminal: the capture function, with the stand-in model
+npm run worker:local                         # in a third: reads the saves
 eval "$(node scripts/local-stack.mjs)"       # points the build at the local database
 EXPO_PUBLIC_E2E=1 npx expo run:ios --configuration Release
 npm run e2e

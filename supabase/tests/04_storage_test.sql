@@ -43,7 +43,7 @@ select is((select count(*)::int from storage.objects), 0, 'a signed-out caller s
 select throws_ok($$ insert into storage.objects (bucket_id, name) values ('originals', '00000000-0000-4000-8000-00000000000a/anon.jpg') $$, '42501', null, 'a signed-out caller cannot upload');
 
 reset role;
-select is((select count(*)::int from storage.objects where bucket_id in ('originals', 'derived', 'covers', 'audio')), 3, 'the owner''s other three files are still there');
+select is((select count(*)::int from storage.objects where bucket_id in ('originals', 'derived', 'covers', 'audio') and name like '00000000-0000-4000-8000-00000000000a/%'), 3, 'the owner''s other three files are still there');
 
 select * from finish();
 rollback;

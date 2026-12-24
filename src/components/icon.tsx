@@ -62,6 +62,54 @@ const shapes = {
       <Path d="M8.5 12.2l2.4 2.4 4.6-5" />
     </>
   ),
+  camera: (
+    <>
+      <Path d="M4 9a2.5 2.5 0 0 1 2.5-2.5h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 9v7.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" />
+      <Circle cx={12} cy={12.5} r={3.5} />
+    </>
+  ),
+  photo: (
+    <>
+      <Rect x={4} y={5} width={16} height={14} rx={3} />
+      <Circle cx={9} cy={10} r={1.5} />
+      <Path d="M5 17l4.5-4.5 3.5 3.5 2.5-2.5L20 17" />
+    </>
+  ),
+  file: (
+    <>
+      <Path d="M7.5 3.5H13L18 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 5 18V6a2.5 2.5 0 0 1 2.5-2.5z" />
+      <Path d="M13 3.5v5h5" />
+    </>
+  ),
+  link: <Path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
+  pencil: <Path d="M5 19l1-4L16.5 4.5l3 3L9 18zM14.5 6.5l3 3" />,
+  wave: <Path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3" />,
+  rec: (
+    <>
+      <Circle cx={12} cy={12} r={8} />
+      <Circle cx={12} cy={12} r={3.2} fill="currentColor" />
+    </>
+  ),
+  chat: <Path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V16A2.5 2.5 0 0 1 5 13.5z" />,
+  video: (
+    <>
+      <Rect x={4} y={6} width={16} height={12} rx={3} />
+      <Path d="M10.5 9.5v5l4-2.5z" fill="currentColor" />
+    </>
+  ),
+  note: <Path d="M6 6h12M6 10h12M6 14h8M6 18h10" />,
+  bell: <Path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10 20.5h4" />,
+  tick: <Path d="M6.5 12.5l3.5 3.5 7.5-8" />,
+  chevLeft: <Path d="M14.5 6l-6 6 6 6" />,
+  chevRight: <Path d="M9.5 6l6 6-6 6" />,
+  chevDown: <Path d="M6 9.5l6 6 6-6" />,
+  warn: (
+    <>
+      <Path d="M12 4.5l8.5 14.5h-17zM12 10v4.5" />
+      <Circle cx={12} cy={16.8} r={0.6} fill="currentColor" />
+    </>
+  ),
+  cloudOff: <Path d="M8 18.5h9a4 4 0 0 0 1.5-7.7A6 6 0 0 0 9 7.5M6.5 9.5A4.5 4.5 0 0 0 8 18.5M4 4l16 16" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof shapes;
