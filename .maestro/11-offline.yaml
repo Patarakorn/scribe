@@ -37,6 +37,6 @@ name: 11-offline
     visible: 'Back online. Sending 1 save'
     timeout: 10000
 - extendedWaitUntil:
-    visible: 'Gym training plan for January'
+    visible: 'Gym training plan for January.*'
     timeout: 20000
 - assertNotVisible: 'Saved on this iPhone'

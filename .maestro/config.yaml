@@ -1,4 +1,4 @@
-# Screen tests: the M0 shell (01–04) and M1 capture (05–13). Run them with `npm run e2e`, which builds nothing:
+# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24). Run them with `npm run e2e`, which builds nothing:
 # it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
 flows:
   - '*.yaml'
@@ -18,3 +18,14 @@ executionOrder:
     - 11-offline
     - 12-camera
     - 13-empty-areas
+    - 14-areas-grid-and-menu
+    - 15-new-area-cover-style
+    - 16-area-list-and-gallery
+    - 17-list-save
+    - 18-thread
+    - 19-event-and-calendar
+    - 20-article-boards
+    - 21-edit-headline-and-context
+    - 22-share-menu-and-views
+    - 23-files
+    - 24-swipe-to-delete

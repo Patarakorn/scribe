@@ -1,0 +1,70 @@
+appId: com.percemato.scribe
+name: 17-list-save
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+
+# The grocery save opens as a checkable list.
+- assertVisible:
+    id: list-view
+- assertVisible: 'Thin-sliced ribeye, 1 lb'
+- assertVisible: 'Shabu-shabu cut if the tray is gone'
+- tapOn:
+    text: 'Napa cabbage'
+    index: 0
+- extendedWaitUntil:
+    visible: 'Done'
+    timeout: 5000
+
+# One tap sets a reminder for an item, and for the whole list.
+# (A button that is only just on screen sits under the floating tab bar, so it is brought to the middle first.)
+- tapOn:
+    id: remind-0
+- assertVisible: 'Reminder set · .*'
+- scrollUntilVisible:
+    element:
+      id: remind-suggestion
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: remind-suggestion
+- assertVisible: 'Reminder set for today, 6:00 PM'
+
+# Edit: a new item is added.
+- scrollUntilVisible:
+    element:
+      id: list-edit-toggle
+    direction: UP
+- tapOn:
+    id: list-edit-toggle
+- scrollUntilVisible:
+    element:
+      id: add-item
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: add-item
+- inputText: 'Dumplings'
+- tapOn:
+    id: add-item-button
+- scrollUntilVisible:
+    element:
+      id: list-edit-toggle
+    direction: UP
+- tapOn:
+    id: list-edit-toggle
+- scrollUntilVisible:
+    element: 'Dumplings'
+    direction: DOWN
+
+# The same save as an article.
+- tapOn:
+    id: other-view
+- scrollUntilVisible:
+    element: 'Eight things, sorted the way the store is laid out.'
+    direction: UP
+- assertVisible:
+    id: headline

@@ -1,0 +1,35 @@
+appId: com.percemato.scribe
+name: 18-thread
+---
+- runFlow: common/sign-in-demo.yaml
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- tapOn:
+    id: save-fa713a7c-2280-4f92-a92d-b6c5f1181bbb
+
+# An AI chat opens as a thread: takeaways first, then the turns.
+- assertVisible:
+    id: thread-view
+- assertVisible: 'Takeaways'
+- assertVisible: 'Describe permissions in the prompt, enforce them in the harness.'
+- scrollUntilVisible:
+    element:
+      id: thread-caption
+    direction: DOWN
+- assertVisible: 'Claude · Dec 16 · 6 messages'
+- scrollUntilVisible:
+    element: 'Show more'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Show more'
+- scrollUntilVisible:
+    element:
+      id: copy-code
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: copy-code
+- assertVisible: 'Copied'

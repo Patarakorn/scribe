@@ -1,0 +1,49 @@
+appId: com.percemato.scribe
+name: 22-share-menu-and-views
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-b75eca86-0386-4d02-a9cd-6bf368dbded2
+
+# The Share menu offers the views this save has; the choice is remembered.
+- tapOn:
+    id: share-button
+- assertVisible:
+    id: share-menu
+- assertVisible: 'Open original'
+- assertVisible: 'Show as…'
+- tapOn:
+    id: show-as-article
+- assertVisible:
+    id: headline
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-b75eca86-0386-4d02-a9cd-6bf368dbded2
+- assertVisible:
+    id: headline
+- tapOn:
+    id: share-button
+- tapOn:
+    id: show-as-list
+- assertVisible:
+    id: list-view
+
+# Area chips: add an Area, then take it away again.
+- scrollUntilVisible:
+    element:
+      id: add-area
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: add-area
+- tapOn:
+    id: add-to-travel
+- assertVisible:
+    id: member-travel
+- tapOn:
+    id: remove-from-travel
+- assertNotVisible:
+    id: member-travel

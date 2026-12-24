@@ -1,0 +1,25 @@
+# Signs in as the demo account, whose library is the design's (scripts/seed-demo.mjs, run by `npm run e2e`).
+# Calendar access starts unasked, so the app's own question is shown the first time (flow 19).
+appId: com.percemato.scribe
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      calendar: unset
+- tapOn:
+    id: email
+- inputText: ${DEMO_EMAIL}
+- tapOn:
+    id: password
+- inputText: ${DEMO_PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-areas
+- extendedWaitUntil:
+    visible:
+      id: area-fun
+    timeout: 15000

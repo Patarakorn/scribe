@@ -43,7 +43,7 @@ name: 07-review-card
 - assertVisible: 'Hosting'
 - tapOn: 'Hosting'
 - extendedWaitUntil:
-    visible: 'Hot pot dinner at mine on Saturday'
+    visible: 'Hot pot dinner at mine on Saturday.*'
     timeout: 20000
 - tapOn:
     id: area-back

@@ -1,0 +1,60 @@
+appId: com.percemato.scribe
+name: 14-areas-grid-and-menu
+---
+- runFlow: common/sign-in-demo.yaml
+
+# The grid: six Areas with covers, names and counts.
+- assertVisible: 'School'
+- assertVisible: 'Sports'
+- assertVisible: 'Travel'
+- assertVisible: 'Career'
+- assertVisible: 'Building'
+- assertVisible: '8 saves'
+
+# Long-press opens the menu. A new emoji and a new name are kept.
+- longPressOn:
+    id: area-career
+- assertVisible:
+    id: area-menu
+- assertVisible: 'Regenerate cover'
+- assertVisible: 'Upload your own'
+- assertVisible: 'Delete Area'
+- tapOn:
+    id: area-menu-emoji-1
+- tapOn:
+    id: area-menu-name
+- inputText: ' plans'
+- tapOn:
+    id: area-menu-close
+- assertVisible: 'Career plans'
+- longPressOn:
+    id: area-career-plans
+- tapOn:
+    id: area-menu-name
+- eraseText: 6
+- tapOn:
+    id: area-menu-close
+- assertVisible:
+    id: area-career
+- assertNotVisible: 'Career plans'
+
+# Delete Area says where the saves went, and Undo brings all of it back.
+- longPressOn:
+    id: area-sports
+- tapOn:
+    id: area-menu-delete
+- assertVisible: 'Deleted .*Sports'
+- assertVisible: '4 saves moved to other Areas'
+- assertNotVisible:
+    id: area-sports
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: area-sports
+    timeout: 10000
+- tapOn:
+    id: area-sports
+- extendedWaitUntil:
+    visible: 'A 25-minute push day with two dumbbells.*'
+    timeout: 15000
+- assertVisible: '4 saves'

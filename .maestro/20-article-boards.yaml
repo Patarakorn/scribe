@@ -1,0 +1,86 @@
+appId: com.percemato.scribe
+name: 20-article-boards
+---
+- runFlow: common/sign-in-demo.yaml
+
+# Places (Tokyo reel).
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-582fb94d-c48a-460b-a04b-4026d4464e8b
+- assertVisible:
+    id: kicker
+- assertVisible: 'Six counters worth the wait in Tokyo'
+- assertVisible: 'One reel, six stops, and a route that stays on two train lines.'
+- assertVisible: 'From a reel by @tokyo.eats, saved Dec 12'
+- scrollUntilVisible:
+    element: 'Sushi Nami'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Yurakucho, under the tracks'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Said in the reel at 0:21'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Frame at 0:14. The dipping broth at Tsukemen Roku.'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Then follow the smoke'
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: actionables
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: area-chips
+    direction: DOWN
+- assertVisible:
+    id: member-travel
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# Routine (push day): exercises with sets, cues and a time chip.
+- tapOn:
+    id: area-sports
+- tapOn:
+    id: save-96be2f1c-bb39-4ed4-a9db-fa303d32562e
+- scrollUntilVisible:
+    element: 'Watch at .*'
+    direction: DOWN
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# Timestamped notes (agent harness).
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- tapOn:
+    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+- scrollUntilVisible:
+    element: 'The loop'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'At 3:02'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'From your AI chat'
+    direction: DOWN
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# Guide (PM interview guide).
+- tapOn:
+    id: area-career
+- tapOn:
+    id: save-7f65a9e9-7133-43ef-a9d1-01be9625e8ae
+- assertVisible: 'A doc, class notes and one handwritten page, merged.'

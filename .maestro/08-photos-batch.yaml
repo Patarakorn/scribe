@@ -34,20 +34,20 @@ name: 08-photos-batch
     id: tab-areas
 - tapOn: 'School'
 - extendedWaitUntil:
-    visible: 'CS 124 problem set 9'
+    visible: 'CS 124 problem set 9.*'
     timeout: 20000
 - extendedWaitUntil:
     visible: 'Couldn’t read this'
     timeout: 20000
 - tapOn: 'Retry'
 - extendedWaitUntil:
-    visible: 'Office hours moved to Wednesdays'
+    visible: 'Office hours moved to Wednesdays.*'
     timeout: 20000
 - assertNotVisible: 'Couldn’t read this'
 - tapOn:
     id: area-back
 - tapOn: 'Fun'
 - extendedWaitUntil:
-    visible: 'Trivia night at The Sinclair'
+    visible: 'Trivia night at The Sinclair.*'
     timeout: 20000
-- assertVisible: 'Karaoke playlist'
+- assertVisible: 'Karaoke playlist.*'
