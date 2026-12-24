@@ -49,6 +49,60 @@ These are small, and each follows a board, but they were not spelled out in the 
 6. **App icon**: the 512 px logo from the design, enlarged to 1024 px. A 1024 px original would be sharper.
 7. **Reminder tiles** show 0 and are not tappable until reminders exist (M4).
 
+## M1 Capture and pipeline
+
+M0's item 10 is closed: the edge fades now sit over a light blur of what scrolls underneath.
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17) | Batch card, failed row with Retry, offline card and row, capture limit and permission prompts were listed as missing | Boards now exist for all of them |
+| Nothing fits, card skipped or ignored | Scribe creates the proposed Area and says so | The prototype leaves the save in a guessed Area. **The app follows the PRD here**: the Area is created and a toast reads "Created 🍲 Hosting" with Undo |
+
+### Decisions taken with Perce before the build
+
+1. Real AI runs on the hosted project. The OpenAI key is stored by a script Perce runs himself (`node workers/scripts/wire-secrets.mjs openai`).
+2. Areas in M1 are the minimum needed to see saves: the grid, one Area's list and the New Area sheet. Cover art, the long-press menu, the gallery, filter chips, the List / Gallery / Map switch, swipe to delete, opening a save and the "Ask this Area" pill stay in M2.
+3. Offline capture is in M1. Daily captures are counted now; the limit and its message arrive in M9.
+4. Photos opens the system picker directly, with no question first, because the picker needs no permission. Camera keeps its own question.
+5. A pasted AI chat transcript works fully. A bare share link is saved with its address and shows "Couldn’t read this" with Retry until the reader arrives in M5.
+6. Paste link, Voice note and Record are drawn as on the board and do nothing yet. Screen readers announce them as unavailable. The clipboard row is not shown.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The app uploads straight to Storage, into the person's own folder, instead of asking `capture` for signed upload URLs. | One round trip fewer before the card appears. The storage rules from M0 already limit each person to their own folder, and `capture` checks that the file is there before it queues the work. |
+| 2 | The Edge Functions use a generated copy of `packages/shared` (`supabase/functions/_shared/shared`, written by `npm run sync:shared`). A unit test fails when the copy is stale. | Functions are bundled from `supabase/functions` only; importing a file from outside that folder is not a documented deploy path. |
+| 3 | On a developer's machine the queue is a `job_log` row that `npm run worker:local` picks up, and the model is a stand-in that answers from fixed rules. Both switch on only when the function's own address is this machine. | Screen tests and the local acceptance run need no cloud account and no model key, and give the same answer every time. |
+| 4 | Every model call sets `store: false`. | Saves are personal. Nothing is kept on the provider's side beyond the call. |
+| 5 | A stage that fails is tried three times in all, 2 and then 4 seconds apart; after the last attempt the save is marked failed with a short reason. | The PRD asks for retries but gives no schedule. |
+| 6 | When nothing fits and no Area was proposed, the save goes to an Area called "Unsorted" 📁, created on first use. | The PRD says every save is filed, and names no fallback. |
+| 7 | The context note typed on the card is read once: the save is understood again with the note if it had already finished. | A note added later is an edit, which belongs to M2. |
+| 8 | Deleted rows of `item_areas` reach the app through Realtime without an owner filter. They carry ids only. | Postgres sends just the key of a deleted row, so there is nothing to filter on. The app ignores ids it does not know. |
+| 9 | MMKV 4 runs on SDK 58 and holds the outbox and the saved lists. Two packages were added: `@react-native-masked-view/masked-view` (shimmering "Reading…") and `expo-asset` (test pictures in test builds). | Checked at the start of M1 as planned. |
+| 10 | A row that has just been read fades in. The board also blurs it for an instant. | React Native has no blur filter on iOS. |
+| 11 | The bar that appears at the top of an Area once its name has scrolled away is drawn with the blur and gradient on every iOS version. | A native Liquid Glass view cannot be faded in. |
+| 12 | Test builds (`EXPO_PUBLIC_E2E=1`) show four small buttons under the sources that stand in for the Photos picker, the Files picker and Airplane Mode, and the shutter photographs a stored frame. | Maestro cannot drive the system pickers, and the simulator has no camera. Release builds contain none of this. |
+| 13 | The database tests now look only at their own two accounts. | They failed on a developer database that already held saves. |
+| 14 | `supabase/functions/local.env` is committed. It holds two switches (stand-in model, local queue) and no secret. | `supabase functions serve` needs it, and both switches are ignored anywhere but on this machine. |
+
+### For Perce to confirm (visible choices made in M1)
+
+No board settles these. Each is small; say the word and I will change it.
+
+1. **A batch that is not screenshots reads "Saved 6 photos".** PNG files from the picker count as screenshots, anything else as photos.
+2. **An Area with saves but no cover yet shows a plain fill**, not "Painting the cover", until covers exist in M2. The three cover styles in the New Area sheet show plain tiles for the same reason.
+3. **An offline save has no Area until it is sent**, unless one is picked on the offline card. Its waiting row shows in the picked Area.
+4. **A save Scribe is unsure about is not filed, and has no row, until the card is settled** (10 seconds at most).
+5. **The card appears at once with "Saved" and shimmering chips**, and fills in when Scribe answers. The batch card's second line shimmers the same way until the Areas are known.
+6. **At most 20 photos can be picked at once.**
+7. **The reminder row on the card can be added but not edited yet.** Editing arrives with reminders in M4.
+8. **Rows in an Area do not open yet** (M2).
+9. **The New Area sheet** puts the keyboard away when the emoji picker opens, so the sheet still fits, and shows two messages of its own: "You already have an Area with that name." and "Couldn’t create the Area. Try again."
+10. **Other short messages not on a board:** "Couldn’t save that. Try again.", "Couldn’t read that file.", "Camera is off for Scribe" (with Settings), "Couldn’t take the photo. Try again.", "Couldn’t add the reminder. Try again.", "Couldn’t try again. Check your connection.", "Couldn’t load your Areas." with "Try again", and "This Area is no longer here."
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

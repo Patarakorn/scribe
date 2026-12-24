@@ -32,6 +32,9 @@ name: 10-new-area
 - extendedWaitUntil:
     visible: 'Created .*Recipes'
     timeout: 10000
+# The new Area is the last card, so bring it up from behind the tab bar.
+- swipe:
+    direction: UP
 - assertVisible: 'Recipes'
 - tapOn: 'Recipes'
 - assertVisible: '0 saves'
@@ -40,6 +43,8 @@ name: 10-new-area
     id: area-back
 
 # Undo on the toast takes the Area away again.
+- swipe:
+    direction: DOWN
 - tapOn:
     id: new-area
 - tapOn:

@@ -35,6 +35,9 @@ name: 07-review-card
 - assertVisible: 'Undo'
 - tapOn:
     id: tab-areas
+# The new Area is the last card, so bring it up from behind the tab bar.
+- swipe:
+    direction: UP
 - assertVisible: 'Hosting'
 - tapOn: 'Hosting'
 - extendedWaitUntil:
@@ -59,10 +62,10 @@ name: 07-review-card
       text: 'Saved to .*Hosting'
     timeout: 10000
 - tapOn:
-    id: chip-fun
+    id: chip-school
 - assertVisible:
     id: review-title
-    text: 'Saved to .*Hosting, .*Fun'
+    text: 'Saved to .*Hosting, .*School'
 - tapOn:
     id: review-undo
 - assertVisible: 'Removed'

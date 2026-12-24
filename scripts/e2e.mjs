@@ -31,6 +31,7 @@ const friend = users.find((user) => user.key === 'friend');
 // on the simulator for the run and put back as it was afterwards.
 const args = process.argv.slice(2);
 const named = args.findIndex((arg) => arg === '--udid' || arg === '--device');
+const flows = args.filter((arg) => arg.endsWith('.yaml'));
 const simulator = named >= 0 && args[named + 1] ? args[named + 1].split(',')[0] : 'booted';
 const autoFill = ['com.apple.WebUI', 'AutoFillPasswords'];
 const simDefaults = (...rest) => spawnSync('xcrun', ['simctl', 'spawn', simulator, 'defaults', ...rest], { encoding: 'utf8' });
@@ -46,8 +47,9 @@ const run = spawnSync('maestro', [
   ...['EMAIL', owner.email, 'PASSWORD', owner.password, 'FRIEND_EMAIL', friend.email, 'FRIEND_PASSWORD', friend.password].flatMap((value, index, all) =>
     index % 2 === 0 ? ['-e', `${value}=${all[index + 1]}`] : [],
   ),
-  '.maestro',
-  ...args,
+  // Flow files named on the command line run instead of the whole folder: npm run e2e -- .maestro/07-review-card.yaml
+  ...(flows.length > 0 ? flows : ['.maestro']),
+  ...args.filter((arg) => !flows.includes(arg)),
 ], {
   stdio: 'inherit',
   cwd: new URL('..', import.meta.url).pathname,
