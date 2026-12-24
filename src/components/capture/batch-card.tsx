@@ -81,9 +81,9 @@ export function BatchCard({ lift }: { lift: number }) {
                 <Shimmer style={{ width: 132, height: 10, borderRadius: 5, marginTop: 5, marginBottom: 3 }} />
               )}
             </View>
-            <View style={{ transform: [{ rotate: batch.open ? '180deg' : '0deg' }], transitionProperty: 'transform', transitionDuration: reduceMotion ? 0 : 200, transitionTimingFunction: 'ease-out' }}>
+            <Animated.View style={{ transform: [{ rotate: batch.open ? '180deg' : '0deg' }], transitionProperty: 'transform', transitionDuration: reduceMotion ? 0 : 200, transitionTimingFunction: 'ease-out' }}>
               <Icon name="chevDown" small color={colors.t3} />
-            </View>
+            </Animated.View>
           </Press>
           <CardAction label="Undo" size={14.5} padding={12} onPress={undoBatch} testID="batch-undo" />
         </View>

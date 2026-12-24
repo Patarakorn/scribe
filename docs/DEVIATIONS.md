@@ -88,6 +88,7 @@ M0's item 10 is closed: the edge fades now sit over a light blur of what scrolls
 | 13 | The database tests now look only at their own two accounts. | They failed on a developer database that already held saves. |
 | 14 | `supabase/functions/local.env` is committed. It holds two switches (stand-in model, local queue) and no secret. | `supabase functions serve` needs it, and both switches are ignored anywhere but on this machine. |
 | 15 | The keyboard is put away through the keyboard library (`src/lib/keyboard.ts`), not React Native's `Keyboard.dismiss()`. Opening the capture sheet also puts it away. | Found by hand in M1: right after sign-in, React Native had lost track of which field had focus, so a tap on the Ask screen left the keyboard up, covering the tab bar. The library asks iOS for the field that really has focus. |
+| 16 | `tsconfig.json` leaves Expo's generated `expo-env.d.ts` out of type-checking. | CI does not have that file (it is gitignored), and with it the local check accepted a CSS transition on a plain view that CI rejected and that would not have animated. Both now check the same, stricter, way. Nothing in the app needs the file's types today; if a later import does (an image import, say), take the line out and have CI generate the file. |
 
 ### For Perce to confirm (visible choices made in M1)
 

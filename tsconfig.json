@@ -14,7 +14,8 @@
   "exclude": [
     "node_modules",
     "supabase/functions",
-    "workers"
+    "workers",
+    "expo-env.d.ts"
   ],
   "include": [
     "**/*.ts",
