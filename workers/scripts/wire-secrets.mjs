@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Moves the two secrets across the Supabase/AWS boundary without showing them to anyone.
+// Puts Scribe's secrets where they are needed without showing them to anyone.
 //
 //   node workers/scripts/wire-secrets.mjs supabase-to-aws [--dry-run]
 //     Supabase URL + secret key  ->  Parameter Store (/scribe/supabase-url, /scribe/supabase-service-role-key)
@@ -9,6 +9,12 @@
 //     a new access key of the send-only IAM user + the queue URL  ->  Edge Function secrets
 //     (SCRIBE_AWS_ACCESS_KEY_ID, SCRIBE_AWS_SECRET_ACCESS_KEY, SCRIBE_AWS_REGION, SCRIBE_SQS_QUEUE_URL)
 //     so the Edge Functions can send to scribe-jobs. Run it after `sam deploy`.
+//
+//   node workers/scripts/wire-secrets.mjs openai [--dry-run]
+//     asks for the OpenAI API key (typing is hidden)  ->  Edge Function secret OPENAI_API_KEY
+//     and Parameter Store (/scribe/openai-api-key, SecureString), so `capture` can run triage
+//     and the ingest Lambda can read saves. Run it yourself in a terminal: the key is typed
+//     once, never shown, never stored in a file inside the repository.
 //
 // Values are read from one CLI and handed to the other in memory. Nothing secret is printed,
 // passed as a command-line argument or written inside the repository. The Supabase CLI only
@@ -28,6 +34,7 @@ const REGION = 'us-east-2';
 const STACK = 'scribe-workers';
 const URL_PARAMETER = '/scribe/supabase-url';
 const KEY_PARAMETER = '/scribe/supabase-service-role-key';
+const OPENAI_PARAMETER = '/scribe/openai-api-key';
 
 const [command, ...flags] = process.argv.slice(2);
 const dryRun = flags.includes('--dry-run');
@@ -128,9 +135,71 @@ async function awsToSupabase() {
   }
 }
 
-const commands = { 'supabase-to-aws': supabaseToAws, 'aws-to-supabase': awsToSupabase };
+/** Reads one line from the terminal without echoing it. */
+function askHidden(question) {
+  return new Promise((resolve, reject) => {
+    const { stdin, stdout } = process;
+    if (!stdin.isTTY) return reject(new Error('run this in a terminal: the key is typed in, not piped or passed as an argument'));
+    stdout.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    let value = '';
+    const done = (error) => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.removeListener('data', onData);
+      stdout.write('\n');
+      if (error) reject(error);
+      else resolve(value.trim());
+    };
+    const onData = (chunk) => {
+      for (const char of chunk) {
+        if (char === '\r' || char === '\n' || char === '\u0004') return done();
+        if (char === '\u0003') return done(new Error('cancelled'));
+        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
+        else if (char >= ' ') value += char;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+async function openai() {
+  const key = await askHidden('Paste the OpenAI API key and press Return (nothing is shown): ');
+  if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) throw new Error('that does not look like an OpenAI API key (it should start with sk-)');
+  if (dryRun) {
+    say(`dry run: would set the Edge Function secret OPENAI_API_KEY and write ${OPENAI_PARAMETER} (SecureString, ${key.length} characters)`);
+    return;
+  }
+
+  const { PutParameterCommand, SSMClient } = await import('@aws-sdk/client-ssm');
+  const ssm = new SSMClient({ region: REGION });
+  const { Version } = await ssm.send(
+    new PutParameterCommand({ Name: OPENAI_PARAMETER, Type: 'SecureString', Value: key, Overwrite: true, Description: 'Scribe OpenAI API key (ingest pipeline)' }),
+  );
+  say(`wrote ${OPENAI_PARAMETER} (SecureString), version ${Version}`);
+
+  const folder = await mkdtemp(join(tmpdir(), 'scribe-secrets-'));
+  const file = join(folder, 'edge.env');
+  try {
+    await chmod(folder, 0o700);
+    await writeFile(file, `OPENAI_API_KEY='${key}'\n`, { mode: 0o600 });
+    try {
+      // Output is discarded, not relayed: whatever the CLI prints stays off the screen.
+      await run('supabase', ['secrets', 'set', `--remote=${PROJECT_REF}`, '--env-file', file, '--yes']);
+    } catch (error) {
+      throw new Error(`supabase secrets set failed (${error.code ?? 'error'}). Parameter Store was updated; run this command again to set the Edge Function secret.`);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  say('set Edge Function secret: OPENAI_API_KEY');
+}
+
+const commands = { 'supabase-to-aws': supabaseToAws, 'aws-to-supabase': awsToSupabase, openai };
 if (!commands[command]) {
-  console.error('usage: node workers/scripts/wire-secrets.mjs <supabase-to-aws | aws-to-supabase> [--dry-run] [--rotate]');
+  console.error('usage: node workers/scripts/wire-secrets.mjs <supabase-to-aws | aws-to-supabase | openai> [--dry-run] [--rotate]');
   process.exit(2);
 }
 commands[command]().catch((error) => {

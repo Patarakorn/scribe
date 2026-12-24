@@ -6,6 +6,7 @@ import type { SupabaseConfig } from './job-log';
 
 export const SUPABASE_URL_PARAMETER = '/scribe/supabase-url';
 export const SERVICE_KEY_PARAMETER = '/scribe/supabase-service-role-key';
+export const OPENAI_KEY_PARAMETER = '/scribe/openai-api-key';
 
 export type GetParameters = (
   input: GetParametersCommandInput,
@@ -42,6 +43,27 @@ export function createConfigLoader(getParameters: GetParameters): () => Promise<
   };
 }
 
+/**
+ * The model key is its own parameter and its own read: the ping job never needs it, so the
+ * round trip keeps working on a stack where the key has not been stored yet.
+ */
+export function createSecretLoader(getParameters: GetParameters, name: string): () => Promise<string> {
+  let cached: Promise<string> | undefined;
+  const read = async () => {
+    const output = await getParameters({ Names: [name], WithDecryption: true });
+    const value = output.Parameters?.find((parameter) => parameter.Name === name)?.Value;
+    if (!value) throw new Error(`missing Parameter Store entries: ${name}`);
+    return value;
+  };
+  return () => {
+    cached ??= read().catch((error) => {
+      cached = undefined;
+      throw error;
+    });
+    return cached;
+  };
+}
+
 let client: SSMClient | undefined;
 
 /** The loader the deployed functions use. The client is created on first use, not at import. */
@@ -49,3 +71,8 @@ export const loadSupabaseConfig = createConfigLoader((input) => {
   client ??= new SSMClient({});
   return client.send(new GetParametersCommand(input));
 });
+
+export const loadOpenAiKey = createSecretLoader((input) => {
+  client ??= new SSMClient({});
+  return client.send(new GetParametersCommand(input));
+}, OPENAI_KEY_PARAMETER);

@@ -9,6 +9,11 @@ const ping = { v: 1, kind: 'ping', job_id: id };
 
 type Row = { status: string; finished_at: string | null };
 
+/** A ping job needs no database client and no model key, so it must never ask for them. */
+const loadPipeline = vi.fn(async (): Promise<never> => {
+  throw new Error('a ping job must not load the pipeline');
+});
+
 /** A one-table PostgREST: applies a PATCH only to rows that match every eq. filter, like the real one. */
 function fakeSupabase(rows: Record<string, Row>, failFirst = 0) {
   let failures = failFirst;
@@ -40,7 +45,7 @@ describe('ingest durable function', () => {
     const rows = { [id]: { status: 'queued', finished_at: null } as Row };
     const fetchImpl = fakeSupabase(rows);
     const loadConfig = vi.fn().mockResolvedValue(config);
-    const handler = createIngestHandler({ loadConfig, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
+    const handler = createIngestHandler({ loadPipeline, loadConfig, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
     const runner = new LocalDurableTestRunner({ handlerFunction: handler });
 
     const execution = await runner.run({ payload: ping });
@@ -62,7 +67,7 @@ describe('ingest durable function', () => {
   it('does not apply twice when the same job runs again', async () => {
     const rows = { [id]: { status: 'queued', finished_at: null } as Row };
     const fetchImpl = fakeSupabase(rows);
-    const handler = createIngestHandler({
+    const handler = createIngestHandler({ loadPipeline,
       loadConfig: async () => config,
       fetch: fetchImpl,
       now: clock('2026-12-23T12:00:00.000Z', '2026-12-23T12:05:00.000Z'),
@@ -81,7 +86,7 @@ describe('ingest durable function', () => {
   it('retries the step when Supabase is briefly unavailable, and still applies once', async () => {
     const rows = { [id]: { status: 'queued', finished_at: null } as Row };
     const fetchImpl = fakeSupabase(rows, 2);
-    const handler = createIngestHandler({ loadConfig: async () => config, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
+    const handler = createIngestHandler({ loadPipeline, loadConfig: async () => config, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
     const runner = new LocalDurableTestRunner({ handlerFunction: handler });
 
     const execution = await runner.run({ payload: ping });
@@ -95,7 +100,7 @@ describe('ingest durable function', () => {
   it('fails the execution when Supabase stays down, without marking anything', async () => {
     const rows = { [id]: { status: 'queued', finished_at: null } as Row };
     const fetchImpl = fakeSupabase(rows, 100);
-    const handler = createIngestHandler({ loadConfig: async () => config, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
+    const handler = createIngestHandler({ loadPipeline, loadConfig: async () => config, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
 
     const execution = await new LocalDurableTestRunner({ handlerFunction: handler }).run({ payload: ping });
 
@@ -113,7 +118,7 @@ describe('ingest durable function', () => {
   ])('fails cleanly on %s, without touching Supabase', async (_label, payload) => {
     const fetchImpl = fakeSupabase({});
     const loadConfig = vi.fn().mockResolvedValue(config);
-    const handler = createIngestHandler({ loadConfig, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
+    const handler = createIngestHandler({ loadPipeline, loadConfig, fetch: fetchImpl, now: clock('2026-12-23T12:00:00.000Z') });
 
     const execution = await new LocalDurableTestRunner({ handlerFunction: handler }).run({ payload });
 
@@ -126,7 +131,7 @@ describe('ingest durable function', () => {
 
   it('never writes the service key into the checkpointed history', async () => {
     const rows = { [id]: { status: 'queued', finished_at: null } as Row };
-    const handler = createIngestHandler({ loadConfig: async () => config, fetch: fakeSupabase(rows), now: clock('2026-12-23T12:00:00.000Z') });
+    const handler = createIngestHandler({ loadPipeline, loadConfig: async () => config, fetch: fakeSupabase(rows), now: clock('2026-12-23T12:00:00.000Z') });
     const runner = new LocalDurableTestRunner({ handlerFunction: handler });
 
     const execution = await runner.run({ payload: ping });

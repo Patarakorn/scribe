@@ -32,8 +32,8 @@ function setup(over: Row = {}, itemAreas: Row[] = [{ item_id: ITEM, area_id: FUN
           title_edited: false,
           original_path: `${USER}/${ITEM}/original.jpg`,
           original_mime: 'image/jpeg',
-          original_width: 1170,
-          original_height: 2532,
+          original_width: 900,
+          original_height: 1948,
           triage: null,
           captured_at: '2026-12-24T15:00:00.000Z',
           created_at: '2026-12-24T15:00:00.000Z',
@@ -82,7 +82,7 @@ describe('ingest job in the durable function', () => {
   });
 
   it('ends cleanly with the save marked failed when a stage cannot finish', async () => {
-    const t = setup({ original_width: 1000, original_height: 2100 });
+    const t = setup({ original_width: 1000, original_height: 2000 });
     const execution = await new LocalDurableTestRunner({ handlerFunction: t.handler }).run({ payload: ingest });
     expect(execution.getStatus()).toBe('SUCCEEDED');
     expect(execution.getResult()).toEqual({ job_id: JOB, item_id: ITEM, status: 'failed' });

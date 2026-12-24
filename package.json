@@ -55,10 +55,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "tokens": "node scripts/build-tokens.mjs",
+    "sync:shared": "node scripts/sync-shared.mjs",
     "test:db": "supabase test db",
     "test:functions": "deno test --config supabase/functions/tests/deno.json --allow-env --allow-net=127.0.0.1 supabase/functions",
     "roundtrip": "node scripts/roundtrip.mjs",
     "seed:local": "node scripts/seed-local-users.mjs",
+    "worker:local": "node scripts/worker-local.mjs",
+    "functions:local": "supabase functions serve --env-file supabase/functions/local.env",
     "e2e": "node scripts/e2e.mjs"
   },
   "private": true,

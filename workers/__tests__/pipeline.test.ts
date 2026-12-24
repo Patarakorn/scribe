@@ -129,7 +129,7 @@ describe('ingest pipeline', () => {
   });
 
   it('reads the grocery screenshot as a checkable list', async () => {
-    const t = setup({ items: [screenshot(1170, 2532)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] });
+    const t = setup({ items: [screenshot(900, 1948)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] });
     await t.run();
     const saved = t.saved();
     expect(saved.status).toBe('ready');
@@ -144,7 +144,7 @@ describe('ingest pipeline', () => {
   });
 
   it('writes the same rows when the same save runs twice', async () => {
-    const t = setup({ items: [screenshot(1170, 2532)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] });
+    const t = setup({ items: [screenshot(900, 1948)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] });
     await t.run();
     const strip = (rows: Row[]) => rows.map(({ id: _id, ...rest }) => rest);
     const snapshot = () => JSON.stringify({ items: t.table('items'), actionables: strip(t.table('actionables')), chunks: strip(t.table('item_chunks')), item_areas: t.table('item_areas'), areas: t.table('areas'), reminders: strip(t.table('reminders')) });
@@ -181,7 +181,7 @@ describe('ingest pipeline', () => {
   });
 
   it('marks the save failed with a short reason, then reads it on a retry', async () => {
-    const t = setup({ items: [screenshot(1000, 2100)], item_areas: [] });
+    const t = setup({ items: [screenshot(1000, 2000)], item_areas: [] });
     const first = await t.run();
     expect(first.status).toBe('failed');
     expect(t.saved()).toMatchObject({ status: 'failed', error: 'Something went wrong while reading this.' });
@@ -204,7 +204,7 @@ describe('ingest pipeline', () => {
   });
 
   it('fails when the original file never arrived', async () => {
-    const t = setup({ items: [screenshot(1170, 2532, { original_path: `${USER}/${ITEM}/missing.jpg` })] });
+    const t = setup({ items: [screenshot(900, 1948, { original_path: `${USER}/${ITEM}/missing.jpg` })] });
     expect((await t.run()).status).toBe('failed');
     expect(t.saved().status).toBe('failed');
   });
@@ -222,7 +222,7 @@ describe('ingest pipeline', () => {
 });
 
 describe('suggested reminder', () => {
-  const groceries = { items: [screenshot(1170, 2532)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] };
+  const groceries = { items: [screenshot(900, 1948)], item_areas: [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }] };
 
   it('adds one when triage found none', async () => {
     const t = setup(groceries);
@@ -284,7 +284,7 @@ describe('when nothing fits', () => {
   });
 
   it('files an unfiled save in the Area the full read points to', async () => {
-    const t = setup({ items: [screenshot(1170, 2532)], item_areas: [] }, { now: '2026-12-24T15:05:00.000Z' });
+    const t = setup({ items: [screenshot(900, 1948)], item_areas: [] }, { now: '2026-12-24T15:05:00.000Z' });
     await t.run();
     expect(t.table('item_areas')).toEqual([{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }]);
     expect(t.table('areas')).toHaveLength(6);
@@ -293,7 +293,7 @@ describe('when nothing fits', () => {
   it('moves the save out of an Area it created when an existing one fits, and removes the empty Area', async () => {
     const auto = area(8, 'Hosting', '🍲', { created_by: 'ai' });
     const t = setup({
-      items: [screenshot(1170, 2532)],
+      items: [screenshot(900, 1948)],
       areas: [...AREAS, auto],
       item_areas: [{ item_id: ITEM, area_id: auto.id, user_id: USER, assigned_by: 'ai' }],
     });
@@ -305,7 +305,7 @@ describe('when nothing fits', () => {
   it('keeps a created Area that holds other saves', async () => {
     const auto = area(8, 'Hosting', '🍲', { created_by: 'ai' });
     const t = setup({
-      items: [screenshot(1170, 2532)],
+      items: [screenshot(900, 1948)],
       areas: [...AREAS, auto],
       item_areas: [
         { item_id: ITEM, area_id: auto.id, user_id: USER, assigned_by: 'ai' },
