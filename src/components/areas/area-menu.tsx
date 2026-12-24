@@ -1,0 +1,188 @@
+import { AREA_NAME_MAX } from '@scribe/shared/areas';
+import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { Easing, FadeIn, FadeInDown, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
+
+import { Glass } from '@/components/glass';
+import { Press } from '@/components/press';
+import { Hairline, MenuRow, Picture } from '@/components/save/parts';
+import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, uploadCover } from '@/lib/areas';
+import { useFrame } from '@/lib/frame';
+import { dismissKeyboard } from '@/lib/keyboard';
+import { countLabel, type AreaRow } from '@/lib/library-logic';
+import { layout, motion } from '@/lib/tokens';
+import { useAuth } from '@/providers/auth';
+import { useTheme } from '@/providers/theme';
+import { useToast } from '@/providers/toast';
+
+const WIDTH = 284;
+/** Room the panel needs below its top edge, with the cover choices showing. */
+const HEIGHT = 400;
+const MENU_EMOJI = ['⭐', '📚', '🌿', '🎧', '🍜', '📌'];
+const DELETE_TOAST_MS = 6500;
+
+const RISE = FadeInDown.duration(motion.rise.duration)
+  .easing(Easing.bezier(...motion.rise.bezier))
+  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
+
+type AreaMenuProps = {
+  area: AreaRow;
+  /** The card's top-left corner on the screen. */
+  anchor: { x: number; y: number };
+  onClose: () => void;
+};
+
+/**
+ * The menu a long press on an Area opens (PRD 6.3): rename, emoji, cover, delete. It sits beside
+ * the card it belongs to, over a dimmed screen, and moves clear of the keyboard while the name is typed.
+ */
+export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
+  const { colors, reduceMotion } = useTheme();
+  const userId = useAuth().session?.user.id;
+  const toast = useToast();
+  const frame = useFrame();
+  const window = useWindowDimensions();
+  const { progress } = useReanimatedKeyboardAnimation();
+  const [name, setName] = useState(area.name);
+
+  const left = Math.min(Math.max(anchor.x - 20, 12), window.width - WIDTH - 12);
+  const top = Math.min(Math.max(anchor.y + 70, frame.top(70)), Math.max(frame.top(70), window.height - HEIGHT));
+  const rise = frame.top(70) - top;
+  const clear = useAnimatedStyle(() => ({ transform: [{ translateY: progress.get() * rise }] }));
+
+  const emoji = [area.emoji, ...MENU_EMOJI.filter((choice) => choice !== area.emoji)].slice(0, 6);
+  const covers = area.cover_alternates ?? [];
+
+  /** The name is kept as typed and saved when the menu closes. */
+  const close = () => {
+    dismissKeyboard();
+    onClose();
+    if (!userId || name.trim() === area.name) return;
+    void renameArea(userId, area, name).then((result) => {
+      if (result === 'exists') toast.show({ text: 'You already have an Area with that name.' });
+      else if (result === 'failed') toast.show({ text: 'Couldn’t rename the Area. Try again.' });
+    });
+  };
+
+  const regenerate = () => {
+    close();
+    if (!userId) return;
+    void regenerateCover(userId, area).then((result) => {
+      if (!result.ok && result.message) toast.show({ text: result.message });
+    });
+  };
+
+  const upload = async () => {
+    close();
+    if (!userId) return;
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (picked.canceled || !picked.assets[0]) return;
+      if (!(await uploadCover(userId, area, picked.assets[0].uri))) toast.show({ text: 'Couldn’t use that picture. Try again.' });
+    } catch {
+      toast.show({ text: 'Couldn’t open Photos. Try again.' });
+    }
+  };
+
+  // The Area leaves the grid and the toast shows in the same moment; the server catches up behind.
+  const remove = () => {
+    dismissKeyboard();
+    onClose();
+    if (!userId) return;
+    if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const result = deleteAreaAndRefile(userId, area);
+    void result.done.then((ok) => {
+      if (!ok) toast.show({ text: 'Couldn’t delete the Area. Try again.' });
+    });
+    toast.show({
+      text: `Deleted ${area.emoji} ${area.name}`,
+      sub: result.count > 0 ? `${countLabel(result.count)} moved to other Areas` : undefined,
+      durationMs: DELETE_TOAST_MS,
+      actions: [
+        {
+          label: 'Undo',
+          onPress: () =>
+            void result.undo().then((ok) => {
+              if (!ok) toast.show({ text: 'Couldn’t bring the Area back.' });
+            }),
+        },
+      ],
+    });
+  };
+
+  return (
+    <View accessibilityViewIsModal onAccessibilityEscape={close} style={StyleSheet.absoluteFill}>
+      <Animated.View
+        entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
+        exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.62)' }]}>
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={StyleSheet.absoluteFill} />
+      </Animated.View>
+      <Animated.View entering={reduceMotion ? undefined : RISE} style={[{ position: 'absolute', left, top, width: WIDTH }, clear]}>
+        <Glass variant="dark" radius={24} testID="area-menu" style={{ paddingTop: 8, paddingHorizontal: 10, paddingBottom: 10 }}>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            onSubmitEditing={close}
+            maxLength={AREA_NAME_MAX}
+            selectionColor={colors.accent}
+            keyboardAppearance="dark"
+            autoCapitalize="words"
+            returnKeyType="done"
+            accessibilityLabel="Area name"
+            testID="area-menu-name"
+            style={{ height: 46, paddingHorizontal: 10, paddingVertical: 0, fontSize: 18, fontWeight: '600', color: colors.t1 }}
+          />
+          <View style={{ flexDirection: 'row' }}>
+            {emoji.map((choice, index) => (
+              <Press
+                key={choice}
+                haptic
+                onPress={() => userId && void setAreaEmoji(userId, area, choice)}
+                accessibilityRole="button"
+                accessibilityLabel={`Use ${choice}`}
+                accessibilityHint="Use this emoji"
+                accessibilityState={{ selected: choice === area.emoji }}
+                testID={`area-menu-emoji-${index}`}
+                style={{ flex: 1, minHeight: layout.minTouch, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: choice === area.emoji ? 'rgba(255,255,255,0.14)' : 'transparent' }}>
+                <Text style={{ fontSize: 21 }}>{choice}</Text>
+              </Press>
+            ))}
+          </View>
+          <Hairline />
+          <MenuRow label="Regenerate cover" icon="refresh" onPress={regenerate} testID="area-menu-regenerate" />
+          {covers.length > 0 ? (
+            <View style={{ paddingHorizontal: 10, paddingTop: 2, paddingBottom: 8, gap: 8 }}>
+              <Text style={{ fontSize: 13, color: colors.t3 }}>Or choose one</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {covers.slice(0, 4).map((path, index) => {
+                  const on = path === area.cover_path;
+                  return (
+                    <Press
+                      key={path}
+                      haptic
+                      onPress={() => userId && void chooseCover(userId, area, path)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cover ${index + 1}`}
+                      accessibilityHint="Use this cover"
+                      accessibilityState={{ selected: on }}
+                      testID={`area-menu-cover-${index}`}
+                      style={{ borderRadius: 11, borderCurve: 'continuous', boxShadow: on ? `0 0 0 2px ${colors.accent}` : undefined }}>
+                      <Picture bucket="covers" path={path} style={{ width: 56, height: 46, borderRadius: 11, borderCurve: 'continuous' }} />
+                    </Press>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+          <MenuRow label="Upload your own" icon="share" onPress={() => void upload()} testID="area-menu-upload" />
+          <Hairline />
+          <MenuRow label="Delete Area" icon="trash" color={colors.red} onPress={remove} testID="area-menu-delete" />
+        </Glass>
+      </Animated.View>
+    </View>
+  );
+}

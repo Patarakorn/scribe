@@ -1,0 +1,329 @@
+import type { RewriteResponse } from '@scribe/shared/capture';
+import { dayBefore } from '@scribe/shared/reminder-labels';
+import type { EventData } from '@scribe/shared/understand';
+import { useQuery } from '@tanstack/react-query';
+import * as Crypto from 'expo-crypto';
+
+import { callCapture } from '@/lib/capture-api';
+import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
+import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
+import { queryClient } from '@/lib/query';
+import {
+  addActionable,
+  editActionable,
+  moveActionable,
+  reminderFor,
+  removeActionable,
+  toggleActionable,
+  type Actionable,
+  type SaveDetail,
+  type SaveItem,
+  type SaveReminder,
+  type SaveView,
+} from '@/lib/save-logic';
+import { supabase } from '@/lib/supabase';
+
+// One opened save (PRD 6.5 to 6.8): what its screen reads, and every change the person can make on it.
+// A change shows at once and goes back if the server refuses it.
+
+const SAVE_COLUMNS =
+  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at';
+const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
+const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
+
+/** Null when the save is gone (deleted here or on another phone). */
+async function fetchSave(itemId: string): Promise<SaveDetail | null> {
+  const [item, actionables, reminders] = await Promise.all([
+    supabase.from('items').select(SAVE_COLUMNS).eq('id', itemId).is('deleted_at', null).maybeSingle(),
+    supabase.from('actionables').select(ACTIONABLE_COLUMNS).eq('item_id', itemId).order('ord'),
+    supabase.from('reminders').select(REMINDER_COLUMNS).eq('source_item_id', itemId).is('deleted_at', null),
+  ]);
+  if (item.error) throw item.error;
+  if (actionables.error) throw actionables.error;
+  if (reminders.error) throw reminders.error;
+  if (!item.data) return null;
+  return { item: item.data as unknown as SaveItem, actionables: actionables.data as Actionable[], reminders: reminders.data as SaveReminder[] };
+}
+
+export function useSave(itemId: string | undefined) {
+  return useQuery({ queryKey: saveKey(itemId), enabled: Boolean(itemId), queryFn: () => fetchSave(itemId as string) });
+}
+
+const read = (itemId: string) => queryClient.getQueryData<SaveDetail | null>(saveKey(itemId)) ?? null;
+
+/** Changes the opened save as it is held on the phone. Returns what it was, for putting back. */
+function change(itemId: string, next: (detail: SaveDetail) => SaveDetail): SaveDetail | null {
+  const before = read(itemId);
+  if (before) queryClient.setQueryData<SaveDetail | null>(saveKey(itemId), next(before));
+  return before;
+}
+
+type Answer = { error: unknown };
+const fine = (...answers: Answer[]) => answers.every((answer) => !answer.error);
+
+/** Shows a change, sends it, and puts the old value back if it was refused. */
+async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail, send: () => PromiseLike<boolean>): Promise<boolean> {
+  const before = change(itemId, next);
+  if (!before) return false;
+  let ok = false;
+  try {
+    ok = await send();
+  } catch {
+    ok = false;
+  }
+  if (!ok) queryClient.setQueryData(saveKey(itemId), before);
+  return ok;
+}
+
+const withList = (list: (rows: Actionable[]) => Actionable[]) => (detail: SaveDetail): SaveDetail => ({ ...detail, actionables: list(detail.actionables) });
+const withItem = (patch: Partial<SaveItem>) => (detail: SaveDetail): SaveDetail => ({ ...detail, item: { ...detail.item, ...patch } });
+
+// ---------------------------------------------------------------- actionables
+
+export function tickActionable(itemId: string, id: string): Promise<boolean> {
+  const done = !read(itemId)?.actionables.find((row) => row.id === id)?.done;
+  return attempt(
+    itemId,
+    withList((rows) => toggleActionable(rows, id)),
+    async () => fine(await supabase.from('actionables').update({ done }).eq('id', id)),
+  );
+}
+
+export function renameActionable(itemId: string, id: string, text: string): Promise<boolean> {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const current = read(itemId)?.actionables.find((row) => row.id === id);
+  if (!clean || !current || current.text === clean) return Promise.resolve(true);
+  return attempt(
+    itemId,
+    withList((rows) => editActionable(rows, id, clean) as Actionable[]),
+    async () => fine(await supabase.from('actionables').update({ text: clean, user_edited: true }).eq('id', id)),
+  );
+}
+
+export function addActionableRow(itemId: string, text: string): Promise<boolean> {
+  const id = Crypto.randomUUID();
+  const added = (rows: Actionable[]) => addActionable(rows, id, text) as Actionable[];
+  const row = added(read(itemId)?.actionables ?? []).find((entry) => entry.id === id);
+  if (!row) return Promise.resolve(false);
+  return attempt(itemId, withList(added), async () =>
+    fine(await supabase.from('actionables').insert({ id, item_id: itemId, ord: row.ord, text: row.text, user_edited: true })),
+  );
+}
+
+/** Takes an item off the list. `undo` puts the same item back where it was. */
+export async function removeActionableRow(itemId: string, id: string): Promise<{ ok: boolean; undo: () => Promise<boolean> }> {
+  const row = read(itemId)?.actionables.find((entry) => entry.id === id);
+  const ok = await attempt(
+    itemId,
+    withList((rows) => removeActionable(rows, id)),
+    async () => fine(await supabase.from('actionables').delete().eq('id', id)),
+  );
+  const undo = async () => {
+    if (!row) return false;
+    return attempt(
+      itemId,
+      withList((rows) => (rows.some((entry) => entry.id === id) ? rows : [...rows, row])),
+      // The words stay the person's own, so a later rewrite does not replace the list.
+      async () => fine(await supabase.from('actionables').insert({ ...row, item_id: itemId, user_edited: true })),
+    );
+  };
+  return { ok, undo };
+}
+
+export function moveActionableRow(itemId: string, id: string, toIndex: number): Promise<boolean> {
+  const before = read(itemId)?.actionables ?? [];
+  const after = moveActionable(before, id, toIndex);
+  const was = new Map(before.map((row) => [row.id, row.ord]));
+  const moved = after.filter((row) => was.get(row.id) !== row.ord);
+  if (moved.length === 0) return Promise.resolve(true);
+  return attempt(
+    itemId,
+    withList(() => after),
+    async () => fine(...(await Promise.all(moved.map((row) => supabase.from('actionables').update({ ord: row.ord }).eq('id', row.id))))),
+  );
+}
+
+// ---------------------------------------------------------------- headline, context, view
+
+/** A headline the person wrote is kept through later rewrites (`title_edited`). */
+export async function saveHeadline(userId: string, itemId: string, title: string): Promise<boolean> {
+  const clean = title.replace(/\s+/g, ' ').trim();
+  const current = read(itemId)?.item.title;
+  if (!clean || clean === current) return true;
+  const library = changeLibrary(userId, (now) => {
+    const row = now.items.find((item) => item.id === itemId);
+    return row ? putItem(now, { ...row, title: clean }) : now;
+  });
+  const ok = await attempt(itemId, withItem({ title: clean, title_edited: true }), async () =>
+    fine(await supabase.from('items').update({ title: clean, title_edited: true }).eq('id', itemId)),
+  );
+  if (!ok) {
+    const row = library.items.find((item) => item.id === itemId);
+    if (row) changeLibrary(userId, (now) => putItem(now, row));
+  }
+  return ok;
+}
+
+/**
+ * Saves a changed context note and has the article written again around it. The save shows
+ * "Rewriting…" until the new article lands, which the live feed reports.
+ */
+export async function rewriteContext(itemId: string, note: string): Promise<boolean> {
+  const clean = note.trim();
+  return attempt(itemId, withItem({ context_note: clean || null, rewriting: true }), async () => {
+    const sent = await callCapture<RewriteResponse>({ action: 'rewrite', id: itemId, note: clean });
+    if (!sent.ok) return false;
+    // A save that is still being read takes the note with it; nothing is written twice.
+    if (sent.data.status === 'saved') change(itemId, withItem({ rewriting: false }));
+    return true;
+  });
+}
+
+/** "Show as…": the view the save opens in from now on, remembered as a correction of Scribe's choice. */
+export async function setSaveView(itemId: string, view: SaveView): Promise<boolean> {
+  const before = read(itemId)?.item.view ?? null;
+  if (before === view) return true;
+  const ok = await attempt(itemId, withItem({ view }), async () => fine(await supabase.from('items').update({ view }).eq('id', itemId)));
+  if (ok) void supabase.from('corrections').insert({ item_id: itemId, kind: 'view', before: { view: before }, after: { view } });
+  return ok;
+}
+
+// ---------------------------------------------------------------- Areas
+
+/** Files the save under exactly these Areas and remembers the move (PRD 7.2). */
+export async function setSaveAreas(userId: string, itemId: string, areaIds: readonly string[]): Promise<boolean> {
+  const library = readLibrary(userId);
+  const before = itemAreaIds(library, itemId);
+  const ok = await fileItem(userId, itemId, areaIds, 'user');
+  if (!ok) return false;
+  const names = (ids: readonly string[]) => ids.map((id) => library.areas.find((area) => area.id === id)?.name).filter((name): name is string => Boolean(name));
+  void supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
+  return true;
+}
+
+// ---------------------------------------------------------------- delete
+
+/** Deletes a save. `undo` brings it back with its Areas and its suggested reminder. */
+export async function deleteSave(userId: string, itemId: string): Promise<{ ok: boolean; undo: () => Promise<boolean> }> {
+  const before = readLibrary(userId);
+  const ok = await removeSaves(userId, [itemId]);
+  const undo = async () => {
+    const row = before.items.find((item) => item.id === itemId);
+    if (row) changeLibrary(userId, (now) => setItemAreas(putItem(now, row), itemId, itemAreaIds(before, itemId)));
+    const [item] = await Promise.all([
+      supabase.from('items').update({ deleted_at: null }).eq('id', itemId),
+      supabase.from('reminders').update({ deleted_at: null }).eq('source_item_id', itemId).eq('status', 'suggested'),
+    ]);
+    if (item.error) {
+      changeLibrary(userId, (now) => removeItems(now, [itemId]));
+      return false;
+    }
+    void refetchLibrary(userId);
+    return true;
+  };
+  return { ok, undo };
+}
+
+// ---------------------------------------------------------------- reminders
+
+const withReminders = (list: (rows: SaveReminder[]) => SaveReminder[]) => (detail: SaveDetail): SaveDetail => ({ ...detail, reminders: list(detail.reminders) });
+
+/**
+ * "Remind me" on one item: a reminder at the time Scribe suggested for the save, in the item's own
+ * words. Tapping a set pill takes the reminder away again. Lists and alerts arrive with Reminders (M4).
+ */
+export async function toggleActionableReminder(itemId: string, actionableId: string): Promise<{ ok: boolean; set: boolean }> {
+  const detail = read(itemId);
+  const row = detail?.actionables.find((entry) => entry.id === actionableId);
+  if (!detail || !row) return { ok: false, set: false };
+
+  if (row.reminder_id) {
+    const reminderId = row.reminder_id;
+    const ok = await attempt(
+      itemId,
+      (now) => withReminders((rows) => rows.filter((entry) => entry.id !== reminderId))(withList((rows) => rows.map((entry) => (entry.id === actionableId ? { ...entry, reminder_id: null } : entry)))(now)),
+      async () =>
+        fine(
+          await supabase.from('actionables').update({ reminder_id: null }).eq('id', actionableId),
+          await supabase.from('reminders').update({ deleted_at: new Date().toISOString() }).eq('id', reminderId),
+        ),
+    );
+    return { ok, set: false };
+  }
+
+  const time = reminderFor(detail, actionableId);
+  if (!time) return { ok: false, set: false };
+  const reminder: SaveReminder = { id: Crypto.randomUUID(), title: time.title, due_date: time.due_date, due_time: time.due_time, status: 'open', created_via: 'actionable' };
+  const ok = await attempt(
+    itemId,
+    (now) => withReminders((rows) => [...rows, reminder])(withList((rows) => rows.map((entry) => (entry.id === actionableId ? { ...entry, reminder_id: reminder.id } : entry)))(now)),
+    async () => {
+      const made = await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId });
+      if (made.error) return false;
+      return fine(await supabase.from('actionables').update({ reminder_id: reminder.id }).eq('id', actionableId));
+    },
+  );
+  return { ok, set: true };
+}
+
+/** The full-width button: Scribe's suggestion becomes a real reminder, or goes back to being a suggestion. */
+export function setSuggestion(itemId: string, reminderId: string, set: boolean): Promise<boolean> {
+  const status = set ? 'open' : 'suggested';
+  return attempt(
+    itemId,
+    withReminders((rows) => rows.map((entry) => (entry.id === reminderId ? { ...entry, status } : entry))),
+    async () => fine(await supabase.from('reminders').update({ status }).eq('id', reminderId)),
+  );
+}
+
+/** The event card's "Remind me": the day before, at 6 PM. `undo` puts things back as they were. */
+export async function setEventReminder(itemId: string, event: EventData): Promise<{ ok: boolean; undo: () => Promise<boolean> }> {
+  const never = { ok: false, undo: async () => false };
+  const detail = read(itemId);
+  const time = dayBefore(event.starts_at, event.timezone);
+  if (!detail || !time) return never;
+  const existing = detail.reminders.find((entry) => entry.created_via === 'suggestion');
+
+  if (existing) {
+    const next = { ...time, status: 'open' };
+    const ok = await attempt(
+      itemId,
+      withReminders((rows) => rows.map((entry) => (entry.id === existing.id ? { ...entry, ...next } : entry))),
+      async () => fine(await supabase.from('reminders').update(next).eq('id', existing.id)),
+    );
+    const back = { due_date: existing.due_date, due_time: existing.due_time, status: existing.status };
+    const undo = () =>
+      attempt(
+        itemId,
+        withReminders((rows) => rows.map((entry) => (entry.id === existing.id ? { ...entry, ...back } : entry))),
+        async () => fine(await supabase.from('reminders').update(back).eq('id', existing.id)),
+      );
+    return { ok, undo };
+  }
+
+  const reminder: SaveReminder = { id: Crypto.randomUUID(), title: event.title, ...time, status: 'open', created_via: 'suggestion' };
+  const ok = await attempt(itemId, withReminders((rows) => [...rows, reminder]), async () =>
+    fine(await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId })),
+  );
+  const undo = () =>
+    attempt(
+      itemId,
+      withReminders((rows) => rows.filter((entry) => entry.id !== reminder.id)),
+      async () => fine(await supabase.from('reminders').update({ deleted_at: new Date().toISOString() }).eq('id', reminder.id)),
+    );
+  return { ok, undo };
+}
+
+// ---------------------------------------------------------------- event card
+
+/** Remembers that the event went into Calendar. With write-only access the phone cannot be asked. */
+export function markCalendarAdded(itemId: string): Promise<boolean> {
+  const at = new Date().toISOString();
+  return attempt(itemId, withItem({ calendar_added_at: at }), async () => fine(await supabase.from('items').update({ calendar_added_at: at }).eq('id', itemId)));
+}
+
+/** Keeps where the venue was found, so the map is there at once the next time. */
+export function saveEventPlace(itemId: string, event: EventData, lat: number, lng: number): Promise<boolean> {
+  const view_data = { ...event, lat, lng };
+  return attempt(itemId, withItem({ view_data }), async () => fine(await supabase.from('items').update({ view_data }).eq('id', itemId)));
+}

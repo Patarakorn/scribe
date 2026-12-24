@@ -16,9 +16,9 @@ const SETTLE = { from: { opacity: 0.2 }, to: { opacity: 1 } } as const;
 
 /**
  * One save in an Area's list, in one of four states: being read, could not be read, still on this
- * phone, or ready (PRD 6.4). Rows open their save from M2 on.
+ * phone, or ready (PRD 6.4). A ready row opens its save.
  */
-export function SaveRow({ row, onRetry }: { row: Row; onRetry: () => void }) {
+export function SaveRow({ row, onRetry, onOpen }: { row: Row; onRetry: () => void; onOpen?: () => void }) {
   const { colors, reduceMotion } = useTheme();
   const { item, kind } = row;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -94,25 +94,23 @@ export function SaveRow({ row, onRetry }: { row: Row; onRetry: () => void }) {
   }
 
   return (
-    <Animated.View
-      style={[
-        frame,
-        settles && !reduceMotion ? { animationName: SETTLE, animationDuration: 500, animationTimingFunction: 'ease-out', animationFillMode: 'both' } : null,
-      ]}>
-      <Thumb item={item} {...THUMB} />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text numberOfLines={2} style={[strong, { lineHeight: 20 }]}>
-          {item.title ?? rawName(item, zone)}
-        </Text>
-        {item.dek ? (
-          <Text numberOfLines={1} style={{ fontSize: 14, color: colors.t2 }}>
-            {item.dek}
+    <Animated.View style={settles && !reduceMotion ? { animationName: SETTLE, animationDuration: 500, animationTimingFunction: 'ease-out', animationFillMode: 'both' } : null}>
+      <Press onPress={onOpen} disabled={!onOpen} accessibilityRole="button" testID={`save-${item.id}`} style={frame}>
+        <Thumb item={item} {...THUMB} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={2} style={[strong, { lineHeight: 20 }]}>
+            {item.title ?? rawName(item, zone)}
           </Text>
-        ) : null}
-        <Text numberOfLines={1} style={meta}>
-          {rowMeta(item, kind, new Date(), zone)}
-        </Text>
-      </View>
+          {item.dek ? (
+            <Text numberOfLines={1} style={{ fontSize: 14, color: colors.t2 }}>
+              {item.dek}
+            </Text>
+          ) : null}
+          <Text numberOfLines={1} style={meta}>
+            {rowMeta(item, kind, new Date(), zone)}
+          </Text>
+        </View>
+      </Press>
     </Animated.View>
   );
 }

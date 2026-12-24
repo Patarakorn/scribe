@@ -6,7 +6,6 @@ import {
   areaCards,
   areaRows,
   countLabel,
-  coverNote,
   putItem,
   removeArea,
   removeItems,
@@ -27,6 +26,9 @@ const area = (id: string, over: Partial<AreaRow> = {}): AreaRow => ({
   emoji: '🎈',
   cover_style: 'painting',
   cover_path: null,
+  cover_status: 'none',
+  cover_focus: null,
+  cover_alternates: [],
   created_by: 'user',
   sort: 0,
   created_at: '2026-12-01T00:00:00.000Z',
@@ -39,7 +41,12 @@ const item = (id: string, over: Partial<ItemRow> = {}): ItemRow => ({
   error: null,
   title: null,
   dek: null,
+  view: null,
   thumb_path: null,
+  original_path: null,
+  original_mime: null,
+  hidden_in_areas: false,
+  rewriting: false,
   original_name: `${id}.png`,
   source_url: null,
   import_batch_id: null,
@@ -125,8 +132,9 @@ describe('the Areas grid', () => {
   });
 
   it('an Area with no cover says why', () => {
-    expect(coverNote(0)).toBe('Cover comes with the first save');
-    expect(coverNote(3)).toBe('');
+    const notes = Object.fromEntries(areaCards({ ...library, areas: [...library.areas, area('empty', { sort: 3 })] }, []).map((card) => [card.area.id, card.coverNote]));
+    expect(notes.empty).toBe('Cover comes with the first save');
+    expect(notes.fun).toBe('');
   });
 });
 

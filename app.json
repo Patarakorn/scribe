@@ -41,7 +41,20 @@
           "microphonePermission": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-calendar",
+        {
+          "writeOnlyAccess": true,
+          "writeOnlyCalendarPermission": "Scribe adds the events you save to your calendar."
+        }
+      ],
+      [
+        "expo-maps",
+        {
+          "requestLocationPermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,17 +1,28 @@
+import { AREA_FILTERS, areaFilterLabel, type AreaFilter } from '@scribe/shared/files';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
+import { Gallery, GalleryPreview } from '@/components/areas/gallery';
 import { SaveRow } from '@/components/areas/save-row';
+import { Chip } from '@/components/chip';
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
-import { useGlassMode } from '@/components/glass';
+import { Glass, useGlassMode } from '@/components/glass';
+import { Icon } from '@/components/icon';
+import { Portal } from '@/components/portal';
 import { PrimaryButton } from '@/components/primary-button';
+import { useDeleteSave } from '@/components/save/actions';
+import { focusPosition, Picture } from '@/components/save/parts';
+import { Segmented, type Segment } from '@/components/segmented';
+import { Shimmer } from '@/components/shimmer';
+import { closeOpenRow, rowPress, SwipeRow } from '@/components/swipe-row';
 import { LargeTitle } from '@/components/text';
 import { useFrame } from '@/lib/frame';
-import { areaRows, countLabel, coverNote } from '@/lib/library-logic';
+import { areaCards, areaHasPlaces, areaRows, filterRows, galleryRows, itemAreaIds, type ItemRow } from '@/lib/library-logic';
 import { glass } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -19,6 +30,7 @@ import { useTheme } from '@/providers/theme';
 const HERO_HEIGHT = 300;
 const SIDE = 20;
 const NAV_HEIGHT = 106;
+type Showing = 'list' | 'gallery' | 'map';
 
 /**
  * The bar that fades in once the name has scrolled away. It is drawn with the blur and gradient, not
@@ -50,12 +62,17 @@ function NavBar({ title, height, scrollY }: { title: string; height: number; scr
   );
 }
 
-/** One Area: its cover, emoji and name, and its saves, newest first (PRD 6.4). */
+/** One Area (PRD 6.4): its cover, emoji and name, then its saves as a list with filters or as a gallery of pictures. */
 export default function AreaDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const { library, libraryReady, waiting, retry } = useCapture();
+  const deleteSave = useDeleteSave();
+  const [showing, setShowing] = useState<Showing>('list');
+  const [filter, setFilter] = useState<AreaFilter>('all');
+  const [preview, setPreview] = useState<string | null>(null);
+
   const area = library.areas.find((entry) => entry.id === id);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/areas'));
   const scrollY = useSharedValue(0);
@@ -88,42 +105,98 @@ export default function AreaDetail() {
     );
   }
 
+  const card = areaCards(library, waiting).find((entry) => entry.area.id === area.id);
   const rows = areaRows(library, area.id, waiting);
-  const note = coverNote(rows.length);
+  const listed = filterRows(rows, filter);
+  const pictures = galleryRows(rows);
+  const segments: Segment<Showing>[] = [
+    { key: 'list', label: 'List', icon: 'list' },
+    { key: 'gallery', label: 'Gallery', icon: 'grid' },
+    // The map of an Area's places arrives with M8; until then it is drawn but does nothing.
+    ...(areaHasPlaces(library, area.id) ? [{ key: 'map' as const, label: 'Map', icon: 'map' as const, inert: true }] : []),
+  ];
+  const open = (item: ItemRow) => router.push({ pathname: '/areas/item/[id]', params: { id: item.id } });
+  const previewed = preview ? library.items.find((item) => item.id === preview) : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Animated.FlatList
-        data={rows}
+        data={showing === 'list' ? listed : []}
         onScroll={onScroll}
+        onScrollBeginDrag={closeOpenRow}
         scrollEventThrottle={16}
         keyExtractor={(row) => row.item.id}
         showsVerticalScrollIndicator={false}
+        itemLayoutAnimation={reduceMotion ? undefined : LinearTransition.duration(280)}
         contentContainerStyle={{ paddingBottom: frame.bottom(190) }}
         ListHeaderComponent={
           <View style={{ marginBottom: 4 }}>
-            {/* The cover is painted from M2 on. */}
             <Animated.View style={[{ height: frame.top(HERO_HEIGHT), backgroundColor: colors.s1, alignItems: 'center', justifyContent: 'center', transformOrigin: 'bottom' }, stretch]}>
-              {note ? <Text style={{ fontSize: 14, color: colors.t2 }}>{note}</Text> : null}
+              {area.cover_path ? (
+                <>
+                  <Picture bucket="covers" path={area.cover_path} position={focusPosition(area.cover_focus)} style={StyleSheet.absoluteFill} />
+                  {card?.painting ? <Shimmer style={[StyleSheet.absoluteFill, { opacity: 0.9 }]} /> : null}
+                </>
+              ) : card?.coverNote ? (
+                <Text style={{ fontSize: 14, color: colors.t2 }}>{card.coverNote}</Text>
+              ) : null}
             </Animated.View>
             <View style={{ paddingHorizontal: SIDE }}>
               <View style={{ width: 68, height: 68, borderRadius: 34, marginTop: -34, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 34 }}>{area.emoji}</Text>
               </View>
               <LargeTitle style={{ marginTop: 8, marginBottom: 3 }}>{area.name}</LargeTitle>
-              <Text style={{ fontSize: 14, color: colors.t3 }}>{countLabel(rows.length)}</Text>
+              <Text style={{ fontSize: 14, color: colors.t3 }}>{card?.countLabel}</Text>
             </View>
+            <View style={{ marginTop: 16, marginHorizontal: SIDE }}>
+              <Segmented segments={segments} value={showing} onChange={setShowing} />
+            </View>
+            {showing === 'list' ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 14, paddingHorizontal: SIDE, paddingBottom: 6 }}>
+                {AREA_FILTERS.map((entry) => (
+                  <Chip key={entry} label={areaFilterLabel(entry)} on={entry === filter} onPress={() => setFilter(entry)} testID={`filter-${entry}`} />
+                ))}
+              </ScrollView>
+            ) : null}
           </View>
         }
+        ListEmptyComponent={
+          showing === 'list' && libraryReady ? (
+            <Text style={{ fontSize: 14.5, color: colors.t3, textAlign: 'center', paddingVertical: 30 }}>Nothing of this type here yet.</Text>
+          ) : undefined
+        }
+        ListFooterComponent={showing === 'gallery' ? <Gallery rows={pictures} onOpen={open} onPreview={(item) => setPreview(item.id)} /> : undefined}
         renderItem={({ item: row }) => (
-          <View style={{ paddingHorizontal: SIDE }}>
-            <SaveRow row={row} onRetry={() => retry(row.item)} />
-          </View>
+          <SwipeRow label="Delete" enabled={row.kind === 'ready'} onAction={() => deleteSave(row.item.id)} testID={`swipe-${row.item.id}`}>
+            <View style={{ paddingHorizontal: SIDE }}>
+              <SaveRow row={row} onRetry={() => retry(row.item)} onOpen={row.kind === 'ready' ? rowPress(() => open(row.item)) : undefined} />
+            </View>
+          </SwipeRow>
         )}
       />
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
       <NavBar title={area.name} height={frame.top(NAV_HEIGHT)} scrollY={scrollY} />
       {backButton}
+      {/* Asking about an Area arrives with Ask (M3); until then the button is drawn but does nothing. */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(102), alignItems: 'center' }}>
+        <Glass radius={22} accessible accessibilityRole="button" accessibilityLabel={`Ask about ${area.name}`} accessibilityState={{ disabled: true }} style={{ height: 44, paddingLeft: 14, paddingRight: 18, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Icon name="search" size={18} color={colors.t1} />
+          <Text style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>Ask about {area.name}</Text>
+        </Glass>
+      </View>
+      {previewed ? (
+        <Portal>
+          <GalleryPreview
+            item={previewed}
+            areas={library.areas.filter((entry) => itemAreaIds(library, previewed.id).includes(entry.id))}
+            onClose={() => setPreview(null)}
+            onOpen={() => {
+              setPreview(null);
+              open(previewed);
+            }}
+          />
+        </Portal>
+      ) : null}
     </View>
   );
 }

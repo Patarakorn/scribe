@@ -17,10 +17,11 @@ const FILES =
         ],
         pdf: [{ module: require('../../fixtures/m1/lecture-14.pdf') as number, name: 'lecture-14.pdf' }],
         frame: [{ module: require('../../fixtures/m1/photo.jpg') as number, name: 'photo.jpg' }],
+        flyer: [{ module: require('../../fixtures/m2/flyer.jpg') as number, name: 'flyer.jpg' }],
       }
     : null;
 
-export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame';
+export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame' | 'flyer';
 
 /** The stored files of one set, as local files. Empty outside test builds. */
 export async function fixtureFiles(set: FixtureSet): Promise<{ uri: string; name: string }[]> {

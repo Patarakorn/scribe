@@ -8,14 +8,15 @@ import { useTheme } from '@/providers/theme';
 type PrimaryButtonProps = {
   label: string;
   onPress?: () => void;
-  /** `quiet` is the grey, content-width button used in empty states. */
-  tone?: 'primary' | 'quiet';
+  /** `quiet` is the grey, content-width button used in empty states. `off` is a full-width button once its action is done. */
+  tone?: 'primary' | 'quiet' | 'off';
   /** Looks unavailable and ignores taps. */
   dimmed?: boolean;
   /** Not built yet in this milestone: drawn as on the board, but does nothing. */
   inert?: boolean;
   icon?: IconName;
   height?: number;
+  fontSize?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -28,13 +29,15 @@ export function PrimaryButton({
   inert = false,
   icon,
   height = layout.primaryButton.height,
+  fontSize = 16,
   style,
   testID,
 }: PrimaryButtonProps) {
   const { colors } = useTheme();
   const quiet = tone === 'quiet';
-  const background = dimmed ? colors.disabled : quiet ? colors.s2 : colors.t1;
-  const foreground = dimmed ? colors.t3 : quiet ? colors.t1 : colors.bg;
+  const done = tone === 'off';
+  const background = dimmed ? colors.disabled : quiet || done ? colors.s2 : colors.t1;
+  const foreground = dimmed ? colors.t3 : done ? colors.t2 : quiet ? colors.t1 : colors.bg;
   const off = dimmed || inert;
   return (
     <Press
@@ -59,7 +62,9 @@ export function PrimaryButton({
         style,
       ]}>
       {icon ? <Icon name={icon} small color={foreground} /> : null}
-      <Text style={{ fontSize: 16, fontWeight: '600', color: foreground }}>{label}</Text>
+      <Text numberOfLines={1} style={{ fontSize, fontWeight: '600', color: foreground }}>
+        {label}
+      </Text>
     </Press>
   );
 }
