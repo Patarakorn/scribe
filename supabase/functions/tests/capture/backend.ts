@@ -1,0 +1,258 @@
+// A small stand-in for everything `capture` talks to: Auth, the Data API with row-level security,
+// Storage, the queue and the model. It runs offline and records every request.
+import type { CaptureDeps } from '../../capture/handler.ts';
+import { PUBLISHABLE_KEY, QUEUE_URL, REGION, SECRET_KEY } from '../pipeline-ping/helpers.ts';
+
+export { PUBLISHABLE_KEY, QUEUE_URL, REGION, SECRET_KEY };
+export const SUPABASE_URL = 'https://project.supabase.co';
+export const OPENAI_KEY = 'sk-test-openai-key-0123456789';
+export const USER_A = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+export const USER_B = '11111111-2222-4333-8444-555555555555';
+export const TOKEN_A = 'user-a.jwt.token';
+export const TOKEN_B = 'user-b.jwt.token';
+export const ITEM = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+export const NOW = new Date('2026-12-24T15:00:00.000Z');
+
+export const ENV: Record<string, string> = {
+  SUPABASE_URL,
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: SECRET_KEY }),
+  SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: PUBLISHABLE_KEY }),
+  SCRIBE_AWS_ACCESS_KEY_ID: 'AKIATESTTESTTESTTEST',
+  SCRIBE_AWS_SECRET_ACCESS_KEY: 'test/secret/access/key/0123456789abcdefgh',
+  SCRIBE_AWS_REGION: REGION,
+  SCRIBE_SQS_QUEUE_URL: QUEUE_URL,
+  OPENAI_API_KEY: OPENAI_KEY,
+};
+
+type Row = Record<string, unknown>;
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections']);
+const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
+const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'] };
+
+const area = (n: number, user: string, name: string, emoji: string): Row => ({
+  id: `a000000${n}-0000-4000-8000-000000000000`,
+  user_id: user,
+  name,
+  emoji,
+  sort: n,
+  deleted_at: null,
+});
+
+export const FUN = 'a0000003-0000-4000-8000-000000000000';
+export const SCHOOL = 'a0000001-0000-4000-8000-000000000000';
+
+export type Triage = { status?: number; delayMs?: number; body?: (prompt: string) => unknown };
+
+export function backend(options: { env?: Record<string, string>; triage?: Triage; triageTimeoutMs?: number } = {}) {
+  const tables: Record<string, Row[]> = {
+    profiles: [
+      { id: USER_A, user_id: USER_A, timezone: 'America/New_York', settings: { suggestions_on: true } },
+      { id: USER_B, user_id: USER_B, timezone: 'UTC', settings: { suggestions_on: true } },
+    ],
+    areas: [area(1, USER_A, 'School', '🎓'), area(2, USER_A, 'Sports', '🏀'), area(3, USER_A, 'Fun', '🎈'), area(9, USER_B, 'Secret Plans', '🕵️')],
+    goals: [{ id: 'g0000001-0000-4000-8000-000000000000', user_id: USER_A, text: 'Host more dinners', emoji: '🍲', active: true }],
+    corrections: [],
+    items: [],
+    item_areas: [],
+    reminders: [],
+    job_log: [],
+    usage_daily: [],
+  };
+  const files = new Set<string>();
+  const calls: { request: Request; body: string }[] = [];
+  const state = { triage: options.triage ?? {}, sqsStatus: 200 };
+  let counter = 0;
+
+  const who = (request: Request): { role: 'service' } | { role: 'user'; id: string } | { role: 'none' } => {
+    const bearer = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+    if (bearer === TOKEN_A) return { role: 'user', id: USER_A };
+    if (bearer === TOKEN_B) return { role: 'user', id: USER_B };
+    if (request.headers.get('apikey') === SECRET_KEY && !bearer) return { role: 'service' };
+    return { role: 'none' };
+  };
+
+  const matches = (row: Row, params: URLSearchParams) => {
+    for (const [column, condition] of params) {
+      if (['select', 'order', 'limit', 'on_conflict'].includes(column)) continue;
+      const value = row[column] ?? null;
+      if (condition.startsWith('eq.')) {
+        if (String(value) !== condition.slice(3)) return false;
+      } else if (condition === 'is.null') {
+        if (value !== null) return false;
+      } else if (condition === 'is.true') {
+        if (value !== true) return false;
+      } else if (condition.startsWith('in.(')) {
+        const wanted = condition.slice(4, -1).split(',').map((part) => part.replace(/^"|"$/g, ''));
+        if (!wanted.includes(String(value))) return false;
+      } else {
+        throw new Error(`the stand-in backend does not know the filter ${column}=${condition}`);
+      }
+    }
+    return true;
+  };
+
+  const rest = (request: Request, body: string, url: URL): Response => {
+    const caller = who(request);
+    if (caller.role === 'none') return Response.json({ message: 'no access' }, { status: 401 });
+    const name = url.pathname.replace('/rest/v1/', '');
+
+    if (name === 'rpc/bump_usage') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_captures: number };
+      const row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (row) row.captures = (row.captures as number) + args.p_captures;
+      else tables.usage_daily.push({ user_id: args.p_user_id, day: args.p_day, captures: args.p_captures });
+      return new Response(null, { status: 204 });
+    }
+
+    const table = tables[name];
+    if (!table) return Response.json({ message: `no table ${name}` }, { status: 404 });
+    const visible = (row: Row) => caller.role === 'service' || row.user_id === caller.id;
+    const wantsRows = (request.headers.get('prefer') ?? '').includes('return=representation');
+
+    if (request.method === 'GET') {
+      const rows = table.filter((row) => visible(row) && matches(row, url.searchParams));
+      const limit = Number(url.searchParams.get('limit') ?? rows.length);
+      return Response.json(rows.slice(0, limit));
+    }
+    if (caller.role === 'user' && (SERVER_ONLY_WRITES.has(name) || !USER_TABLES.has(name))) {
+      return Response.json({ message: 'permission denied' }, { status: 403 });
+    }
+    if (request.method === 'POST') {
+      const rows = ([] as Row[]).concat(JSON.parse(body));
+      const ignore = (request.headers.get('prefer') ?? '').includes('resolution=ignore-duplicates');
+      const keys = url.searchParams.get('on_conflict')?.split(',') ?? KEYS[name] ?? [];
+      const inserted: Row[] = [];
+      for (const row of rows) {
+        if (caller.role === 'user' && row.user_id !== caller.id) return Response.json({ message: 'row-level security' }, { status: 403 });
+        const clash = keys.length > 0 && table.some((existing) => keys.every((key) => existing[key] === row[key]));
+        if (clash && ignore) continue;
+        if (clash) return Response.json({ message: 'duplicate key' }, { status: 409 });
+        table.push({ ...row });
+        inserted.push(row);
+      }
+      return wantsRows ? Response.json(inserted, { status: 201 }) : new Response(null, { status: 201 });
+    }
+    if (request.method === 'PATCH') {
+      const patch = JSON.parse(body) as Row;
+      const rows = table.filter((row) => visible(row) && matches(row, url.searchParams));
+      for (const row of rows) Object.assign(row, patch);
+      return wantsRows ? Response.json(rows) : new Response(null, { status: 204 });
+    }
+    return Response.json({ message: 'method not supported by the stand-in' }, { status: 405 });
+  };
+
+  const openai = async (request: Request, body: string): Promise<Response> => {
+    const { status = 200, delayMs = 0, body: build } = state.triage;
+    if (delayMs > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, delayMs);
+        request.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    }
+    if (status !== 200) return Response.json({ error: { message: 'model unavailable' } }, { status });
+    const prompt = body;
+    const key = (name: string) => prompt.match(new RegExp(`(a\\d+): \\S+ ${name}`))?.[1] ?? 'a0';
+    const output = build
+      ? build(prompt)
+      : { kind: 'note', areas: [{ key: key('Fun'), confidence: 0.86 }], new_area: null, reminder: { title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00' } };
+    return Response.json({
+      status: 'completed',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(output) }] }],
+      usage: { input_tokens: 321, output_tokens: 45, total_tokens: 366 },
+    });
+  };
+
+  const fetchImpl = (async (input: Request | URL | string, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const body = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.clone().text();
+    calls.push({ request, body });
+    const url = new URL(request.url);
+
+    if (url.host === 'api.openai.com') return await openai(request, body);
+    if (url.host === `sqs.${REGION}.amazonaws.com`) {
+      return state.sqsStatus === 200 ? Response.json({ MessageId: 'message-1' }) : Response.json({ __type: 'com.amazonaws.sqs#QueueDoesNotExist' }, { status: state.sqsStatus });
+    }
+    if (url.origin !== new URL(options.env?.SUPABASE_URL ?? SUPABASE_URL).origin) return new Response('unexpected host', { status: 599 });
+    if (url.pathname === '/auth/v1/user') {
+      const caller = who(request);
+      return caller.role === 'user' ? Response.json({ id: caller.id, aud: 'authenticated' }) : Response.json({ message: 'invalid JWT' }, { status: 401 });
+    }
+    if (url.pathname.startsWith('/storage/v1/object/authenticated/')) {
+      const caller = who(request);
+      const path = url.pathname.replace('/storage/v1/object/authenticated/', '');
+      const own = caller.role === 'user' && path.split('/')[1] === caller.id;
+      return new Response(null, { status: own && files.has(path) ? 200 : 400 });
+    }
+    if (url.pathname.startsWith('/rest/v1/')) return rest(request, body, url);
+    return new Response('unexpected request', { status: 599 });
+  }) as typeof fetch;
+
+  const env = options.env ?? ENV;
+  const deps: CaptureDeps = {
+    env: { get: (name) => env[name] },
+    fetch: fetchImpl,
+    now: () => NOW,
+    uuid: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`,
+    triageTimeoutMs: options.triageTimeoutMs,
+  };
+
+  const to = (host: string) => calls.filter((call) => new URL(call.request.url).host === host);
+  return {
+    deps,
+    tables,
+    files,
+    calls,
+    state,
+    openaiCalls: () => to('api.openai.com'),
+    sqsCalls: () => to(`sqs.${REGION}.amazonaws.com`),
+  };
+}
+
+export function post(body: unknown, token: string | null = TOKEN_A, init: { method?: string; raw?: string } = {}): Request {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', apikey: PUBLISHABLE_KEY };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const method = init.method ?? 'POST';
+  return new Request(`${SUPABASE_URL}/functions/v1/capture`, {
+    method,
+    headers,
+    body: method === 'GET' ? undefined : (init.raw ?? JSON.stringify(body)),
+  });
+}
+
+export const note = (over: Record<string, unknown> = {}) => ({
+  action: 'create',
+  id: ITEM,
+  captured_at: '2026-12-24T14:59:58.000Z',
+  timezone: 'America/New_York',
+  type: 'note',
+  text: 'Hot pot night: napa cabbage, enoki, thin-sliced beef. Buy groceries Saturday morning.',
+  ...over,
+});
+
+export const shot = (over: Record<string, unknown> = {}) => ({
+  action: 'create',
+  id: ITEM,
+  captured_at: '2026-12-24T14:59:58.000Z',
+  timezone: 'America/New_York',
+  type: 'screenshot',
+  original: { name: 'Screenshot Dec 24.png', mime: 'image/jpeg', bytes: 412_345, width: 1170, height: 2532 },
+  triage_image: 'QUJDRA==',
+  ...over,
+});
+
+/** Collects everything written to the console while `run` is in flight. */
+export async function withConsole<T>(run: () => Promise<T>): Promise<{ result: T; output: string }> {
+  const lines: string[] = [];
+  const original = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+  const capture = (...parts: unknown[]) => void lines.push(parts.map((part) => (typeof part === 'string' ? part : JSON.stringify(part))).join(' '));
+  Object.assign(console, { log: capture, error: capture, warn: capture, info: capture });
+  try {
+    return { result: await run(), output: lines.join('\n') };
+  } finally {
+    Object.assign(console, original);
+  }
+}

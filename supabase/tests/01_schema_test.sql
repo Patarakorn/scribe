@@ -105,8 +105,8 @@ select bag_eq(
 
 select bag_eq(
   $$ select tablename::text from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' $$,
-  $$ values ('items'), ('recording_segments'), ('reminders'), ('areas') $$,
-  'realtime publishes items, recording_segments, reminders and areas'
+  $$ values ('items'), ('recording_segments'), ('reminders'), ('areas'), ('item_areas') $$,
+  'realtime publishes items, recording_segments, reminders, areas and item_areas'
 );
 
 select is(
