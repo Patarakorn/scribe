@@ -248,17 +248,257 @@ export function fakeRefileRaw(input: { saves: readonly { title: string | null }[
   return { moves, new_area: proposal };
 }
 
-/** A fixed vector per text, so embedding needs no model either. */
-export function fakeEmbedding(text: string, dimensions: number): number[] {
-  let seed = 2166136261;
-  for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 16777619) >>> 0;
-  const vector = new Array<number>(dimensions);
-  let norm = 0;
-  for (let i = 0; i < dimensions; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    vector[i] = seed / 0xffffffff - 0.5;
-    norm += vector[i] * vector[i];
+const SMALL_WORDS = new Set(
+  'a an the of and or to in on at for from with by is are was were be been it its this that these those my your our me i you we they he she what where when which who how do does did should can could would will about as into than then so if not no yes any some there here have has had just also up out over under again more most very too show tell find give get'.split(
+    ' ',
+  ),
+);
+
+/** The words of a text that carry meaning, lower-cased and cut back to a rough stem ("groceries" and "grocery" are one word). */
+export function fakeKeywords(text: string): string[] {
+  const words: string[] = [];
+  for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length < 2 || SMALL_WORDS.has(raw)) continue;
+    let word = raw;
+    if (word.endsWith('ies') && word.length > 4) word = `${word.slice(0, -3)}y`;
+    else if (word.endsWith('sses')) word = word.slice(0, -2);
+    else if (word.endsWith('s') && !word.endsWith('ss') && word.length > 3) word = word.slice(0, -1);
+    if (word.endsWith('ing') && word.length > 5) word = word.slice(0, -3);
+    if (!words.includes(word)) words.push(word);
   }
-  const scale = 1 / Math.sqrt(norm);
-  return vector.map((value) => Number((value * scale).toFixed(6)));
+  return words;
+}
+
+/**
+ * A fixed vector per text, so embedding needs no model either. Each word that carries meaning
+ * lights one dimension, so two texts are close when they share words: local search then ranks
+ * by something a person can predict. A text with no such words is the zero vector.
+ */
+export function fakeEmbedding(text: string, dimensions: number): number[] {
+  const vector = new Array<number>(dimensions).fill(0);
+  const words = fakeKeywords(text);
+  for (const word of words) {
+    let hash = 2166136261;
+    for (let i = 0; i < word.length; i++) hash = Math.imul(hash ^ word.charCodeAt(i), 16777619) >>> 0;
+    vector[hash % dimensions] += 1;
+  }
+  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  return norm === 0 ? vector : vector.map((value) => (value === 0 ? 0 : Number((value / norm).toFixed(6))));
+}
+
+// ------------------------------------------------------------------ Ask (M3)
+
+export type FakeToolResult = { tool: string; input: unknown; output: unknown };
+export type FakeChatInput = {
+  question: string;
+  /** YYYY-MM-DD in the person's time zone. */
+  today: string;
+  hasLocation: boolean;
+  hasPhoto: boolean;
+  /** What the last answer in this conversation showed. */
+  shown: { kind: string; item_id: string | null; title: string | null }[];
+  /** The tools that have run for this question so far, in order. */
+  results: FakeToolResult[];
+};
+export type FakeChatStep = { text?: string; calls?: { tool: string; input: Record<string, unknown> }[] };
+
+type Hit = { item_id: string; type: string; title: string; dek?: string | null; snippet?: string | null; areas?: string[]; places?: number; actionables?: number; view?: string | null };
+
+const WEBISH = /\b(worth|how much|price|prices|cost|costs|latest|news|weather|what is|what's|who is|when is|open now|exchange rate)\b/i;
+const NEAR = /\bnear me\b|\bnearby\b|\baround here\b|\bclosest\b|\bclose to me\b/i;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Two fixed pages on reserved example domains, so a local run never touches the web. */
+export function fakeWebSources(_query: string): { title: string; url: string }[] {
+  return [
+    { title: 'Rail pass or pay as you go? A fare comparison', url: 'https://railfare.example/compare' },
+    { title: 'Getting around Tokyo: transit cards explained', url: 'https://tokyotransit.example/cards' },
+  ];
+}
+
+function fakeWhen(phrase: string | null, today: string): { due_date: string; due_time: string | null } {
+  const words = (phrase ?? '').toLowerCase();
+  const weekday = WEEKDAYS.findIndex((name) => words.includes(name));
+  const [year, month, date] = today.split('-').map(Number);
+  const shift = (days: number) => {
+    const next = new Date(Date.UTC(year, month - 1, date + days));
+    return next.toISOString().slice(0, 10);
+  };
+  const due_date = weekday >= 0 ? comingWeekday(today, weekday) : /\btoday\b|\btonight\b/.test(words) ? today : shift(1);
+  const clock = words.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  const due_time = clock
+    ? `${String((Number(clock[1]) % 12) + (clock[3] === 'pm' ? 12 : 0)).padStart(2, '0')}:${clock[2] ?? '00'}`
+    : /\bmorning\b/.test(words)
+      ? '09:00'
+      : /\bafternoon\b/.test(words)
+        ? '15:00'
+        : /\bevening\b/.test(words)
+          ? '18:00'
+          : /\btonight\b/.test(words)
+            ? '20:00'
+            : null;
+  return { due_date, due_time };
+}
+
+const ANSWERS: { test: RegExp; text: string }[] = [
+  { test: /six counters worth the wait/i, text: 'You saved four reels about eating in Tokyo this fall. One of them names six places, and all six sit on two train lines.' },
+  { test: /hot pot night/i, text: 'This is the list you screenshotted on Friday for hot pot night. Tick things off here and the article stays in sync.' },
+  { test: /agent harness/i, text: 'Here is the talk you saved on Dec 15. The part on tools and permissions starts at 2:14, and the AI chat you had about it is linked in the article.' },
+  { test: /push day/i, text: 'The push day reel from Dec 9, written out as five movements with sets and reps.' },
+  { test: /pm interview guide/i, text: 'Your interview prep lives in three places. I merged them into one guide and kept the originals attached.' },
+];
+const RAIL = {
+  test: /rail pass/i,
+  lead: 'Your rail pass PDF only covers the national pass, and by its own table that pays off once you add a long round trip.',
+  beyond: 'For five days inside Tokyo, a prepaid transit card is usually the cheaper choice. A national pass starts to make sense when you add a return trip to Kyoto or Osaka.',
+};
+
+/**
+ * The stand-in for the chat model: given the question and what the tools have returned so far,
+ * the next step. It follows the same rules the real model is given (search first, cards before
+ * words, say so when going beyond the saves), with fixed wording for the design's questions.
+ */
+export function fakeChatStep(input: FakeChatInput): FakeChatStep {
+  const question = input.question.replace(/^slowly:\s*/i, '').trim();
+  const last = (tool: string) => input.results.filter((result) => result.tool === tool).at(-1)?.output as Record<string, unknown> | undefined;
+  const call = (tool: string, args: Record<string, unknown>): FakeChatStep => ({ calls: [{ tool, input: args }] });
+
+  if (input.hasPhoto) {
+    if (!last('beyond_saves')) return call('beyond_saves', { source: 'general' });
+    return { text: 'I can see the photo you attached, but nothing in your saves matches it yet. Save it with + and I can find it again later.' };
+  }
+
+  if (/^what can i ask\b/i.test(question)) return last('plain_reply') ? {} : call('plain_reply', { kind: 'help' });
+
+  const remind = question.match(/^remind me\s+(?:(.+?)\s+)?to\s+(.+?)[.!]?$/i);
+  if (remind) {
+    const phrase = remind[1] ?? null;
+    const task = remind[2];
+    const refers = /\b(these|this|it|them|that)\b/i;
+    const about = refers.test(task) ? input.shown.find((card) => card.item_id) : undefined;
+    if (last('create_reminder')) return { text: about ? `Done. I’ll remind you ${phrase ?? 'then'}, with the list attached.` : `Done. I’ll remind you${phrase ? ` ${phrase}` : ''}.` };
+    const title = about ? (/hot pot/i.test(about.title ?? '') && /^buy\b/i.test(task) ? 'Buy hot pot groceries' : capitalize(task.replace(refers, `“${about.title ?? 'that'}”`))) : capitalize(task);
+    return call('create_reminder', { title, ...fakeWhen(phrase, input.today), when_phrase: phrase, item_id: about?.item_id ?? null });
+  }
+
+  if (NEAR.test(question)) {
+    if (!input.hasLocation) {
+      if (!last('plain_reply')) return call('plain_reply', { kind: 'chat' });
+      return { text: 'I need your location for that. Allow it when Scribe asks, or turn it on in Settings, then ask again.' };
+    }
+    const near = last('nearby_places');
+    if (!near) return call('nearby_places', { query: question.replace(NEAR, '').replace(/\s+/g, ' ').trim() });
+    const places = (near.rows ?? []) as { item_id: string; name: string; note?: string | null; distance_m: number }[];
+    if (places.length === 0) {
+      if (!last('plain_reply')) return call('plain_reply', { kind: 'chat' });
+      return { text: 'None of the places you saved are near where you are now.' };
+    }
+    if (!last('show_cards')) return call('show_cards', { cards: [{ kind: 'near' }, { kind: 'save', item_id: places[0].item_id }] });
+    const minutes = Math.max(1, Math.round(places[0].distance_m / 80));
+    const walk = minutes <= 60 ? `about ${NUMBER_WORDS[minutes] ?? minutes} ${minutes === 1 ? 'minute' : 'minutes'} on foot` : 'a ride away';
+    return { text: `The closest place you saved is ${places[0].name}, ${walk}.${places[0].note ? ` ${places[0].note}` : ''}` };
+  }
+
+  const search = last('search_saves');
+  if (!search) return call('search_saves', { query: question });
+
+  const hits = (search.hits ?? []) as Hit[];
+  const asked = fakeKeywords(question);
+  const score = (hit: Hit) => {
+    const words = new Set(fakeKeywords(`${hit.title} ${hit.dek ?? ''} ${hit.snippet ?? ''}`));
+    return asked.filter((word) => words.has(word)).length;
+  };
+  const best = Math.max(0, ...hits.map(score));
+  const top = best > 0 ? hits.filter((hit) => score(hit) === best) : [];
+  const webish = WEBISH.test(question);
+
+  if (top.length === 0) {
+    if (webish) {
+      if (!last('web_search')) return call('web_search', { query: question });
+      return { text: 'Nothing you saved covers this, so this is from the two pages below. Check them before you rely on a number.' };
+    }
+    return last('plain_reply') ? {} : call('plain_reply', { kind: 'nothing_found' });
+  }
+
+  const lead = top[0];
+  const save = (hit: Hit) => ({ kind: 'save', item_id: hit.item_id });
+
+  if (webish) {
+    if (!last('show_cards')) return call('show_cards', { cards: [save(lead)] });
+    const rail = RAIL.test.test(lead.title);
+    if (!last('web_search')) return { text: rail ? RAIL.lead : `You saved “${lead.title}”, which covers part of this.`, calls: [{ tool: 'web_search', input: { query: question } }] };
+    return { text: rail ? RAIL.beyond : 'The rest is from the two pages below. Check them before you rely on a number.' };
+  }
+
+  const kind = (lead.places ?? 0) > 0 ? 'places' : lead.view === 'list' && (lead.actionables ?? 0) > 0 ? 'checklist' : lead.type === 'video' || lead.type === 'reel' ? 'media' : 'saves';
+  const area = lead.areas?.[0];
+  const related = [
+    ...top.slice(1),
+    ...hits.filter((hit) => !top.includes(hit) && area !== undefined && (hit.areas ?? []).includes(area) && score(hit) >= Math.ceil(best / 2)),
+  ];
+
+  const read = last('get_item');
+  if (!read) {
+    const ids = kind === 'places' ? top.map((hit) => hit.item_id) : kind === 'saves' ? [lead, ...related.slice(0, 2)].map((hit) => hit.item_id) : [lead.item_id];
+    return call('get_item', { ids });
+  }
+
+  if (!last('show_cards')) {
+    if (kind === 'places') {
+      const reels = top.every((hit) => hit.type === 'reel');
+      return call('show_cards', { cards: [{ kind: 'places', item_id: lead.item_id }, ...(top.length > 1 ? [{ kind: 'label', text: reels ? 'From these reels' : 'From these saves' }] : []), ...top.slice(0, 2).map(save)] });
+    }
+    if (kind === 'checklist') return call('show_cards', { cards: [{ kind: 'checklist', item_id: lead.item_id }, save(lead)] });
+    if (kind === 'media') {
+      const items = (read.items ?? []) as { id: string; marks?: { time: number }[] }[];
+      const marks = items.find((item) => item.id === lead.item_id)?.marks ?? [];
+      return call('show_cards', { cards: [{ kind: 'media', item_id: lead.item_id, at_seconds: marks[1]?.time ?? marks[0]?.time ?? null }, save(lead), ...related.slice(0, 1).map(save)] });
+    }
+    return call('show_cards', { cards: [save(lead), ...(related.length > 0 && area ? [{ kind: 'label', text: `Also in ${area}` }] : []), ...related.slice(0, 2).map(save)] });
+  }
+
+  const fixed = ANSWERS.find((answer) => answer.test.test(lead.title));
+  if (fixed) return { text: fixed.text };
+  if (kind === 'places') return { text: `“${lead.title}” names ${lead.places} places. They are in the card below.` };
+  if (kind === 'checklist') return { text: `Here is the list from “${lead.title}”. Tick things off here and the save stays in sync.` };
+  if (kind === 'media') return { text: `Here is “${lead.title}”.` };
+  return { text: `Here is what you saved about that, starting with “${lead.title}”.` };
+}
+
+const TOPICS_ASKED: { test: RegExp; emoji: string; label: string; question: string; title: string; summary: string }[] = [
+  { test: /tokyo|japan/i, emoji: '🗾', label: 'Japan places', question: 'where should I eat in Tokyo', title: 'Eating in Tokyo', summary: 'Six places from four reels' },
+  { test: /grocer|hot pot night|remind me .*buy/i, emoji: '🛒', label: 'Grocery list', question: 'what was on my grocery list?', title: 'Hot pot groceries', summary: 'A list and a Saturday reminder' },
+  { test: /agent harness/i, emoji: '🎬', label: 'Agent harness video', question: 'that YouTube video on agent harnesses', title: 'Agent harness notes', summary: 'A talk and the chat about it' },
+  { test: /push day|workout/i, emoji: '🏋️', label: 'Push day workout', question: 'show me that push day workout', title: 'Push day routine', summary: 'Five movements from a reel' },
+  { test: /interview/i, emoji: '💼', label: 'PM interview guide', question: 'my PM interview guide', title: 'PM interview prep', summary: 'Three sources, one guide' },
+];
+const TYPE_EMOJI: Record<string, string> = { reel: '🎬', video: '🎬', screenshot: '📸', photo: '📷', document: '📄', chat: '💬', recording: '🎙️', note: '📝', article: '📰' };
+const clip = (text: string, length: number) => (text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`);
+
+/** Three starter questions from recent saves: the design's own where its saves are present, then one per recent save. */
+export function fakeSuggestions(saves: readonly { title: string; type: string }[]): { emoji: string; label: string; question: string }[] {
+  const chips: { emoji: string; label: string; question: string }[] = [];
+  for (const topic of TOPICS_ASKED) {
+    if (chips.length < 3 && saves.some((entry) => topic.test.test(entry.title))) chips.push({ emoji: topic.emoji, label: topic.label, question: topic.question });
+  }
+  for (const entry of saves) {
+    if (chips.length >= 3) break;
+    if (!entry.title || TOPICS_ASKED.some((topic) => topic.test.test(entry.title))) continue;
+    chips.push({ emoji: TYPE_EMOJI[entry.type] ?? '🔖', label: clip(entry.title, 24), question: entry.title });
+  }
+  return chips.slice(0, 3);
+}
+
+/** A short title and one line for the drawer, from the first question and its answer. */
+export function fakeConversationTitle(question: string, answer: string): { title: string; summary: string } {
+  const asked = question.replace(/^slowly:\s*/i, '').trim();
+  if (/rail pass/i.test(asked)) return { title: 'Rail pass for Tokyo', summary: 'A PDF and two web pages' };
+  if (NEAR.test(asked)) return { title: clip(capitalize(asked), 40), summary: 'Saved places by distance' };
+  if (/^what can i ask/i.test(asked)) return { title: 'What you can ask', summary: 'How to ask for a save' };
+  const topic = TOPICS_ASKED.find((entry) => entry.test.test(asked));
+  if (topic) return { title: topic.title, summary: topic.summary };
+  const first = answer.split(/(?<=[.!?])\s/)[0] ?? '';
+  return { title: clip(capitalize(asked.replace(/[?.!]+$/, '')), 40), summary: clip(first, 60) };
 }

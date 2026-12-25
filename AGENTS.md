@@ -70,6 +70,7 @@ Before using or modifying a package listed below, read its relevant skill for pa
 
 | Package | Skill | Read |
 | --- | --- | --- |
+| ai | ai-sdk | [node_modules/ai/skills/ai-sdk/SKILL.md](node_modules/ai/skills/ai-sdk/SKILL.md) |
 | expo-sqlite | expo-sqlite | [node_modules/expo-sqlite/skills/expo-sqlite/SKILL.md](node_modules/expo-sqlite/skills/expo-sqlite/SKILL.md) |
 
 Run `npx @expo/agent-cli skills:sync` after changing dependencies to refresh this index. Run `npx @expo/agent-cli skills:list` to see available package skills.

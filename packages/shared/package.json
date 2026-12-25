@@ -8,6 +8,7 @@
     "./models": "./src/models.ts",
     "./jobs": "./src/jobs.ts",
     "./areas": "./src/areas.ts",
+    "./ask": "./src/ask.ts",
     "./capture": "./src/capture.ts",
     "./chat": "./src/chat.ts",
     "./chunk": "./src/chunk.ts",

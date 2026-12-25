@@ -54,7 +54,8 @@
         {
           "requestLocationPermission": false
         }
-      ]
+      ],
+      "expo-speech-recognition"
     ],
     "experiments": {
       "typedRoutes": true,

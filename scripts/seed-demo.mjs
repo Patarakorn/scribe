@@ -1,6 +1,8 @@
 // Fills the `demo` account on the LOCAL Supabase stack with the design's library: six Areas with
 // covers and 35 saves, including the full content behind the design's article, list, thread and
 // event boards. Screen tests and side-by-side checks against the design start from it.
+// For Ask (M3) it also writes what search reads (passages with the stand-in embedding), where the
+// Tokyo places are, the design's five past conversations, and its goals and facts.
 //
 //   node scripts/seed-local-users.mjs && node scripts/seed-demo.mjs
 //
@@ -10,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
+import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
 import { assertLocal, localStack } from './local-stack.mjs';
 
 const root = new URL('..', import.meta.url);
@@ -119,12 +122,12 @@ sv('tokyo1', 'travel', 'reel', 'Dec 12', 'Six counters worth the wait in Tokyo',
   ],
   remind: { title: 'Plan the Tokyo food route', due_date: coming(2), due_time: '19:00' },
   places: [
-    ['Sushi Nami', 'Yurakucho, under the tracks', 'Ten-seat standing bar. Tuna set first, cash only.'],
-    ['Tsukemen Roku', 'Shinjuku, west exit', 'Thick noodles. Ask for the hot stone at the end.'],
-    ['Yakitori Sumi', 'Ebisu', 'Open until two. The tsukune sells out by ten.'],
-    ['Curry Hatch', 'Shimokitazawa', 'Six stools. Order the half-and-half plate.'],
-    ['Kissa Lune', 'Jimbocho', 'Thick toast, siphon coffee, no laptops.'],
-    ['Onigiri Tomo', 'Asakusa', 'Made to order. Salmon and salted plum.'],
+    ['Sushi Nami', 'Yurakucho, under the tracks', 'It is cash only, and the line is shortest before 11:30.', null, 35.6751, 139.7633],
+    ['Tsukemen Roku', 'Shinjuku, west exit', 'Thick noodles. Ask for the hot stone at the end.', null, 35.6909, 139.6983],
+    ['Yakitori Sumi', 'Ebisu', 'Open until two. The tsukune sells out by ten.', null, 35.6467, 139.7101],
+    ['Curry Hatch', 'Shimokitazawa', 'Six stools. Order the half-and-half plate.', null, 35.6617, 139.6681],
+    ['Kissa Lune', 'Jimbocho', 'Thick toast, siphon coffee, no laptops.', null, 35.6959, 139.7577],
+    ['Onigiri Tomo', 'Asakusa', 'Made to order. Salmon and salted plum.', null, 35.7148, 139.7967],
   ],
 });
 sv('tokyo2', 'travel', 'reel', 'Dec 8', 'Tsukemen, explained in ninety seconds', 'How to order it, dip it and finish the broth.', {
@@ -292,6 +295,7 @@ sv('harness', 'building', 'video', 'Dec 15', 'What an agent harness actually doe
   img: 'harness',
   source: 'From a YouTube video, saved Dec 15, with an AI chat from Dec 16',
   link: 'youtube.com/watch?v=h4rness',
+  minutes: 14,
   blocks: [
     p('The talk argues that most of an agent’s behavior comes from the loop around the model: what it is allowed to see, call and remember. These notes follow the video’s order. Tap a timestamp to jump there.'),
     ts('0:42', 'The loop', 'The model proposes an action, the harness runs it, the result goes back in. Everything else is a variation on this.'),
@@ -346,13 +350,70 @@ sv('deck', 'building', 'document', 'Dec 9', 'Five slides from a pitch deck that 
 sv('pricing', 'building', 'document', 'Dec 2', 'Pricing page notes', 'Three tiers, and the one line that sells each.', { name: 'pricing-notes.pdf' });
 sv('interview', 'building', 'recording', 'Nov 28', 'User interview 7', 'Where the onboarding lost her.', { img: 'wave', minutes: 41 });
 
+// ---------------------------------------------------------------- what Ask reads
+
+/**
+ * One line on what a save is about, in the words a person would ask with. The pipeline writes a
+ * line like this for every save from M5 on. Here it lets the stand-in search, which ranks by
+ * shared words, find the saves behind the design's questions.
+ */
+const ABOUT = {
+  tokyo1: 'Where to eat in Tokyo: eat in Tokyo on two train lines.',
+  tokyo2: 'How to eat tsukemen in Tokyo: a noodle shop lesson for the January trip.',
+  tokyo3: 'Where to eat late at night in Tokyo: grilled skewers, small rooms, last trains.',
+  tokyo4: 'Where to eat breakfast in Tokyo: kissaten with egg sandwiches, jazz records and seats near the bookshops.',
+  rail: 'Is a rail pass worth it? What each rail pass costs for Tokyo and beyond, by the number of days.',
+  grocery: 'The grocery list: what to buy for hot pot night.',
+  harness: 'A YouTube video about the agent harness.',
+  hchat: 'An AI chat about the agent harness talk.',
+  workout: 'A push day workout to follow.',
+  stories: 'For a PM interview.',
+  mock: 'From a mock PM interview.',
+};
+
+const FACTS = [['🗾', 'Planning a trip to Japan in January'], ['📍', 'Wants places grouped by neighborhood'], ['💼', 'Interviewing for product roles'], ['🏋️', 'Lifts in the evening, push/pull/legs'], ['🍲', 'Hosting lists go under Fun']];
+const GOALS = [['🎯', 'Land a product role by spring'], ['🍜', 'Eat well in Tokyo without the lines'], ['💪', 'Push day twice a week'], ['🚀', 'Ship the agent side project']];
+
+const TYPE_LABELS = { reel: 'Reel', video: 'Video', screenshot: 'Screenshot', photo: 'Photo', document: 'Document', chat: 'Chat', recording: 'Recording', note: 'Note', article: 'Article' };
+const PASSAGE_CHARS = 1600;
+const vector = (text) => {
+  const values = fakeEmbedding(text, 1536);
+  return values.some((value) => value !== 0) ? `[${values.join(',')}]` : null;
+};
+
+/** The passages search reads: what the save is about first, then its text, with a moment in the video where there is one. */
+function passages(save, blocks) {
+  const out = [{ content: [`${save.title}.`, save.dek, ABOUT[save.key]].filter(Boolean).join(' '), t_start_seconds: null }];
+  let open = '';
+  const flush = () => {
+    if (open.trim()) out.push({ content: open.trim(), t_start_seconds: null });
+    open = '';
+  };
+  const lines = save.thread ? save.thread.turns.map((turn) => turn.text) : blocks.map((block) => [block.name, block.neighborhood, block.title, block.sets, block.cue, block.text, block.caption].filter(Boolean).join('. '));
+  for (const [index, line] of lines.entries()) {
+    const block = save.thread ? null : blocks[index];
+    if (block?.type === 'ts') {
+      flush();
+      out.push({ content: line, t_start_seconds: seconds(block.at) });
+      continue;
+    }
+    for (let start = 0; start < line.length; start += PASSAGE_CHARS) {
+      const piece = line.slice(start, start + PASSAGE_CHARS);
+      if (open.length + piece.length > PASSAGE_CHARS) flush();
+      open += `${piece}\n\n`;
+    }
+  }
+  flush();
+  return out;
+}
+
 // ---------------------------------------------------------------- writing it
 
 const listed = await (await fetch(`${url}/auth/v1/admin/users?per_page=200`, { headers })).json();
 const userId = (listed.users ?? []).find((user) => user.email === demo.email)?.id;
 if (!userId) throw new Error(`${demo.email} does not exist yet. Run scripts/seed-local-users.mjs first.`);
 
-for (const table of ['items', 'reminders', 'areas']) await rest('DELETE', `${table}?user_id=eq.${userId}`);
+for (const table of ['conversations', 'items', 'reminders', 'areas', 'goals', 'memory_facts']) await rest('DELETE', `${table}?user_id=eq.${userId}`);
 // Dates below are this machine's midday, so the account lives in this machine's time zone.
 await rest('PATCH', `profiles?id=eq.${userId}`, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
 
@@ -373,6 +434,7 @@ const links = [];
 const actionables = [];
 const reminders = [];
 const places = [];
+const chunks = [];
 
 for (const save of SAVES) {
   const id = itemId(save.key);
@@ -442,6 +504,9 @@ for (const save of SAVES) {
     captured_at: at(save.day),
   });
   links.push({ item_id: id, area_id: areaId(save.area), user_id: userId, assigned_by: 'ai' });
+  if (view !== 'media_only') {
+    for (const [ord, passage] of passages(save, blocks).entries()) chunks.push({ item_id: id, user_id: userId, ord, ...passage, embedding: vector(passage.content) });
+  }
   for (const [ord, entry] of (save.todos ?? []).entries()) actionables.push({ id: uuid(`todo:${save.key}:${ord}`), item_id: id, user_id: userId, ord, ...entry });
   if (save.remind) reminders.push({ id: uuid(`reminder:${save.key}`), user_id: userId, source_item_id: id, status: 'suggested', created_via: 'suggestion', ...save.remind });
   for (const [ord, [name, neighborhood, note, address = null, lat = null, lng = null]] of (save.places ?? []).entries()) {
@@ -454,5 +519,169 @@ await rest('POST', 'item_areas', links);
 await rest('POST', 'actionables', actionables);
 await rest('POST', 'reminders', reminders);
 await rest('POST', 'places', places);
+await rest('POST', 'item_chunks', chunks);
+await rest('POST', 'goals', GOALS.map(([emoji, text], sort) => ({ user_id: userId, emoji, text, sort })));
+await rest('POST', 'memory_facts', FACTS.map(([emoji, text]) => ({ user_id: userId, emoji, text })));
+
+// ---------------------------------------------------------------- past conversations
+// The five in the design's drawer, stored the way the chat function stores an answer.
+
+const saved = (key) => SAVES.find((save) => save.key === key);
+const areaOf = (key) => AREAS.find((area) => area.key === saved(key).area);
+const thumbOf = (key) => items.find((item) => item.id === itemId(key)).thumb_path;
+const shortDay = (key) => (saved(key).day === 'Today' ? 'today' : saved(key).day);
+const stepPart = (icon, label, detail) => ({ icon, label, detail });
+const text = (value) => ({ type: 'text', text: value });
+const cards = {
+  save: (key) => ({ kind: 'save', item_id: itemId(key), title: saved(key).title, meta: `${areaOf(key).name} · ${TYPE_LABELS[saved(key).type]}`, type: saved(key).type, thumb_path: thumbOf(key) }),
+  label: (value) => ({ kind: 'label', text: value }),
+  places: (key) => {
+    const all = places.filter((entry) => entry.item_id === itemId(key));
+    return {
+      kind: 'places',
+      item_id: itemId(key),
+      title: saved(key).title,
+      meta: `${all.length} places`,
+      total: all.length,
+      neighborhoods: new Set(all.map((entry) => entry.neighborhood)).size,
+      more: `All ${all.length}, as an article`,
+      rows: all.slice(0, 4).map((entry) => ({ name: entry.name, neighborhood: entry.neighborhood, lat: entry.lat, lng: entry.lng })),
+    };
+  },
+  checklist: (key) => ({ kind: 'checklist', item_id: itemId(key), title: saved(key).title, rows: actionables.filter((row) => row.item_id === itemId(key)).map((row) => ({ id: row.id, text: row.text, done: false })) }),
+  media: (key, clock) => ({
+    kind: 'media',
+    item_id: itemId(key),
+    title: saved(key).title,
+    meta: `${TYPE_LABELS[saved(key).type]} · saved ${shortDay(key)}`,
+    type: saved(key).type,
+    thumb_path: thumbOf(key),
+    source_url: saved(key).link ? `https://${saved(key).link}` : null,
+    at_seconds: seconds(clock),
+    duration_seconds: saved(key).minutes ? saved(key).minutes * 60 : null,
+  }),
+};
+const answer = (steps, thought, words, shown) => [
+  ...steps.map((data, index) => ({ type: 'data-step', id: `s${index + 1}`, data })),
+  { type: 'data-thought', data: { seconds: thought } },
+  text(words),
+  ...shown.map((data, index) => ({ type: 'data-card', id: `c${index + 1}`, data })),
+];
+
+const saturday = coming(6);
+const groceryReminder = { id: uuid('reminder:chat:grocery'), user_id: userId, title: 'Buy hot pot groceries', due_date: saturday, due_time: '09:00', status: 'open', created_via: 'chat', source_item_id: itemId('grocery') };
+await rest('POST', 'reminders', [groceryReminder]);
+await rest('POST', 'reminder_areas', [{ reminder_id: groceryReminder.id, area_id: areaId('fun'), user_id: userId }]);
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${saturday}T12:00:00Z`));
+
+const startOfToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
+const today = (minutesAgo) => new Date(Math.max(startOfToday, Date.now() - minutesAgo * 60_000));
+const daysAgo = (count) => new Date(new Date().setHours(12, 0, 0, 0) - count * 86_400_000);
+const CONVERSATIONS = [
+  {
+    key: 'tokyo',
+    title: 'Eating in Tokyo',
+    summary: 'Six places from four reels',
+    at: today(20),
+    turns: [
+      ['where should I eat in Tokyo'],
+      answer(
+        [stepPart('search', 'Searching your saves', '5 saves in Travel'), stepPart('video', 'Reading 4 reels', 'Captions, on-screen text and audio'), stepPart('pin', 'Pulling places', '6 places in 6 neighborhoods')],
+        3,
+        'You saved four reels about eating in Tokyo this fall. One of them names six places, and all six sit on two train lines.',
+        [cards.places('tokyo1'), cards.label('From these reels'), cards.save('tokyo1'), cards.save('tokyo2')],
+      ),
+    ],
+  },
+  {
+    key: 'grocery',
+    title: 'Hot pot groceries',
+    summary: 'A list and a Saturday reminder',
+    at: today(90),
+    turns: [
+      ['what was on my grocery list?'],
+      answer(
+        [stepPart('search', 'Searching your saves', '1 screenshot in Fun'), stepPart('photo', 'Reading 1 screenshot', saved('grocery').title), stepPart('check', 'Pulling items', '8 items')],
+        2,
+        'This is the list you screenshotted on Friday for hot pot night. Tick things off here and the article stays in sync.',
+        [cards.checklist('grocery'), cards.save('grocery')],
+      ),
+      ['remind me Saturday morning to buy these'],
+      answer(
+        [stepPart('clock', 'Reading the time', `Saturday morning is ${weekday}, 9:00 AM`), stepPart('link', 'Attaching the list', saved('grocery').title)],
+        1,
+        'Done. I’ll remind you Saturday morning, with the list attached.',
+        [{ kind: 'reminder', reminder_id: groceryReminder.id, title: groceryReminder.title, due_date: saturday, due_time: '09:00', areas: [{ id: areaId('fun'), name: 'Fun', emoji: AREAS.find((area) => area.key === 'fun').emoji }], item_id: itemId('grocery'), item_title: saved('grocery').title }],
+      ),
+    ],
+  },
+  {
+    key: 'harness',
+    title: 'Agent harness notes',
+    summary: 'A talk and the chat about it',
+    at: daysAgo(2),
+    turns: [
+      ['that YouTube video on agent harnesses'],
+      answer(
+        [stepPart('search', 'Searching your saves', '2 saves in Building'), stepPart('video', 'Reading 1 video', '14 minutes, with transcript')],
+        4,
+        'Here is the talk you saved on Dec 15. The part on tools and permissions starts at 2:14, and the AI chat you had about it is linked in the article.',
+        [cards.media('harness', '2:14'), cards.save('harness'), cards.save('hchat')],
+      ),
+    ],
+  },
+  {
+    key: 'workout',
+    title: 'Push day routine',
+    summary: 'Five movements from a reel',
+    at: daysAgo(3),
+    turns: [
+      ['show me that push day workout'],
+      answer(
+        [stepPart('search', 'Searching your saves', '1 reel in Sports'), stepPart('video', 'Reading 1 reel', 'Captions, on-screen text and audio')],
+        2,
+        'The push day reel from Dec 9, written out as five movements with sets and reps.',
+        [cards.media('workout', '0:12'), cards.save('workout')],
+      ),
+    ],
+  },
+  {
+    key: 'pm',
+    title: 'PM interview prep',
+    summary: 'Three sources, one guide',
+    at: daysAgo(12),
+    turns: [
+      ['my PM interview guide'],
+      answer(
+        [stepPart('search', 'Searching your saves', '3 saves in Career'), stepPart('file', 'Reading 3 sources', 'A document, an AI chat and a screenshot')],
+        3,
+        'Your interview prep lives in three places. I merged them into one guide and kept the originals attached.',
+        [cards.save('pm'), cards.label('Also in Career'), cards.save('stories'), cards.save('mock')],
+      ),
+    ],
+  },
+];
+
+const conversations = [];
+const messages = [];
+for (const conversation of CONVERSATIONS) {
+  const id = uuid(`conversation:${conversation.key}`);
+  const at = conversation.at.toISOString();
+  conversations.push({ id, user_id: userId, title: conversation.title, summary: conversation.summary, context: { chips: [] }, created_at: at, updated_at: at });
+  for (const [index, turn] of conversation.turns.entries()) {
+    const asked = index % 2 === 0;
+    messages.push({
+      id: uuid(`message:${conversation.key}:${index}`),
+      user_id: userId,
+      conversation_id: id,
+      role: asked ? 'user' : 'assistant',
+      parts: asked ? [text(turn[0])] : turn,
+      created_at: new Date(conversation.at.getTime() - (conversation.turns.length - index) * 1000).toISOString(),
+    });
+  }
+}
+await rest('POST', 'conversations', conversations);
+await rest('POST', 'messages', messages);
 console.log(`seeded the demo library for ${demo.email}: ${areaRows.length} Areas, ${items.length} saves, ${actionables.length} actionables, ${reminders.length} suggested reminders`);
+console.log(`for Ask: ${chunks.length} search passages, ${conversations.length} conversations, ${GOALS.length} goals, ${FACTS.length} facts`);
 console.log(existsSync(new URL('fixtures/design', root)) ? 'pictures: the design file’s own (fixtures/design)' : 'pictures: stand-ins (fixtures/design is not on this machine)');
