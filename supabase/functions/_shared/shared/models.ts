@@ -10,6 +10,8 @@ export const MODELS = {
   /** Triage, tagging, titling, emoji, goal matching, chaptering. */
   triage: 'gpt-6-luna',
   embedding: 'text-embedding-3-small',
+  /** Area covers. Checked against the provider's docs on 2026-12-25 (M2): the fast image model. */
+  image: 'gpt-image-2.6-flare',
   /** verify ID at M6 */
   transcription: 'gpt-transcribe',
 } as const;

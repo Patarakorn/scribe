@@ -16,6 +16,9 @@ export type Db = {
   update(table: string, filter: Filter, patch: Row): Promise<number>;
   remove(table: string, filter: Filter): Promise<void>;
   download(bucket: string, path: string): Promise<Uint8Array>;
+  upload(bucket: string, path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** Calls a database function and returns what it returned. */
+  rpc<T = unknown>(name: string, args: Row): Promise<T>;
 };
 
 export type Usage = { model: string; input_tokens: number; output_tokens: number };
@@ -43,6 +46,8 @@ export type UnderstandCall = {
   height: number | null;
 };
 
+export type CoverPickCall = { name: string; emoji: string; titles: readonly string[] };
+
 export type Ai = {
   /** Vision on an image, or file input for a PDF. Returns the text read from it. */
   read(input: ReadInput): Promise<{ text: string; usage: Usage }>;
@@ -50,6 +55,10 @@ export type Ai = {
   checkText?(input: { type: ItemType; text: string; attempt: number }): void;
   understand(input: UnderstandCall): Promise<{ raw: unknown; usage: Usage }>;
   embed(texts: string[]): Promise<{ vectors: number[][]; usage: Usage }>;
+  /** Chooses what an Area's cover should show. The answer is checked by normalizeCoverPick. */
+  pickCover(input: CoverPickCall): Promise<{ raw: unknown; usage: Usage }>;
+  /** Paints `count` wide JPEG pictures from one prompt. */
+  paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };
 
 export type PipelineDeps = {

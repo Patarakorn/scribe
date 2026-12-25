@@ -1,5 +1,5 @@
 // The stand-in model for local runs and tests. See packages/shared/src/fake-ai.ts.
-import { fakeEmbedding, fakeExtract, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
+import { fakeCoverPick, fakeEmbedding, fakeExtract, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
 import { EMBEDDING_DIMENSIONS } from '@scribe/shared/models';
 
 import { type Ai, PermanentError } from './types';
@@ -7,7 +7,20 @@ import { type Ai, PermanentError } from './types';
 const usage = { model: 'stand-in', input_tokens: 0, output_tokens: 0 };
 const FAILED = 'Something went wrong while reading this.';
 
-export function createFakeAi(): Ai {
+/** A one-pixel JPEG, used when no sample pictures were handed in. */
+const PIXEL = Uint8Array.from(
+  atob(
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=',
+  ),
+  (char) => char.charCodeAt(0),
+);
+
+export type FakeAiOptions = {
+  /** Sample cover pictures for local runs: called with the prompt and which picture of the batch this is. */
+  samplePicture?: (prompt: string, index: number) => Promise<Uint8Array> | Uint8Array;
+};
+
+export function createFakeAi(options: FakeAiOptions = {}): Ai {
   return {
     async read(input) {
       try {
@@ -25,11 +38,20 @@ export function createFakeAi(): Ai {
       }
     },
     async understand(input) {
-      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today });
+      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote });
       return { raw, usage };
     },
     async embed(texts) {
       return { vectors: texts.map((text) => fakeEmbedding(text, EMBEDDING_DIMENSIONS)), usage };
+    },
+    async pickCover(input) {
+      return { raw: fakeCoverPick(input), usage };
+    },
+    async paint(input) {
+      const images: Uint8Array[] = [];
+      // Each picture differs by a trailing byte, so four alternates are four files.
+      for (let index = 0; index < input.count; index++) images.push((await options.samplePicture?.(input.prompt, index)) ?? Uint8Array.from([...PIXEL, index]));
+      return { images, usage };
     },
   };
 }

@@ -19,12 +19,16 @@ function withJava(env) {
 
 localStack(); // fails early, with a clear message, when the stack is not up
 
-const seeded = spawnSync(process.execPath, [new URL('./seed-local-users.mjs', import.meta.url).pathname], { stdio: 'inherit' });
-if (seeded.status !== 0) process.exit(seeded.status ?? 1);
+// The test accounts, then the demo account's library (the design's Areas and saves, flows 14 on).
+for (const script of ['./seed-local-users.mjs', './seed-demo.mjs']) {
+  const seeded = spawnSync(process.execPath, [new URL(script, import.meta.url).pathname], { stdio: 'inherit' });
+  if (seeded.status !== 0) process.exit(seeded.status ?? 1);
+}
 
 const { users } = JSON.parse(readFileSync(new URL('../supabase/local/test-users.json', import.meta.url), 'utf8'));
 const owner = users.find((user) => user.key === 'owner');
 const friend = users.find((user) => user.key === 'friend');
+const demo = users.find((user) => user.key === 'demo');
 
 // iOS offers to save the password after a sign-in. That sheet belongs to the system, covers the app,
 // and Maestro can neither see nor tap it, so the flows stop there. Password AutoFill is turned off
@@ -44,7 +48,7 @@ function restoreAutoFill() {
 
 const run = spawnSync('maestro', [
   'test',
-  ...['EMAIL', owner.email, 'PASSWORD', owner.password, 'FRIEND_EMAIL', friend.email, 'FRIEND_PASSWORD', friend.password].flatMap((value, index, all) =>
+  ...['EMAIL', owner.email, 'PASSWORD', owner.password, 'FRIEND_EMAIL', friend.email, 'FRIEND_PASSWORD', friend.password, 'DEMO_EMAIL', demo.email, 'DEMO_PASSWORD', demo.password].flatMap((value, index, all) =>
     index % 2 === 0 ? ['-e', `${value}=${all[index + 1]}`] : [],
   ),
   // Flow files named on the command line run instead of the whole folder: npm run e2e -- .maestro/07-review-card.yaml

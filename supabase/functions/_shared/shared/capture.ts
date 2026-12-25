@@ -56,7 +56,17 @@ const Retry = z.object({ action: z.literal('retry'), id: z.uuid() });
 /** Sent when the capture sheet opens: wakes the function and its connections. Saves nothing. */
 const Warm = z.object({ action: z.literal('warm') });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm]);
+
+/** PRD 6.5: the note under "Your context". */
+export const MAX_CONTEXT_NOTE_CHARS = 4000;
+/** Saves the context note of a save that has been read and writes its article again. An empty note clears it. */
+const Rewrite = z.object({ action: z.literal('rewrite'), id: z.uuid(), note: z.string().max(MAX_CONTEXT_NOTE_CHARS) });
+/** Regenerate cover: paints new pictures for one Area. */
+const Cover = z.object({ action: z.literal('cover'), area_id: z.uuid() });
+/** After Delete Area: files the saves it left with no Area. `item_ids` are the saves that were in it. */
+const Refile = z.object({ action: z.literal('refile'), area_id: z.uuid(), item_ids: z.array(z.uuid()).min(1).max(200) });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile]);
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
 export type CaptureCreate = z.infer<typeof Create>;
 
@@ -71,6 +81,10 @@ export type CaptureResponse = {
   reminder: CaptureReminder | null;
   duplicate?: true;
 };
+
+export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
+export type CoverResponse = { area_id: string; status: 'painting' };
+export type RefileResponse = { moves: { item_id: string; area_id: string }[]; created: { id: string; name: string; emoji: string } | null };
 
 /** Every file of a save lives under the owner's folder, which is what storage policies check. */
 export function storagePaths(userId: string, itemId: string, mime: string): { original: string; thumb: string | null } {

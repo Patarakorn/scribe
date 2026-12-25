@@ -31,7 +31,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister,
   maxAge: 7 * DAY,
   // Change this when the shape of a kept query changes: the old cache is then thrown away.
-  buster: 'm1',
+  buster: 'm2',
   dehydrateOptions: {
     shouldDehydrateQuery: (query) => query.state.status === 'success' && KEPT.has(String(query.queryKey[0])),
   },

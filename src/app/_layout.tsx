@@ -1,4 +1,5 @@
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -7,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { E2E } from '@/lib/env';
+import { SERIF_FONTS } from '@/lib/fonts';
 import { persistOptions, queryClient } from '@/lib/query';
 import { palettes } from '@/lib/tokens';
 import { AuthProvider, useAuth } from '@/providers/auth';
@@ -25,12 +27,16 @@ function Screens() {
   const { loading, session } = useAuth();
   const signedIn = Boolean(session);
 
+  // The article serif is read from the bundle. If it cannot be, the app opens anyway with the system serif.
+  const [fontsLoaded, fontsFailed] = useFonts(SERIF_FONTS);
+  const waiting = loading || (!fontsLoaded && !fontsFailed);
+
   // The splash stays up until the stored session has been read, so sign-in never flashes for a signed-in person.
   useEffect(() => {
-    if (!loading) SplashScreen.hide();
-  }, [loading]);
+    if (!waiting) SplashScreen.hide();
+  }, [waiting]);
 
-  if (loading) return null;
+  if (waiting) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: BACKGROUND }, animation: 'fade' }}>

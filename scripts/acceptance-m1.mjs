@@ -7,7 +7,7 @@
 //   node scripts/acceptance-m1.mjs --local          the local stack and the stand-in model
 //   node scripts/acceptance-m1.mjs [--runs 5]       the hosted project and the real models
 //
-// The hosted run signs in as the test account in .env.acceptance.local (gitignored):
+// The hosted run signs in as the test account in .acceptance-account.local (gitignored):
 //   SCRIBE_TEST_EMAIL=...   SCRIBE_TEST_PASSWORD=...
 // and reads the project address and publishable key from .env.local. Nothing it reads is printed.
 // Everything it creates is removed again at the end.
@@ -46,13 +46,13 @@ if (local) {
   ({ email, password } = owner);
 } else {
   const app = envFile('.env.local');
-  const account = envFile('.env.acceptance.local');
+  const account = envFile('.acceptance-account.local');
   url = app.EXPO_PUBLIC_SUPABASE_URL;
   key = app.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   email = account.SCRIBE_TEST_EMAIL;
   password = account.SCRIBE_TEST_PASSWORD;
   if (!url || !key) throw new Error('.env.local needs EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
-  if (!email || !password) throw new Error('.env.acceptance.local needs SCRIBE_TEST_EMAIL and SCRIBE_TEST_PASSWORD');
+  if (!email || !password) throw new Error('.acceptance-account.local needs SCRIBE_TEST_EMAIL and SCRIBE_TEST_PASSWORD');
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

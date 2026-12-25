@@ -125,7 +125,7 @@ describe('normalizeUnderstand', () => {
     };
     const result = normalizeUnderstand(raw({ view: 'event', event }), ctx)!;
     expect(result.view).toBe('event');
-    expect(result.view_data).toEqual({ ...event, lat: null, lng: null });
+    expect(result.view_data).toEqual({ ...event, organizer: null, lat: null, lng: null });
   });
 
   it('a proposed Area that nearly repeats an existing one becomes that Area', () => {
@@ -144,7 +144,65 @@ describe('normalizeUnderstand', () => {
   });
 });
 
+describe('M2 blocks and views', () => {
+  it('keeps timestamped notes and exercises, and drops ones with nothing in them', () => {
+    const article = normalizeUnderstand(
+      raw({
+        view: 'article',
+        blocks: [
+          { type: 'ts', at: ' 0:42 ', title: 'Why harnesses matter', text: 'The loop around the model does most of the work.' },
+          { type: 'ts', at: null, title: 'No time', text: 'Dropped: a timestamped note needs its time.' },
+          { type: 'ex', name: 'Incline dumbbell press', sets: '4 × 8', cue: 'Elbows at 45 degrees.', at: '0:05' },
+          { type: 'ex', name: 'Push-ups', sets: null, cue: null, at: null },
+          { type: 'ex', name: '  ', sets: '3 × 10', cue: null, at: null },
+        ],
+      }),
+      ctx,
+    )!.article!;
+    expect(Article.safeParse(article).success).toBe(true);
+    expect(article.blocks).toEqual([
+      { type: 'ts', at: '0:42', title: 'Why harnesses matter', text: 'The loop around the model does most of the work.' },
+      { type: 'ex', name: 'Incline dumbbell press', sets: '4 × 8', cue: 'Elbows at 45 degrees.', at: '0:05' },
+      { type: 'ex', name: 'Push-ups', sets: null, cue: null, at: null },
+    ]);
+  });
+
+  it('never takes a picture block from the model, which cannot know where pictures are stored', () => {
+    const article = normalizeUnderstand(raw({ view: 'article', blocks: [{ type: 'img', path: 'someone-else/secret.jpg', caption: 'x', text: 'x' }] }), ctx)!.article!;
+    expect(article.blocks).toEqual([]);
+  });
+
+  it('stores picture blocks written by the server', () => {
+    const stored = { kicker: null, headline: 'Tokyo', dek: null, source_line: null, hero: null, marks: [], pages: [], blocks: [{ type: 'img', path: 'u/i/img-1.jpg', caption: 'Shibuya at dusk' }] };
+    expect(Article.safeParse(stored).success).toBe(true);
+    expect(Article.safeParse({ ...stored, blocks: [{ type: 'img', caption: 'no path' }] }).success).toBe(false);
+  });
+
+  it('leads an image save’s article with the picture itself', () => {
+    const withHero = normalizeUnderstand(raw({ view: 'article' }), { ...ctx, hero: { path: 'u/i/original.jpg', focus: 'top' } })!;
+    expect(withHero.article!.hero).toEqual({ path: 'u/i/original.jpg', caption: null, focus: 'top' });
+    expect(normalizeUnderstand(raw({ view: 'article' }), ctx)!.article!.hero).toBeNull();
+  });
+
+  it('keeps who is putting an event on, when the flyer says', () => {
+    const event = { title: 'Winter concert', starts_at: '2027-01-16T20:00:00', ends_at: null, timezone: 'America/New_York', venue: 'Sanders Theatre', address: '45 Quincy St', url: null, details: [] };
+    const withOrganizer = normalizeUnderstand(raw({ view: 'event', event: { ...event, organizer: ' Harvard-Radcliffe Orchestra ' } }), ctx)!;
+    expect((withOrganizer.view_data as { organizer: string | null }).organizer).toBe('Harvard-Radcliffe Orchestra');
+    const without = normalizeUnderstand(raw({ view: 'event', event }), ctx)!;
+    expect((without.view_data as { organizer: string | null }).organizer).toBeNull();
+    // Events stored before M2 have no organizer field at all and still read.
+    expect(UnderstandResult.shape.view_data.safeParse({ ...event, lat: null, lng: null }).success).toBe(true);
+  });
+});
+
 describe('UNDERSTAND_JSON_SCHEMA', () => {
+  it('lets the model write timestamped notes and exercises, and name an organizer', () => {
+    const block = (UNDERSTAND_JSON_SCHEMA.properties.blocks as any).items;
+    expect(block.properties.type.enum).toEqual(['p', 'h', 'q', 'place', 'ts', 'ex']);
+    expect(block.required).toEqual(expect.arrayContaining(['title', 'at', 'sets', 'cue']));
+    expect((UNDERSTAND_JSON_SCHEMA.properties.event as any).required).toContain('organizer');
+  });
+
   it('meets strict structured-output rules', () => {
     const visit = (node: any) => {
       if (!node || typeof node !== 'object') return;

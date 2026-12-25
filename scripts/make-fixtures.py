@@ -1,4 +1,4 @@
-"""Draws the test images in fixtures/m1 (run once; the files are committed).
+"""Draws the test images in fixtures/m1 and fixtures/m2 (run once; the files are committed).
 
     python3 scripts/make-fixtures.py
 
@@ -75,3 +75,77 @@ for number, (title, body) in enumerate([("Lecture 14: Agent harnesses", "CS 124 
     pages.append(page)
 pages[0].save(OUT / "lecture-14.pdf", save_all=True, append_images=pages[1:])
 print("lecture-14.pdf", len(pages), "pages")
+
+
+# ---------------------------------------------------------------- M2
+import math
+import random
+
+M2 = OUT.parent / "m2"
+(M2 / "covers").mkdir(parents=True, exist_ok=True)
+
+# A concert flyer, as photographed: it opens as an event card.
+flyer = Image.new("RGB", (1080, 1620), "#5a1420")
+draw = ImageDraw.Draw(flyer)
+draw.rectangle([48, 48, 1032, 1572], outline="#e8c98a", width=6)
+draw.text((110, 150), "UNIVERSITY SYMPHONY", font=font(44), fill="#e8c98a")
+draw.text((110, 250), "Winter", font=font(170), fill="#fff6e6")
+draw.text((110, 440), "concert", font=font(170), fill="#fff6e6")
+draw.line([110, 700, 970, 700], fill="#e8c98a", width=4)
+draw.text((110, 760), "Saturday, January 16 · 8:00 PM", font=font(56), fill="#fff6e6")
+draw.text((110, 860), "Sanders Theatre", font=font(56), fill="#fff6e6")
+draw.text((110, 940), "45 Quincy St, Cambridge", font=font(44), fill="#e8c98a")
+draw.text((110, 1090), "Sibelius · Tchaikovsky", font=font(56), fill="#fff6e6")
+draw.line([110, 1240, 970, 1240], fill="#e8c98a", width=4)
+draw.text((110, 1290), "Doors open 7:30 PM", font=font(40), fill="#e8c98a")
+draw.text((110, 1356), "Students $10 · General $25", font=font(40), fill="#e8c98a")
+draw.text((110, 1422), "Bring your student ID", font=font(40), fill="#e8c98a")
+flyer.save(M2 / "flyer.jpg", quality=88)
+print("m2/flyer.jpg", flyer.size)
+
+# Stand-in cover art for local runs, four per style, so "Regenerate" has four pictures to show
+# without calling the paid image model. Hills under a sun: painted, printed, sketched.
+PALETTES = {
+    "painting": [("#31465c", "#c98b5e", "#e9c58f"), ("#3f5148", "#b9795a", "#ecd3a0"), ("#4a3f5c", "#c46e6a", "#f0c9a2"), ("#2f4f57", "#a8894f", "#e6d6a8")],
+    "print": [("#1f3a4d", "#d9623b", "#f2e3c4"), ("#27443a", "#e0a03a", "#f4ead2"), ("#3a2c4f", "#d4506a", "#f3e2cf"), ("#21404f", "#c9843a", "#efe6cf")],
+    "sketch": [("#3b352c", "#8c7b62", "#efe5cf"), ("#3a3a36", "#7d8a86", "#ece6d6"), ("#40342c", "#9a7a66", "#f0e4d0"), ("#33383c", "#84807a", "#ebe4d4")],
+}
+
+
+def cover(style, index, colours):
+    dark, mid, light = colours
+    rng = random.Random(f"{style}-{index}")
+    size = (768, 512)
+    image = Image.new("RGB", size, light)
+    draw = ImageDraw.Draw(image)
+    sun = (180 + index * 130, 150 + (index % 2) * 40)
+    if style == "sketch":
+        draw.ellipse([sun[0] - 60, sun[1] - 60, sun[0] + 60, sun[1] + 60], outline=dark, width=3)
+        for layer in range(3):
+            base = 300 + layer * 60
+            points = [(x, base + 34 * math.sin(x / (70 + layer * 25) + index + layer)) for x in range(0, 769, 8)]
+            draw.line(points, fill=dark, width=3)
+            for x in range(0, 768, 14 + layer * 4):
+                top = base + 34 * math.sin(x / (70 + layer * 25) + index + layer)
+                draw.line([x, top + 6, x - 10, top + 30 + rng.randint(0, 20)], fill=mid, width=1)
+    else:
+        draw.ellipse([sun[0] - 70, sun[1] - 70, sun[0] + 70, sun[1] + 70], fill=mid)
+        for layer, colour in enumerate([mid, dark]):
+            base = 310 + layer * 80
+            points = [(x, base + 40 * math.sin(x / (90 + layer * 40) + index * 1.3 + layer)) for x in range(0, 769, 8)]
+            draw.polygon(points + [(768, 512), (0, 512)], fill=colour)
+        if style == "painting":
+            # Short strokes over the flat shapes, like a loaded brush.
+            pixels = image.load()
+            for _ in range(5000):
+                x, y = rng.randint(0, 760), rng.randint(0, 506)
+                r, g, b = pixels[x, y]
+                shift = rng.randint(-16, 16)
+                draw.line([x, y, x + rng.randint(4, 12), y + rng.randint(-2, 2)], fill=(max(0, min(255, r + shift)), max(0, min(255, g + shift)), max(0, min(255, b + shift))), width=3)
+    image.save(M2 / "covers" / f"{style}-{index}.jpg", quality=82)
+
+
+for style, palettes in PALETTES.items():
+    for index, colours in enumerate(palettes):
+        cover(style, index, colours)
+print("m2/covers", sum(len(p) for p in PALETTES.values()), "pictures")

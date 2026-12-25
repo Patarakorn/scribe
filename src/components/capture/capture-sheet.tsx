@@ -67,14 +67,15 @@ function TestStrip() {
       <Text style={{ fontSize: 12, color: colors.t3 }}>{label}</Text>
     </Press>
   );
-  const pictures = async (set: 'grocery' | 'six') => {
+  const pictures = async (set: 'grocery' | 'six' | 'flyer') => {
     const files = await fixtureFiles(set);
-    savePictures(files.map((file) => ({ uri: file.uri, fileName: file.name, mimeType: 'image/png' })));
+    savePictures(files.map((file) => ({ uri: file.uri, fileName: file.name, mimeType: file.name.endsWith('.jpg') ? 'image/jpeg' : 'image/png' })));
   };
   return (
     <View style={{ flexDirection: 'row', marginTop: 10, marginBottom: -12 }}>
       {button('e2e-grocery', 'Test: list', () => void pictures('grocery'))}
       {button('e2e-six', 'Test: six', () => void pictures('six'))}
+      {button('e2e-flyer', 'Test: flyer', () => void pictures('flyer'))}
       {button('e2e-pdf', 'Test: PDF', () => void fixtureFiles('pdf').then(([file]) => file && saveDocument(file)))}
       {button('e2e-offline', offline ? 'Test: online' : 'Test: offline', () => {
         setPretendOffline(!offline);

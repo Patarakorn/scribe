@@ -1,0 +1,36 @@
+appId: com.percemato.scribe
+name: 21-edit-headline-and-context
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-30c5f0db-dc97-498f-ad5f-9386bc9ec14d
+
+# The headline is edited in place and kept.
+- tapOn:
+    id: headline
+- tapOn:
+    id: headline-input
+- inputText: ', again'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Headline saved'
+- assertVisible: 'Tsukemen, explained in ninety seconds, again'
+
+# A changed context note rewrites the article around it. The edited headline stays.
+- assertVisible: 'Your context: For the January trip. We land at Haneda on the 3rd.'
+- tapOn:
+    id: context-card
+- tapOn:
+    id: context-input
+- inputText: ' Ana is vegetarian.'
+- tapOn:
+    id: context-save
+- extendedWaitUntil:
+    visible: 'With your note in mind: For the January trip. We land at Haneda on the 3rd. Ana is vegetarian.'
+    timeout: 30000
+- assertVisible: 'Tsukemen, explained in ninety seconds, again'
+- tapOn:
+    id: save-back
+- assertVisible: 'Tsukemen, explained in ninety seconds, again.*'

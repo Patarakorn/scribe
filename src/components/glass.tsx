@@ -15,11 +15,11 @@ const RIM = `inset 0 1px 0 ${glass.highlight}, inset 0 0 0 0.5px ${glass.border}
 export type GlassMode = 'liquid' | 'blur' | 'solid';
 
 /** Which drawing the surface uses. Exported so the gallery and the tab bar can react to it. */
-export function useGlassMode(variant: 'regular' | 'dark' = 'regular'): GlassMode {
+export function useGlassMode(variant: 'regular' | 'dark' = 'regular', fades = false): GlassMode {
   const { contrast, reduceTransparency } = useTheme();
   if (reduceTransparency || contrast === 'increased') return 'solid';
   // The toast's dark glass is 90% opaque in the design, so it is always drawn with the gradient.
-  return LIQUID_GLASS && variant === 'regular' ? 'liquid' : 'blur';
+  return LIQUID_GLASS && variant === 'regular' && !fades ? 'liquid' : 'blur';
 }
 
 export type GlassProps = ViewProps & {
@@ -28,6 +28,8 @@ export type GlassProps = ViewProps & {
   radius: number;
   /** Only for real controls on iOS 26: the glass reacts to touch. */
   interactive?: boolean;
+  /** The surface fades in and out. A native glass view cannot be faded, so it is drawn with the blur and gradient. */
+  fades?: boolean;
 };
 
 /**
@@ -36,8 +38,8 @@ export type GlassProps = ViewProps & {
  * - Earlier iOS: background blur, the design's gradient, a top highlight, a hairline and a soft shadow.
  * - Reduce Transparency or increased contrast: a solid surface with a 1.5 pt outline.
  */
-export function Glass({ variant = 'regular', radius, interactive = false, style, children, ...rest }: GlassProps) {
-  const mode = useGlassMode(variant);
+export function Glass({ variant = 'regular', radius, interactive = false, fades = false, style, children, ...rest }: GlassProps) {
+  const mode = useGlassMode(variant, fades);
   const shape = { borderRadius: radius };
 
   if (mode === 'liquid') {

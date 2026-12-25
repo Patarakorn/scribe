@@ -1,0 +1,113 @@
+import type { ArticleBlock } from '@scribe/shared/understand';
+import { Text, View } from 'react-native';
+
+import { Icon } from '@/components/icon';
+import { Picture, tabular } from '@/components/save/parts';
+import { serif } from '@/lib/fonts';
+import { useTheme } from '@/providers/theme';
+
+const BODY = { fontFamily: serif.regular, fontSize: 18.5 } as const;
+
+/** A time in a video or recording, as a small chip. Playing from there arrives with links (M5) and recordings (M6). */
+function TimeChip({ at, label, height = 32 }: { at: string; label?: string; height?: number }) {
+  const { colors } = useTheme();
+  return (
+    <View accessible accessibilityLabel={label ?? `At ${at}`} style={{ alignSelf: 'flex-start', height, paddingHorizontal: 10, borderRadius: height / 2, backgroundColor: label ? colors.s3 : colors.s2, justifyContent: 'center' }}>
+      <Text style={[tabular, { fontSize: 13, fontWeight: '500', color: colors.t1 }]}>{label ?? at}</Text>
+    </View>
+  );
+}
+
+function Block({ block }: { block: ArticleBlock }) {
+  const { colors } = useTheme();
+  switch (block.type) {
+    case 'p':
+      return (
+        <Text selectable style={[BODY, { lineHeight: 29.6, color: colors.t1 }]}>
+          {block.text}
+        </Text>
+      );
+    case 'h':
+      return (
+        <Text accessibilityRole="header" style={{ fontFamily: serif.semibold, fontSize: 24, lineHeight: 28.8, color: colors.t1, marginTop: 14, marginBottom: -4 }}>
+          {block.text}
+        </Text>
+      );
+    case 'q':
+      return (
+        <View style={{ paddingTop: 20, paddingBottom: 18, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.s3, gap: 10 }}>
+          <Text selectable style={{ fontFamily: serif.italic, fontSize: 25, lineHeight: 32, color: colors.t1 }}>
+            {block.text}
+          </Text>
+          {block.attribution ? <Text style={{ fontSize: 13, color: colors.t3 }}>{block.attribution}</Text> : null}
+        </View>
+      );
+    case 'img':
+      return (
+        <View style={{ gap: 8 }}>
+          <Picture bucket="derived" path={block.path} label={block.caption ?? undefined} style={{ height: 210, borderRadius: 16, borderCurve: 'continuous' }} />
+          {block.caption ? <Text style={{ fontSize: 13, color: colors.t3 }}>{block.caption}</Text> : null}
+        </View>
+      );
+    case 'ts':
+      return (
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <TimeChip at={block.at} />
+          <View style={{ flex: 1, minWidth: 0, gap: 4, paddingTop: 5 }}>
+            <Text style={{ fontSize: 17, fontWeight: '600', color: colors.t1 }}>{block.title}</Text>
+            {block.text ? (
+              <Text selectable style={[BODY, { lineHeight: 28.7, color: colors.t1 }]}>
+                {block.text}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      );
+    case 'place':
+      return (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Text style={{ width: 24, fontFamily: serif.italic, fontSize: 30, lineHeight: 34, color: colors.t3 }}>{block.number}</Text>
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text style={{ fontFamily: serif.semibold, fontSize: 23, lineHeight: 28, color: colors.t1 }}>{block.name}</Text>
+            {block.neighborhood ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Icon name="pin" size={14} color={colors.t3} />
+                <Text style={{ fontSize: 13, color: colors.t3 }}>{block.neighborhood}</Text>
+              </View>
+            ) : null}
+            {block.text ? (
+              <Text selectable style={[BODY, { lineHeight: 28.7, color: colors.t1, marginTop: 2 }]}>
+                {block.text}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      );
+    case 'ex':
+      return (
+        <View style={{ backgroundColor: colors.s1, borderRadius: 18, borderCurve: 'continuous', paddingTop: 14, paddingRight: 14, paddingBottom: 12, paddingLeft: 16, gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
+            <Text style={{ flex: 1, fontSize: 17, fontWeight: '600', color: colors.t1 }}>{block.name}</Text>
+            {block.sets ? <Text style={[tabular, { fontSize: 17, fontWeight: '600', color: colors.t1 }]}>{block.sets}</Text> : null}
+          </View>
+          {block.cue ? <Text style={{ fontSize: 15, lineHeight: 20, color: colors.t2 }}>{block.cue}</Text> : null}
+          {block.at ? (
+            <View style={{ marginTop: 4 }}>
+              <TimeChip at={block.at} label={`Watch at ${block.at}`} height={30} />
+            </View>
+          ) : null}
+        </View>
+      );
+  }
+}
+
+/** The body of an article: every kind of block in PRD section 5, in the order Scribe wrote them. */
+export function Blocks({ blocks }: { blocks: readonly ArticleBlock[] }) {
+  return (
+    <View style={{ gap: 18 }}>
+      {blocks.map((block, index) => (
+        <Block key={index} block={block} />
+      ))}
+    </View>
+  );
+}

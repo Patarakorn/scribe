@@ -1,6 +1,8 @@
 // Everything the Areas screens show, kept as one cached value: Areas, saves, and which save is in which Area.
 // Live changes from the server and the app's own optimistic changes are applied to it here.
+import { coverNote as plainCoverNote, type CoverStatus, COVER_STATUSES } from '@scribe/shared/covers';
 import { localDate, shortDate } from '@scribe/shared/dates';
+import { type AreaFilter, areaFilterOf, FILE_KINDS, type FileKind, fileKind } from '@scribe/shared/files';
 import { ITEM_STATUSES, ITEM_TYPES, typeLabel, type ItemStatus, type ItemType } from '@scribe/shared/items';
 
 export type AreaRow = {
@@ -9,6 +11,11 @@ export type AreaRow = {
   emoji: string;
   cover_style: string;
   cover_path: string | null;
+  cover_status: CoverStatus;
+  /** Where the subject sits in the cover, as an image position. */
+  cover_focus: string | null;
+  /** The pictures to choose from after a Regenerate. */
+  cover_alternates: string[];
   created_by: string;
   sort: number;
   created_at: string;
@@ -21,20 +28,29 @@ export type ItemRow = {
   error: string | null;
   title: string | null;
   dek: string | null;
+  /** How the save opens: article, list, thread, event or media_only. */
+  view: string | null;
   thumb_path: string | null;
+  original_path: string | null;
+  original_mime: string | null;
   original_name: string | null;
   source_url: string | null;
   import_batch_id: string | null;
+  hidden_in_areas: boolean;
+  /** True while the article is written again around a changed context note. */
+  rewriting: boolean;
   captured_at: string;
 };
 
 export type LinkRow = { item_id: string; area_id: string };
-export type Library = { areas: AreaRow[]; items: ItemRow[]; links: LinkRow[] };
+/** `placeItemIds`: the saves that hold places, which is what gives an Area its Map. */
+export type Library = { areas: AreaRow[]; items: ItemRow[]; links: LinkRow[]; placeItemIds?: string[] };
 
 export const EMPTY_LIBRARY: Library = { areas: [], items: [], links: [] };
 
-export const AREA_COLUMNS = 'id,name,emoji,cover_style,cover_path,created_by,sort,created_at';
-export const ITEM_COLUMNS = 'id,type,status,error,title,dek,thumb_path,original_name,source_url,import_batch_id,captured_at';
+export const AREA_COLUMNS = 'id,name,emoji,cover_style,cover_path,cover_status,cover_focus,cover_alternates,created_by,sort,created_at';
+export const ITEM_COLUMNS =
+  'id,type,status,error,title,dek,view,thumb_path,original_path,original_mime,original_name,source_url,import_batch_id,hidden_in_areas,rewriting,captured_at';
 
 /** A capture still on the phone: it has no server row yet, or the row is not to be trusted yet. */
 export type WaitingItem = ItemRow & { areaIds: string[] };
@@ -81,15 +97,15 @@ export function countLabel(count: number): string {
   return `${count} ${count === 1 ? 'save' : 'saves'}`;
 }
 
-/**
- * The words on an Area that has no cover picture. Covers are painted from M2 on, so an Area with
- * saves shows a plain cover and no note until then.
- */
-export function coverNote(count: number): string {
-  return count === 0 ? 'Cover comes with the first save' : '';
-}
-
-export type AreaCard = { area: AreaRow; count: number; countLabel: string; coverNote: string };
+export type AreaCard = {
+  area: AreaRow;
+  count: number;
+  countLabel: string;
+  /** The words on a plain cover. */
+  coverNote: string;
+  /** A cover is being painted: the card shimmers. */
+  painting: boolean;
+};
 
 export function areaCards(library: Library, waiting: readonly WaitingItem[]): AreaCard[] {
   const live = new Set(library.items.map((item) => item.id));
@@ -104,8 +120,73 @@ export function areaCards(library: Library, waiting: readonly WaitingItem[]): Ar
     .sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at))
     .map((area) => {
       const count = members.get(area.id)?.size ?? 0;
-      return { area, count, countLabel: countLabel(count), coverNote: coverNote(count) };
+      const status = area.cover_status ?? 'none';
+      return {
+        area,
+        count,
+        countLabel: countLabel(count),
+        coverNote: plainCoverNote({ count, status, hasCover: Boolean(area.cover_path) }),
+        painting: status === 'painting',
+      };
     });
+}
+
+// ---------------------------------------------------------------- Area detail: chips and Gallery
+
+export function filterRows(rows: readonly SaveRow[], filter: AreaFilter): SaveRow[] {
+  return filter === 'all' ? [...rows] : rows.filter((row) => areaFilterOf(row.item.type) === filter);
+}
+
+/** The Gallery holds saves that have been read and have a picture. Recordings and chats never do. */
+export function galleryRows(rows: readonly SaveRow[]): SaveRow[] {
+  return rows.filter((row) => row.kind === 'ready' && Boolean(row.item.thumb_path) && row.item.type !== 'recording' && row.item.type !== 'chat');
+}
+
+/** True when a save in this Area holds places, which is what the Map shows. */
+export function areaHasPlaces(library: Library, areaId: string): boolean {
+  const places = new Set(library.placeItemIds ?? []);
+  return places.size > 0 && library.links.some((link) => link.area_id === areaId && places.has(link.item_id));
+}
+
+// ---------------------------------------------------------------- Files (PRD 6.11)
+
+export type FileFilter = 'all' | FileKind;
+export type FileRow = { item: ItemRow; kind: RowKind; areaNames: string[] };
+
+export function fileCounts(library: Library): Record<FileFilter, number> {
+  const counts = { all: library.items.length } as Record<FileFilter, number>;
+  for (const kind of FILE_KINDS) counts[kind] = 0;
+  for (const item of library.items) counts[fileKind(item.type)] += 1;
+  return counts;
+}
+
+/** Every save, newest first, whether or not it shows in an Area. */
+export function fileRows(library: Library, filter: FileFilter): FileRow[] {
+  const order = new Map([...library.areas].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((area, index) => [area.id, { index, name: area.name }]));
+  const homes = new Map<string, { index: number; name: string }[]>();
+  for (const link of library.links) {
+    const area = order.get(link.area_id);
+    if (!area) continue;
+    if (!homes.has(link.item_id)) homes.set(link.item_id, []);
+    homes.get(link.item_id)!.push(area);
+  }
+  return library.items
+    .filter((item) => filter === 'all' || fileKind(item.type) === filter)
+    .sort((a, b) => b.captured_at.localeCompare(a.captured_at))
+    .map((item) => ({
+      item,
+      kind: rowKind(item, false),
+      areaNames: (homes.get(item.id) ?? []).sort((a, b) => a.index - b.index).map((area) => area.name),
+    }));
+}
+
+// ---------------------------------------------------------------- Related (until M7 finds real relations)
+
+export function relatedItems(library: Library, itemId: string, limit = 4): ItemRow[] {
+  const home = library.links.find((link) => link.item_id === itemId)?.area_id;
+  if (!home) return [];
+  const there = new Set(library.links.filter((link) => link.area_id === home).map((link) => link.item_id));
+  return library.items.filter((item) => item.id !== itemId && there.has(item.id) && item.status === 'ready').slice(0, limit);
 }
 
 // ---------------------------------------------------------------- the app's own changes
@@ -128,6 +209,18 @@ export function setItemAreas(library: Library, itemId: string, areaIds: readonly
     ...library,
     links: [...library.links.filter((link) => link.item_id !== itemId), ...areaIds.map((area_id) => ({ item_id: itemId, area_id }))],
   };
+}
+
+/**
+ * Of the Areas a save was just filed into, the ones still showing a plain cover. Only for a save
+ * that has been read: one still being read gets the cover from the pipeline's last stage.
+ */
+export function areasWaitingForCover(library: Library, itemId: string, areaIds: readonly string[]): string[] {
+  if (library.items.find((item) => item.id === itemId)?.status !== 'ready') return [];
+  return areaIds.filter((id) => {
+    const area = library.areas.find((row) => row.id === id);
+    return Boolean(area) && !area!.cover_path && (area!.cover_status === 'none' || area!.cover_status === 'failed');
+  });
 }
 
 export function itemAreaIds(library: Library, itemId: string): string[] {
@@ -160,10 +253,15 @@ function toItem(row: Record<string, unknown>): ItemRow | null {
     error: text(row.error),
     title: text(row.title),
     dek: text(row.dek),
+    view: text(row.view),
     thumb_path: text(row.thumb_path),
+    original_path: text(row.original_path),
+    original_mime: text(row.original_mime),
     original_name: text(row.original_name),
     source_url: text(row.source_url),
     import_batch_id: text(row.import_batch_id),
+    hidden_in_areas: row.hidden_in_areas === true,
+    rewriting: row.rewriting === true,
     captured_at,
   };
 }
@@ -177,6 +275,9 @@ function toArea(row: Record<string, unknown>): AreaRow | null {
     emoji,
     cover_style: text(row.cover_style) ?? 'painting',
     cover_path: text(row.cover_path),
+    cover_status: (COVER_STATUSES as readonly unknown[]).includes(row.cover_status) ? (row.cover_status as CoverStatus) : 'none',
+    cover_focus: text(row.cover_focus),
+    cover_alternates: Array.isArray(row.cover_alternates) ? row.cover_alternates.filter((path): path is string => typeof path === 'string') : [],
     created_by: text(row.created_by) ?? 'user',
     sort: typeof row.sort === 'number' ? row.sort : 0,
     created_at,

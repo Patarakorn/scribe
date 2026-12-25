@@ -1,0 +1,28 @@
+appId: com.percemato.scribe
+name: 15-new-area-cover-style
+---
+- runFlow: common/sign-in-demo.yaml
+
+# The sheet offers the three cover styles. (Each row is read out as its name, with the description as the hint.)
+- tapOn:
+    id: new-area
+- assertVisible:
+    id: cover-style-painting
+    text: 'Painting'
+- assertVisible:
+    id: cover-style-print
+    text: 'Print'
+- assertVisible:
+    id: cover-style-sketch
+    text: 'Sketch'
+- tapOn:
+    id: cover-style-sketch
+- tapOn:
+    id: area-name
+- inputText: 'Hosting'
+- tapOn:
+    id: area-create
+- assertVisible: 'Created .*Hosting'
+- tapOn: 'Undo'
+- assertNotVisible:
+    id: area-hosting

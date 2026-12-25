@@ -17,7 +17,11 @@
     "./understand": "./src/understand.ts",
     "./prompts": "./src/prompts.ts",
     "./fake-ai": "./src/fake-ai.ts",
-    "./openai": "./src/openai.ts"
+    "./openai": "./src/openai.ts",
+    "./covers": "./src/covers.ts",
+    "./files": "./src/files.ts",
+    "./refile": "./src/refile.ts",
+    "./reminder-labels": "./src/reminder-labels.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

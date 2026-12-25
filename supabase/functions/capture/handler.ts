@@ -3,6 +3,9 @@
 //   create    save the item, run triage, file it, suggest a reminder, queue text saves
 //   uploaded  the original file is in Storage: queue the save for the pipeline
 //   retry     a failed save goes back in the queue
+//   rewrite   "Your context" changed: save the note and write the article again (M2)
+//   cover     Regenerate cover: paint new pictures for an Area, up to the daily limit (M2)
+//   refile    an Area was deleted: file the saves it left with no Area (M2)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -10,14 +13,17 @@
 // no right to write: the job log and the daily usage counter.
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
-import { ingestJob } from '../_shared/job-message.ts';
+import { findSimilarArea } from '../_shared/shared/areas.ts';
+import { coverJob, ingestJob, rewriteJob } from '../_shared/job-message.ts';
 import { CaptureRequest, type CaptureCreate, type CaptureReminder, storagePaths } from '../_shared/shared/capture.ts';
 import { bareUrl } from '../_shared/shared/chat.ts';
+import { COVER_CLAIM_STALE_MS, COVER_DAILY_LIMIT, COVER_LIMIT_MESSAGE } from '../_shared/shared/covers.ts';
 import { localDate } from '../_shared/shared/dates.ts';
-import { fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
+import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
+import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 
@@ -31,6 +37,8 @@ export type CaptureDeps = {
 };
 
 const TRIAGE_TIMEOUT_MS = 4000;
+/** Re-filing reads a whole Area's titles in one call, so it may take longer than one triage. */
+const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
 const FAILED = 'Something went wrong while reading this.';
@@ -117,16 +125,18 @@ function restClient(settings: Settings, fetchImpl: typeof fetch, identity: { tok
   }
   const base = `${settings.supabaseUrl}/rest/v1/`;
 
-  const call = async (method: string, path: string, body?: unknown, prefer?: string): Promise<{ ok: boolean; status: number; rows: Row[] }> => {
+  const call = async (method: string, path: string, body?: unknown, prefer?: string): Promise<{ ok: boolean; status: number; rows: Row[]; data: unknown }> => {
     const response = await fetchImpl(base + path, {
       method,
       headers: prefer ? { ...headers, Prefer: prefer } : headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     let rows: Row[] = [];
+    let data: unknown = null;
     if (response.ok && response.status !== 204) {
       try {
         const parsed = await response.json();
+        data = parsed;
         if (Array.isArray(parsed)) rows = parsed as Row[];
       } catch {
         // An empty body on success is fine.
@@ -134,7 +144,7 @@ function restClient(settings: Settings, fetchImpl: typeof fetch, identity: { tok
     } else {
       await response.body?.cancel();
     }
-    return { ok: response.ok, status: response.status, rows };
+    return { ok: response.ok, status: response.status, rows, data };
   };
 
   return {
@@ -214,13 +224,24 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await uploaded(context, parsed.data.id);
       case 'retry':
         return await retry(context, parsed.data.id);
+      case 'rewrite':
+        return await rewrite(context, parsed.data.id, parsed.data.note);
+      case 'cover':
+        return await cover(context, parsed.data.area_id);
+      case 'refile':
+        return await refile(context, parsed.data.area_id, parsed.data.item_ids);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
         return json({ ok: true });
     }
   } catch (error) {
-    console.error('capture failed', { action: parsed.data.action, item_id: 'id' in parsed.data ? parsed.data.id : null, name: (error as Error).name });
+    console.error('capture failed', {
+      action: parsed.data.action,
+      item_id: 'id' in parsed.data ? parsed.data.id : null,
+      area_id: 'area_id' in parsed.data ? parsed.data.area_id : null,
+      name: (error as Error).name,
+    });
     return json({ error: 'try again' }, 500);
   }
 }
@@ -272,7 +293,13 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
-  const today = localDate(deps.now(), input.timezone);
+  // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
+  const zone = knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
+  if (profile && profile.timezone !== zone) {
+    const moved = await user.update(`profiles?id=eq.${userId}`, { timezone: zone });
+    if (!moved.ok) console.error('could not keep the time zone', { status: moved.status });
+  }
+  const today = localDate(deps.now(), zone);
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
@@ -485,4 +512,199 @@ async function retry(context: Context, id: string): Promise<Response> {
   }
   const queued = await enqueue(context, id);
   return json({ id, status: queued ? 'queued' : 'failed' });
+}
+
+// ------------------------------------------------------------------ M2 jobs: rewrite and cover
+
+/** Records a job and sends it. Returns false when it could not be queued; the caller undoes its claim. */
+async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover', subject: { item_id?: string; area_id?: string }, message: unknown): Promise<boolean> {
+  const { settings, deps, server, userId } = context;
+  const recorded = await server.insert('job_log', { id: jobId, user_id: userId, ...subject, stage, status: 'queued' });
+  let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
+  if (!reason && settings.queue.mode === 'sqs') {
+    try {
+      await sendMessage(settings.queue.config, JSON.stringify(message), { fetch: deps.fetch, now: deps.now });
+    } catch (error) {
+      reason = error instanceof Error ? error.message : 'queue send failed';
+    }
+  }
+  if (!reason) return true;
+  console.error('could not queue the job', { stage, job_id: jobId, reason });
+  if (recorded.ok) await server.update(`job_log?id=eq.${jobId}`, { status: 'failed', error: reason.slice(0, 500), finished_at: deps.now().toISOString() });
+  return false;
+}
+
+async function rewrite(context: Context, id: string, note: string): Promise<Response> {
+  const { user, userId, deps } = context;
+  const text = note.trim() || null;
+  // One statement marks the save, so two taps on Save cannot queue two rewrites.
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { context_note: text, rewriting: true }, true);
+  if (claimed.rows.length === 0) {
+    const found = await user.select(`items?select=id,rewriting&id=eq.${id}&deleted_at=is.null`);
+    const item = found.rows[0];
+    if (!item) return json({ error: 'not found' }, 404);
+    if (item.rewriting === true) return json({ id, status: 'rewriting' });
+    // Still being read: the pipeline reads the note itself when it gets there.
+    await user.update(`items?id=eq.${id}`, { context_note: text });
+    return json({ id, status: 'saved' });
+  }
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'rewrite', { item_id: id }, rewriteJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { rewriting: false });
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'rewriting' });
+}
+
+function knownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function cover(context: Context, areaId: string): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const [found, profile] = await Promise.all([
+    user.select(`areas?select=id,cover_status,cover_path&id=eq.${areaId}&deleted_at=is.null`),
+    user.select(`profiles?select=timezone&id=eq.${userId}`),
+  ]);
+  const area = found.rows[0];
+  if (!area) return json({ error: 'not found' }, 404);
+
+  // One statement takes the claim, so two taps paint once. A claim that went nowhere can be taken over.
+  const jobId = deps.uuid();
+  const now = deps.now();
+  const stale = new Date(now.getTime() - COVER_CLAIM_STALE_MS).toISOString();
+  const claimed = await user.update(
+    `areas?id=eq.${areaId}&deleted_at=is.null&or=(cover_status.neq.painting,cover_claimed_at.is.null,cover_claimed_at.lt."${stale}")`,
+    { cover_status: 'painting', cover_job_id: jobId, cover_claimed_at: now.toISOString() },
+    true,
+  );
+  if (claimed.rows.length === 0) return json({ area_id: areaId, status: 'painting' });
+
+  const release = () =>
+    user.update(`areas?id=eq.${areaId}&cover_job_id=eq.${jobId}`, { cover_status: area.cover_path ? 'ready' : area.cover_status === 'failed' ? 'failed' : 'none', cover_job_id: null, cover_claimed_at: null });
+
+  const day = localDate(now, String((profile.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC'));
+  const counted = await server.rpc('claim_cover_generation', { p_user_id: userId, p_day: day, p_limit: COVER_DAILY_LIMIT });
+  if (!counted.ok) {
+    await release();
+    return json({ error: 'try again' }, 503);
+  }
+  if (counted.data !== true) {
+    await release();
+    return json({ error: 'limit', message: COVER_LIMIT_MESSAGE }, 429);
+  }
+  if (!(await queueJob(context, jobId, 'cover', { area_id: areaId }, coverJob(jobId, areaId, userId)))) {
+    await release();
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ area_id: areaId, status: 'painting' });
+}
+
+// ------------------------------------------------------------------ refile (PRD 6.4: Delete Area)
+
+async function refile(context: Context, areaId: string, itemIds: string[]): Promise<Response> {
+  const { user, server, settings, deps, userId } = context;
+  const gone = await user.select(`areas?select=id,name,deleted_at&id=eq.${areaId}`);
+  const deleted = gone.rows[0];
+  if (!deleted) return json({ error: 'not found' }, 404);
+  if (deleted.deleted_at === null || deleted.deleted_at === undefined) return json({ error: 'not_deleted' }, 409);
+
+  const ids = [...new Set(itemIds)].join(',');
+  const [itemsResult, linksResult, areasResult] = await Promise.all([
+    user.select(`items?select=id,type,title,dek&id=in.(${ids})&deleted_at=is.null`),
+    user.select(`item_areas?select=item_id,area_id&item_id=in.(${ids})`),
+    user.select('areas?select=id,name,emoji,sort&deleted_at=is.null&order=sort.asc,created_at.asc'),
+  ]);
+  // An Area Scribe makes goes after the ones the person already has.
+  const lastSort = areasResult.rows.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0);
+  let areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const live = new Set(areas.map((area) => area.id));
+  const housed = new Set(linksResult.rows.filter((link) => live.has(String(link.area_id))).map((link) => String(link.item_id)));
+  // In the order asked for, so the answer is stable. Only saves with no Area left are moved.
+  const byId = new Map(itemsResult.rows.map((item) => [String(item.id), item]));
+  const saves: RefileSave[] = [];
+  for (const id of new Set(itemIds)) {
+    const item = byId.get(id);
+    if (item && !housed.has(id)) saves.push({ id, type: String(item.type), title: (item.title as string | null) ?? null, dek: (item.dek as string | null) ?? null });
+  }
+  if (saves.length === 0) return json({ moves: [], created: null });
+
+  const started = deps.now().getTime();
+  let raw: unknown = null;
+  let usage: { input_tokens: number; output_tokens: number } | null = null;
+  let failure: string | null = null;
+  if (settings.ai.mode === 'fake') {
+    raw = fakeRefileRaw({ saves, areas });
+  } else {
+    const prompt = refilePrompt({ saves, areas, deletedName: String(deleted.name) });
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REFILE_TIMEOUT_MS);
+    try {
+      const answer = await respondJson(
+        { apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: abort.signal },
+        { model: MODELS.triage, instructions: prompt.instructions, content: [{ type: 'input_text', text: prompt.text }], schema: { name: 'refile', schema: REFILE_JSON_SCHEMA }, effort: 'none', maxOutputTokens: 4000 },
+      );
+      raw = answer.json;
+      usage = answer.usage;
+    } catch (error) {
+      // The saves still get a home (see planRefile). AiError messages carry a status and a code only.
+      failure = abort.signal.aborted ? 'timed out' : error instanceof Error && error.name === 'AiError' ? error.message : 'request failed';
+      console.error('refile could not ask the model', { area_id: areaId, reason: failure });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const plan = planRefile(raw, saves, areas, String(deleted.name));
+  let created: { id: string; name: string; emoji: string } | null = null;
+  let homeId: string | null = null;
+  if (plan.home && 'existing' in plan.home) homeId = plan.home.existing.id;
+  if (plan.home && 'create' in plan.home) {
+    const proposal = plan.home.create;
+    const id = deps.uuid();
+    const made = await user.insert('areas', { id, user_id: userId, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort: lastSort + 1 });
+    if (made.ok) {
+      created = { id, ...proposal };
+      homeId = id;
+    } else if (made.status === 409) {
+      // Created a moment ago by the app or the pipeline (the unique index refused ours): use theirs.
+      const again = await user.select('areas?select=id,name,emoji&deleted_at=is.null');
+      areas = again.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+      homeId = findSimilarArea(proposal.name, areas)?.id ?? null;
+    }
+    if (!homeId) {
+      console.error('refile could not create an Area', { area_id: areaId, status: made.status });
+      return json({ error: 'try again' }, 500);
+    }
+  }
+
+  const target = new Map(plan.moves.map((move) => [move.item_id, move.area_id]));
+  const moves = saves.map((save) => ({ item_id: save.id, area_id: target.get(save.id) ?? homeId! }));
+  const [written] = await Promise.all([
+    user.insert('item_areas', moves.map((move) => ({ ...move, user_id: userId, assigned_by: 'ai' })), { ignoreDuplicates: 'item_id,area_id' }),
+    server.insert('job_log', {
+      id: deps.uuid(),
+      user_id: userId,
+      stage: 'refile',
+      status: failure ? 'failed' : 'done',
+      model: settings.ai.mode === 'fake' ? 'stand-in' : MODELS.triage,
+      input_tokens: usage?.input_tokens ?? null,
+      output_tokens: usage?.output_tokens ?? null,
+      duration_ms: Math.max(0, deps.now().getTime() - started),
+      error: failure,
+      finished_at: deps.now().toISOString(),
+    }),
+  ]);
+  if (!written.ok) {
+    console.error('refile could not file the saves', { area_id: areaId, status: written.status });
+    return json({ error: 'try again' }, 500);
+  }
+  // An Area made here already holds saves: its first cover is painted now. Never this call's problem.
+  if (created) await cover(context, created.id).catch(() => null);
+  return json({ moves, created });
 }

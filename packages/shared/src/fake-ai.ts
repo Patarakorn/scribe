@@ -45,6 +45,16 @@ const FIXTURES: Record<string, Fixture> = {
     failsOnce: true,
   },
 };
+/** The concert flyer: fixtures/m2/flyer.jpg. */
+const FLYER: Fixture = {
+  area: { ...FUN, confidence: 0.85 },
+  text: 'University Symphony\nWinter concert\nSaturday, January 16 · 8:00 PM\nSanders Theatre, 45 Quincy St, Cambridge\nDoors open 7:30 PM\nStudents $10 · General $25\nBring your student ID\nSibelius, Tchaikovsky',
+  title: 'Winter concert at Sanders Theatre',
+  dek: 'Saturday, Jan 16 at 8 PM. Doors at 7:30.',
+  kicker: 'Concert',
+};
+FIXTURES['1080x1620'] = FLYER;
+
 const PDF: Fixture = {
   area: { name: 'School', emoji: '🎓', confidence: 0.8 },
   text: 'Page 1\nLecture 14: Agent harnesses\nPage 2\nTools, permissions and the loop that calls them.',
@@ -109,12 +119,28 @@ export function fakeExtract(input: FakeExtractInput): { text: string } {
   return { text: match.text };
 }
 
-export type FakeUnderstandInput = { type: ItemType; rawText: string; width: number | null; height: number | null; areas: readonly AreaRef[]; today: string };
+export type FakeUnderstandInput = {
+  type: ItemType;
+  rawText: string;
+  width: number | null;
+  height: number | null;
+  areas: readonly AreaRef[];
+  today: string;
+  /** "Your context". The stand-in opens the article with it, so a rewrite shows. */
+  contextNote?: string | null;
+};
 
 const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
+  const answer = understandAnswer(input) as { blocks: unknown[]; view: string };
+  const note = input.contextNote?.trim();
+  if (!note || answer.view === 'media_only') return answer;
+  return { ...answer, blocks: [block('p', `With your note in mind: ${note}`), ...answer.blocks] };
+}
+
+function understandAnswer(input: FakeUnderstandInput): unknown {
   if (input.type === 'note' || input.type === 'chat') {
     const answer = noteAnswer(input.rawText, input.areas, input.today);
     const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area, reminder: answer.reminder };
@@ -140,7 +166,14 @@ export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
   const match = fixture(input.type, input.width, input.height);
   const key = keyOf(input.areas, match.area.name);
   const filed = key ? { areas: [key], new_area: null } : { areas: [], new_area: { name: match.area.name, emoji: match.area.emoji } };
-  if (match === PHOTO) return { ...empty, ...filed, title: 'Photo', view: 'media_only' };
+  if (match === PHOTO) {
+    // Words came with the save (a link's text, a seeded library): write the article from them.
+    const parts = input.rawText.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length === 0 || parts[0].startsWith('Scene:')) return { ...empty, ...filed, title: 'Photo', view: 'media_only' };
+    const [title, ...rest] = parts;
+    const dek = rest.length > 1 && rest[0].length <= 160 ? rest[0] : null;
+    return { ...empty, ...filed, title: title.split('\n')[0].slice(0, 120), dek, view: 'article', blocks: (dek ? rest.slice(1) : rest).map((part) => block('p', part)) };
+  }
   if (match === FIXTURES['900x1948']) {
     return {
       ...empty,
@@ -154,8 +187,64 @@ export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
       reminder: { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00' },
     };
   }
+  if (match === FLYER) {
+    return {
+      ...empty,
+      ...filed,
+      title: match.title,
+      dek: match.dek,
+      kicker: match.kicker,
+      view: 'event',
+      blocks: [
+        block('p', 'You photographed this flyer. Scribe read the date, the venue and the small print at the bottom.'),
+        block('h', 'The details'),
+        block('p', 'Saturday, January 16 at 8 PM in Sanders Theatre. Doors open at 7:30. Student tickets are ten dollars with an ID; general admission is twenty-five.'),
+        block('h', 'The program'),
+        block('p', 'Sibelius and Tchaikovsky, played by the University Symphony.'),
+      ],
+      actionables: [
+        { text: 'Buy a student ticket', detail: '$10 with your ID', url: null, reminder_title: 'Buy a ticket for the winter concert' },
+        { text: 'Bring your student ID', detail: null, url: null, reminder_title: null },
+      ],
+      places: [{ name: 'Sanders Theatre', neighborhood: 'Cambridge', address: '45 Quincy St, Cambridge', note: 'Winter concert, Jan 16 at 8 PM.' }],
+      reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00' },
+      event: {
+        title: 'Winter concert',
+        organizer: 'University Symphony',
+        starts_at: '2027-01-16T20:00:00',
+        ends_at: null,
+        timezone: 'America/New_York',
+        venue: 'Sanders Theatre',
+        address: '45 Quincy St, Cambridge',
+        url: null,
+        details: [
+          { label: 'Price', value: 'Students $10 · General $25' },
+          { label: 'Doors open', value: '7:30 PM' },
+          { label: 'What to bring', value: 'Your student ID' },
+          { label: 'Program', value: 'Sibelius, Tchaikovsky' },
+        ],
+      },
+    };
+  }
   const lines = input.rawText.split('\n').map((line) => line.trim()).filter(Boolean);
   return { ...empty, ...filed, title: match.title, dek: match.dek, kicker: match.kicker, view: 'article', blocks: lines.map((line) => block('p', line)) };
+}
+
+/** What to paint for an Area: fixed words, so a local cover needs no model. */
+export function fakeCoverPick(area: { name: string; emoji: string; titles: readonly string[] }): unknown {
+  return { subject: `A still life for ${area.name}${area.titles[0] ? `: ${area.titles[0]}` : ''}`, style: 'painting', focus: 'center' };
+}
+
+/** Where each save of a deleted Area goes: by its title, like notes are filed. */
+export function fakeRefileRaw(input: { saves: readonly { title: string | null }[]; areas: readonly AreaRef[] }): unknown {
+  let proposal: { name: string; emoji: string } | null = null;
+  const moves = input.saves.map((save, index) => {
+    const answer = noteAnswer(save.title ?? '', input.areas, '2026-01-01');
+    const best = answer.areas.find((entry) => entry.confidence >= 0.6);
+    if (!best) proposal ??= answer.new_area;
+    return { save: `s${index + 1}`, area: best?.key ?? null };
+  });
+  return { moves, new_area: proposal };
 }
 
 /** A fixed vector per text, so embedding needs no model either. */

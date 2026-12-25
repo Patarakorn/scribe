@@ -1,0 +1,54 @@
+appId: com.percemato.scribe
+name: 23-files
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- assertVisible: '.* saves · 6 Areas'
+- assertVisible: 'Files'
+- assertVisible: 'Images, .*'
+- assertVisible: 'AI chats, .*'
+
+# A row opens Files on that kind.
+- tapOn:
+    id: files-documents
+- assertVisible:
+    id: files-count
+- assertVisible: 'rail-passes.*'
+- assertNotVisible: 'IMG_2317.heic.*'
+- tapOn:
+    id: files-filter-images
+- assertVisible: 'IMG_2317.heic, Photo · Dec 14 · in Fun'
+
+# A file opens in the viewer.
+- tapOn:
+    id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+- assertVisible:
+    id: viewer
+- assertVisible: 'Photo, added Dec 14'
+- tapOn:
+    id: viewer-close
+
+# Swipe to delete, and Undo.
+- swipe:
+    from:
+      id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+    direction: LEFT
+- tapOn:
+    id: file-swipe-1d048d57-c9c1-42d7-a937-20ca0765d27e-action
+- assertVisible: 'Deleted'
+- assertNotVisible: 'IMG_2317.heic.*'
+- tapOn: 'Undo'
+- assertVisible: 'IMG_2317.heic.*'
+# The last chips are off the right edge.
+- swipe:
+    from:
+      id: files-filter-documents
+    direction: LEFT
+- tapOn:
+    id: files-filter-notes
+- assertVisible: 'Nothing of this kind yet.'
+- tapOn:
+    id: files-back
+- assertVisible:
+    id: sign-out

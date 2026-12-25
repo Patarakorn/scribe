@@ -26,10 +26,16 @@ export const ArticleBlock = z.discriminatedUnion('type', [
   z.object({ type: z.literal('h'), text: z.string().min(1) }),
   z.object({ type: z.literal('q'), text: z.string().min(1), attribution: z.string().nullable() }),
   z.object({ type: z.literal('place'), number: z.number().int().positive(), name: z.string().min(1), neighborhood: z.string().nullable(), text: z.string() }),
+  /** A picture inside the article. `path` is in the derived bucket, under the owner's folder. Written by the server only. */
+  z.object({ type: z.literal('img'), path: z.string().min(1), caption: z.string().nullable() }),
+  /** A timestamped note: where in a video or recording, a title and what was said. */
+  z.object({ type: z.literal('ts'), at: z.string().min(1), title: z.string().min(1), text: z.string() }),
+  /** One exercise of a routine: its sets, a cue, and where in the video it is shown. */
+  z.object({ type: z.literal('ex'), name: z.string().min(1), sets: z.string().nullable(), cue: z.string().nullable(), at: z.string().nullable() }),
 ]);
 export type ArticleBlock = z.infer<typeof ArticleBlock>;
 
-/** `items.article` (PRD section 5). Images, timestamps and exercises join the blocks with their milestones. */
+/** `items.article` (PRD section 5). `hero.path` is in the originals bucket: the picture that was saved. */
 export const Article = z.object({
   kicker: z.string().nullable(),
   headline: z.string().min(1),
@@ -51,6 +57,8 @@ export type ThreadData = z.infer<typeof ThreadData>;
 
 export const EventData = z.object({
   title: z.string().min(1),
+  /** Who is putting it on. Events stored before M2 have no such field. */
+  organizer: z.string().nullable().optional(),
   starts_at: z.string().nullable(),
   ends_at: z.string().nullable(),
   timezone: z.string().nullable(),
@@ -96,6 +104,8 @@ export type UnderstandContext = {
   goals: readonly { id: string }[];
   /** Turns read from a pasted AI chat. Empty for everything else. */
   turns: readonly ChatTurn[];
+  /** The saved picture, for an image save: it leads the article. */
+  hero?: { path: string; focus: string | null } | null;
 };
 
 // ------------------------------------------------------------------ what the model answers in
@@ -116,11 +126,15 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   blocks: {
     type: 'array',
     items: object({
-      type: { type: 'string', enum: ['p', 'h', 'q', 'place'] },
+      type: { type: 'string', enum: ['p', 'h', 'q', 'place', 'ts', 'ex'] },
       text: { type: 'string' },
       attribution: nullable('string'),
       name: nullable('string'),
       neighborhood: nullable('string'),
+      title: nullable('string'),
+      at: nullable('string'),
+      sets: nullable('string'),
+      cue: nullable('string'),
     }),
   },
   actionables: {
@@ -139,6 +153,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   event: object(
     {
       title: { type: 'string' },
+      organizer: nullable('string'),
       starts_at: nullable('string'),
       ends_at: nullable('string'),
       timezone: nullable('string'),
@@ -186,8 +201,15 @@ function blocks(raw: unknown): ArticleBlock[] {
     if (entry.type === 'place') {
       const name = str(entry.name);
       if (name) out.push({ type: 'place', number: ++places, name, neighborhood: orNull(entry.neighborhood), text });
+    } else if (entry.type === 'ex') {
+      const name = str(entry.name);
+      if (name) out.push({ type: 'ex', name, sets: orNull(entry.sets), cue: orNull(entry.cue), at: orNull(entry.at) });
     } else if (!text) {
       continue;
+    } else if (entry.type === 'ts') {
+      const at = str(entry.at);
+      const title = str(entry.title);
+      if (at && title) out.push({ type: 'ts', at, title, text });
     } else if (entry.type === 'q') {
       out.push({ type: 'q', text, attribution: orNull(entry.attribution) });
     } else if (entry.type === 'h' || entry.type === 'p') {
@@ -232,6 +254,7 @@ function event(raw: unknown): EventData | null {
   }
   return {
     title: str(raw.title),
+    organizer: orNull(raw.organizer),
     starts_at: orNull(raw.starts_at),
     ends_at: orNull(raw.ends_at),
     timezone: orNull(raw.timezone),
@@ -288,7 +311,16 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
   const article: Article | null =
     view === 'media_only'
       ? null
-      : { kicker: orNull(raw.kicker), headline: title, dek, source_line: null, hero: null, blocks: blocks(raw.blocks), marks: [], pages: [] };
+      : {
+          kicker: orNull(raw.kicker),
+          headline: title,
+          dek,
+          source_line: null,
+          hero: context.hero ? { path: context.hero.path, caption: null, focus: context.hero.focus } : null,
+          blocks: blocks(raw.blocks),
+          marks: [],
+          pages: [],
+        };
 
   return {
     title,

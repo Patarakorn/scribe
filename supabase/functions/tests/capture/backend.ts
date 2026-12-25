@@ -27,7 +27,7 @@ export const ENV: Record<string, string> = {
 type Row = Record<string, unknown>;
 const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections']);
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
-const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'] };
+const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'], areas: ['id'] };
 
 const area = (n: number, user: string, name: string, emoji: string): Row => ({
   id: `a000000${n}-0000-4000-8000-000000000000`,
@@ -75,8 +75,23 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     for (const [column, condition] of params) {
       if (['select', 'order', 'limit', 'on_conflict'].includes(column)) continue;
       const value = row[column] ?? null;
-      if (condition.startsWith('eq.')) {
+      if (column === 'or') {
+        // or=(a.eq.1,b.is.null): any one of the conditions.
+        const any = condition.slice(1, -1).split(',').some((part) => {
+          const [name, ...rest] = part.split('.');
+          return matches(row, new URLSearchParams([[name, rest.join('.')]]));
+        });
+        if (!any) return false;
+      } else if (condition.startsWith('eq.')) {
         if (String(value) !== condition.slice(3)) return false;
+      } else if (condition.startsWith('neq.')) {
+        if (String(value) === condition.slice(4)) return false;
+      } else if (condition.startsWith('lt.')) {
+        if (value === null || !(String(value) < condition.slice(3).replace(/^"|"$/g, ''))) return false;
+      } else if (condition === 'not.is.null') {
+        if (value === null) return false;
+      } else if (condition === 'is.false') {
+        if (value !== false) return false;
       } else if (condition === 'is.null') {
         if (value !== null) return false;
       } else if (condition === 'is.true') {
@@ -103,6 +118,17 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       if (row) row.captures = (row.captures as number) + args.p_captures;
       else tables.usage_daily.push({ user_id: args.p_user_id, day: args.p_day, captures: args.p_captures });
       return new Response(null, { status: 204 });
+    }
+
+    if (name === 'rpc/claim_cover_generation') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_limit: number };
+      let row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0, cover_generations: 0 }));
+      const used = (row.cover_generations as number | undefined) ?? 0;
+      if (used >= args.p_limit) return Response.json(false);
+      row.cover_generations = used + 1;
+      return Response.json(true);
     }
 
     const table = tables[name];
@@ -132,6 +158,11 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
         inserted.push(row);
       }
       return wantsRows ? Response.json(inserted, { status: 201 }) : new Response(null, { status: 201 });
+    }
+    if (request.method === 'DELETE') {
+      const gone = table.filter((row) => visible(row) && matches(row, url.searchParams));
+      tables[name] = table.filter((row) => !gone.includes(row));
+      return new Response(null, { status: 204 });
     }
     if (request.method === 'PATCH') {
       const patch = JSON.parse(body) as Row;

@@ -8,6 +8,7 @@ import {
   EMPTY_LIBRARY,
   ITEM_COLUMNS,
   applyChange,
+  areasWaitingForCover,
   itemAreaIds,
   putArea,
   putItem,
@@ -32,10 +33,11 @@ const ITEM_LIMIT = 500;
 export const libraryKey = (userId: string | undefined) => ['library', userId] as const;
 
 async function fetchLibrary(): Promise<Library> {
-  const [areas, items, links] = await Promise.all([
+  const [areas, items, links, places] = await Promise.all([
     supabase.from('areas').select(AREA_COLUMNS).is('deleted_at', null).order('sort').order('created_at'),
     supabase.from('items').select(ITEM_COLUMNS).is('deleted_at', null).order('captured_at', { ascending: false }).limit(ITEM_LIMIT),
     supabase.from('item_areas').select('item_id,area_id'),
+    supabase.from('places').select('item_id'),
   ]);
   if (areas.error) throw areas.error;
   if (items.error) throw items.error;
@@ -45,6 +47,8 @@ async function fetchLibrary(): Promise<Library> {
     areas: areas.data as AreaRow[],
     items: items.data as ItemRow[],
     links: (links.data as LinkRow[]).filter((link) => live.has(link.area_id)),
+    // Which saves hold places decides whether an Area offers its Map; not having the answer only hides that.
+    placeItemIds: places.error ? [] : [...new Set((places.data as { item_id: string }[]).map((place) => place.item_id))],
   };
 }
 
@@ -63,7 +67,11 @@ export function changeLibrary(userId: string, change: (library: Library) => Libr
   return before;
 }
 
-const refetch = (userId: string) => queryClient.invalidateQueries({ queryKey: libraryKey(userId) });
+export const refetchLibrary = (userId: string) => queryClient.invalidateQueries({ queryKey: libraryKey(userId) });
+const refetch = refetchLibrary;
+
+/** One save, opened: its article, actionables and reminders (see save.ts). */
+export const saveKey = (itemId: string | undefined) => ['save', itemId] as const;
 
 /** Live changes to saves, Areas and filing (PRD 3.4). Rows of other people never arrive: RLS applies to the feed too. */
 export function useLibraryRealtime(userId: string | undefined) {
@@ -73,6 +81,9 @@ export function useLibraryRealtime(userId: string | undefined) {
       const change = { table, eventType: payload.eventType, new: payload.new ?? {}, old: payload.old ?? {} } as Change;
       // Before the first read has answered there is nothing to patch; that read will include the change.
       if (queryClient.getQueryData(libraryKey(userId))) changeLibrary(userId, (library) => applyChange(library, change));
+      // An open save reads its own row again: a rewrite or a finished read changes more than the list shows.
+      const changed = table === 'items' ? (change.new.id ?? change.old.id) : null;
+      if (typeof changed === 'string') void queryClient.invalidateQueries({ queryKey: saveKey(changed) });
     };
     const filter = `user_id=eq.${userId}`;
     const channel = supabase
@@ -111,7 +122,20 @@ export async function fileItem(userId: string, itemId: string, areaIds: readonly
     changeLibrary(userId, (library) => setItemAreas(library, itemId, itemAreaIds(before, itemId)));
     return false;
   }
+  for (const areaId of areasWaitingForCover(before, itemId, areaIds)) void paintFirstCover(userId, areaId);
   return true;
+}
+
+/** An Area's first save was filed by hand: its cover is painted now (PRD 6.4). Quiet if it cannot be. */
+async function paintFirstCover(userId: string, areaId: string): Promise<void> {
+  const status = (cover_status: AreaRow['cover_status']) =>
+    changeLibrary(userId, (library) => {
+      const area = library.areas.find((row) => row.id === areaId);
+      return area ? putArea(library, { ...area, cover_status }) : library;
+    });
+  const before = status('painting').areas.find((row) => row.id === areaId)?.cover_status ?? 'none';
+  const sent = await callCapture({ action: 'cover', area_id: areaId });
+  if (!sent.ok) status(before);
 }
 
 export type NewArea = { name: string; emoji: string; coverStyle?: 'painting' | 'print' | 'sketch'; createdBy: 'ai' | 'user' };
@@ -208,10 +232,15 @@ export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capt
     error: null,
     title: null,
     dek: null,
+    view: null,
     thumb_path: null,
+    original_path: null,
+    original_mime: null,
     original_name: entry.file?.name ?? null,
     source_url: url,
     import_batch_id: entry.batchId ?? null,
+    hidden_in_areas: false,
+    rewriting: false,
     captured_at: entry.capturedAt,
   };
 }

@@ -1,5 +1,5 @@
 // The stages of reading one save (PRD 10.3): extract, understand, embed, finish, then settle
-// where it is filed. `relate` arrives with M7 and `cover` with M2.
+// where it is filed. Cover art is in cover.ts, rewrites in rewrite.ts. `relate` arrives with M7.
 //
 // Rules every stage keeps:
 //   * It names the owner in every read and write of the person's data. The server key bypasses
@@ -14,7 +14,7 @@ import { BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText } from '@scribe/shared/chunk';
 import { localDate } from '@scribe/shared/dates';
-import { type ItemType, sourceLine } from '@scribe/shared/items';
+import { isImageType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
 import { normalizeUnderstand } from '@scribe/shared/understand';
 
@@ -37,6 +37,7 @@ type Item = {
   status: string;
   raw_text: string | null;
   context_note: string | null;
+  article?: { hero?: { path: string; focus: string | null } | null } | null;
   title: string | null;
   title_edited: boolean;
   dek: string | null;
@@ -51,17 +52,17 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
-async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
+export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
   const rows = await deps.db.select<Item>('items', { id: job.item_id, user_id: job.user_id, deleted_at: null }, { columns: ITEM_COLUMNS, limit: 1 });
   return rows[0] ?? null;
 }
 
 const owned = (job: Job) => ({ id: job.item_id, user_id: job.user_id });
 
-async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null): Promise<void> {
+export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null): Promise<void> {
   const finished = deps.now();
   await deps.db.insert('job_log', {
     user_id: job.user_id,
@@ -171,7 +172,12 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       width: item.original_width,
       height: item.original_height,
     });
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns });
+    // An image save's article opens with the picture itself. A screenshot is read from the top.
+    // A rewrite never loses the picture the article already opened with.
+    const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
+    const kept = options.again && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
+    const hero = saved ?? kept;
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero });
     if (!result) throw new Error('understand answer was not usable');
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
@@ -211,12 +217,13 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
 
 // ------------------------------------------------------------------ embed
 
-export function embed(job: Job, deps: PipelineDeps): Promise<StageResult<{ chunks: number }>> {
+/** `quiet` leaves the status alone: a rewrite must not turn a readable save back into "Reading…". */
+export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean } = {}): Promise<StageResult<{ chunks: number }>> {
   return guarded<{ chunks: number }>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
     const started = Date.parse(deps.now());
-    await deps.db.update('items', owned(job), { status: 'embedding' });
+    if (!options.quiet) await deps.db.update('items', owned(job), { status: 'embedding' });
 
     // A photo with nothing to read is still findable by what Scribe called it.
     const text = item.raw_text?.trim() || [item.title, item.dek].filter(Boolean).join('. ');
@@ -253,7 +260,7 @@ export async function fail(job: Job, deps: PipelineDeps, message: string, detail
 
 // ------------------------------------------------------------------ settle (PRD 6.13, "when nothing fits")
 
-type AreaRow = AreaRef & { created_by?: string };
+type AreaRow = AreaRef & { created_by?: string; sort?: number };
 
 /**
  * Decides where the save lives once it has been read.
@@ -295,7 +302,7 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
 }
 
 async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Understood): Promise<void> {
-  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji' });
+  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,sort' });
   let live = await liveAreas();
   let targets = understood.area_ids.filter((id) => live.some((area) => area.id === id));
 
@@ -310,7 +317,9 @@ async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood
       if (!home) {
         const id = crypto.randomUUID();
         try {
-          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting' });
+          // After the Areas the person already has, not among them.
+          const sort = live.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0) + 1;
+          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort });
           home = { id, ...proposal };
         } catch (error) {
           // The app created the same Area a moment ago (the unique index refused ours): use theirs.

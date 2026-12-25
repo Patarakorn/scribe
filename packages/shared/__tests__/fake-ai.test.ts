@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fakeExtract, fakeTriageRaw, fakeUnderstandRaw } from '../src/fake-ai';
+import { fakeExtract, fakeTriageRaw, fakeCoverPick, fakeUnderstandRaw } from '../src/fake-ai';
 import { isLowConfidence, normalizeTriage } from '../src/triage';
 import { normalizeUnderstand } from '../src/understand';
 
@@ -97,5 +97,46 @@ describe('stand-in pipeline', () => {
     })!;
     expect(result.view).toBe('thread');
     expect(result.area_ids).toEqual([id(6)]);
+  });
+
+  it('reads the concert flyer as an event with a time, a venue and the small print', () => {
+    const text = fakeExtract({ type: 'photo', width: 1080, height: 1620, text: null, attempt: 1 }).text;
+    expect(text).toContain('Sanders Theatre');
+    const result = normalizeUnderstand(fakeUnderstandRaw({ type: 'photo', width: 1080, height: 1620, rawText: text, areas, today }), { type: 'photo', areas, goals: [], turns: [] })!;
+    expect(result.view).toBe('event');
+    expect(result.title).toBe('Winter concert at Sanders Theatre');
+    expect(result.view_data).toMatchObject({
+      title: 'Winter concert',
+      organizer: 'University Symphony',
+      starts_at: '2027-01-16T20:00:00',
+      timezone: 'America/New_York',
+      venue: 'Sanders Theatre',
+      address: '45 Quincy St, Cambridge',
+      details: [
+        { label: 'Price', value: 'Students $10 · General $25' },
+        { label: 'Doors open', value: '7:30 PM' },
+        { label: 'What to bring', value: 'Your student ID' },
+        { label: 'Program', value: 'Sibelius, Tchaikovsky' },
+      ],
+    });
+    expect(result.actionables.length).toBeGreaterThan(0);
+  });
+
+  it('writes the article again around a context note', () => {
+    const rawText = 'Hot pot Saturday: two broths, one mild and one spicy.';
+    const input = { type: 'note' as const, width: null, height: null, rawText, areas, today };
+    const plain = normalizeUnderstand(fakeUnderstandRaw(input), { type: 'note', areas, goals: [], turns: [] })!;
+    const noted = normalizeUnderstand(fakeUnderstandRaw({ ...input, contextNote: 'Ana is vegetarian' }), { type: 'note', areas, goals: [], turns: [] })!;
+    expect(JSON.stringify(plain.article)).not.toContain('Ana is vegetarian');
+    expect(noted.article!.blocks[0]).toEqual({ type: 'p', text: 'With your note in mind: Ana is vegetarian' });
+    expect(noted.article!.blocks.slice(1)).toEqual(plain.article!.blocks);
+  });
+
+  it('picks a cover subject from the Area and what is saved in it', () => {
+    expect(fakeCoverPick({ name: 'Fun', emoji: '🎈', titles: ['Hot pot night groceries'] })).toEqual({
+      subject: 'A still life for Fun: Hot pot night groceries',
+      style: 'painting',
+      focus: 'center',
+    });
   });
 });

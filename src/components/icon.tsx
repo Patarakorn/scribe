@@ -109,6 +109,46 @@ const shapes = {
       <Circle cx={12} cy={16.8} r={0.6} fill="currentColor" />
     </>
   ),
+  play: <Path d="M8.5 5.5v13l10.5-6.5z" fill="currentColor" />,
+  copy: (
+    <>
+      <Rect x={8} y={8} width={11} height={12} rx={2.5} />
+      <Path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-6A2.5 2.5 0 0 0 5 6.5v7A2.5 2.5 0 0 0 7.5 16H8" />
+    </>
+  ),
+  out: <Path d="M13 5h6v6M19 5l-8 8M10 6H7.5A2.5 2.5 0 0 0 5 8.5v8A2.5 2.5 0 0 0 7.5 19h8a2.5 2.5 0 0 0 2.5-2.5V14" />,
+  share: <Path d="M12 15V4M8 7.5l4-4 4 4M6 11.5v6A2.5 2.5 0 0 0 8.5 20h7a2.5 2.5 0 0 0 2.5-2.5v-6" />,
+  pin: (
+    <>
+      <Path d="M12 21s6.5-5.6 6.5-10.5a6.5 6.5 0 0 0-13 0C5.5 15.4 12 21 12 21z" />
+      <Circle cx={12} cy={10.5} r={2.2} />
+    </>
+  ),
+  refresh: <Path d="M19 12a7 7 0 1 1-2.2-5.1M19 4.5V8h-3.5" />,
+  list: (
+    <>
+      <Path d="M9.5 7H19M9.5 12H19M9.5 17H19" />
+      <Circle cx={5.5} cy={7} r={1} fill="currentColor" />
+      <Circle cx={5.5} cy={12} r={1} fill="currentColor" />
+      <Circle cx={5.5} cy={17} r={1} fill="currentColor" />
+    </>
+  ),
+  doc: (
+    <>
+      <Rect x={5} y={4} width={14} height={16} rx={3} />
+      <Path d="M8.5 9h7M8.5 12.5h7M8.5 16h4" />
+    </>
+  ),
+  trash: <Path d="M5 7h14M10 4h4M7 7l1 12.5h8L17 7M10 11v5M14 11v5" />,
+  grip: <Path d="M5 9h14M5 15h14" />,
+  grid: (
+    <>
+      <Rect x={4.5} y={4.5} width={6} height={6} rx={1.5} />
+      <Rect x={13.5} y={4.5} width={6} height={6} rx={1.5} />
+      <Rect x={4.5} y={13.5} width={6} height={6} rx={1.5} />
+      <Rect x={13.5} y={13.5} width={6} height={6} rx={1.5} />
+    </>
+  ),
   cloudOff: <Path d="M8 18.5h9a4 4 0 0 0 1.5-7.7A6 6 0 0 0 9 7.5M6.5 9.5A4.5 4.5 0 0 0 8 18.5M4 4l16 16" />,
 } satisfies Record<string, ReactNode>;
 

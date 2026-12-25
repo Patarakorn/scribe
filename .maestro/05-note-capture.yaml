@@ -50,10 +50,10 @@ name: 05-note-capture
 - tapOn:
     id: tab-areas
 - tapOn: 'School'
+# (A row that opens a save is one element to a screen reader: headline, dek, type and date together.)
 - extendedWaitUntil:
-    visible: 'Study for the algorithms exam on Friday'
+    visible: 'Study for the algorithms exam on Friday.*Note · Today'
     timeout: 20000
-- assertVisible: 'Note · Today'
 - tapOn:
     id: area-back
 - assertVisible: 'Areas'

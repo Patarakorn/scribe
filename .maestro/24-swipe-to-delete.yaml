@@ -1,0 +1,25 @@
+appId: com.percemato.scribe
+name: 24-swipe-to-delete
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+# Bring the row clear of the floating tab bar first.
+- scrollUntilVisible:
+    element:
+      id: save-102058cf-cfa5-4fc9-adf9-620952096d07
+    direction: DOWN
+    centerElement: true
+
+# A row swipes left to Delete. Undo puts the save back.
+- swipe:
+    from:
+      id: save-102058cf-cfa5-4fc9-adf9-620952096d07
+    direction: LEFT
+- tapOn:
+    id: swipe-102058cf-cfa5-4fc9-adf9-620952096d07-action
+- assertVisible: 'Deleted'
+- assertNotVisible: 'Old-school coffee shops for slow mornings.*'
+- tapOn: 'Undo'
+- assertVisible: 'Old-school coffee shops for slow mornings.*'
+- assertVisible: '6 saves'

@@ -24,7 +24,7 @@ name: 09-screenshot-reminder
     id: tab-areas
 - tapOn: 'Fun'
 - extendedWaitUntil:
-    visible: 'Hot pot night groceries'
+    visible: 'Hot pot night groceries.*'
     timeout: 20000
 
 # A PDF from Files.
@@ -44,5 +44,5 @@ name: 09-screenshot-reminder
     id: review-done
 - tapOn: 'School'
 - extendedWaitUntil:
-    visible: 'Lecture 14: Agent harnesses'
+    visible: 'Lecture 14: Agent harnesses.*'
     timeout: 20000

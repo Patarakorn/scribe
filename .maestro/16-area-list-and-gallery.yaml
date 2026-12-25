@@ -1,0 +1,46 @@
+appId: com.percemato.scribe
+name: 16-area-list-and-gallery
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- assertVisible: '8 saves'
+- assertVisible: 'Winter concert at Sanders Theatre.*'
+
+# Filter chips keep one type.
+- tapOn:
+    id: filter-screenshots
+- assertVisible: 'Hot pot night: the shopping list.*'
+- assertNotVisible: 'Hot pot broth, two ways.*'
+- tapOn:
+    id: filter-documents
+- assertVisible: 'Nothing of this type here yet.'
+- tapOn:
+    id: filter-all
+
+# Gallery: pictures only. A long press previews one; a tap on the preview opens it.
+- tapOn:
+    id: segment-gallery
+- assertVisible:
+    id: tile-1d048d57-c9c1-42d7-a937-20ca0765d27e
+- assertNotVisible: 'Trivia night, round by round.*'
+- longPressOn:
+    id: tile-1d048d57-c9c1-42d7-a937-20ca0765d27e
+- assertVisible:
+    id: gallery-preview
+- assertVisible: 'Open Sunset from the footbridge'
+- tapOn:
+    id: preview-open
+
+# A photo with nothing to read opens as the simple media view.
+- assertVisible:
+    id: media-view
+- assertVisible: 'From your camera, saved Dec 14'
+- tapOn:
+    id: media-open
+- assertVisible:
+    id: viewer
+- tapOn:
+    id: viewer-close
+- assertVisible:
+    id: media-view

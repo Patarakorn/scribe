@@ -1,4 +1,6 @@
 import { AREA_EMOJI, AREA_NAME_MAX } from '@scribe/shared/areas';
+import { COVER_STYLES, coverStyleInfo, type CoverStyle } from '@scribe/shared/covers';
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
@@ -14,12 +16,13 @@ import { layout, motion, typography } from '@/lib/tokens';
 import { useCapture, type AreaFormState } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
-const STYLES = [
-  { key: 'painting', label: 'Painting', desc: 'Soft brushwork and rich colour, like an oil painting in a museum' },
-  { key: 'print', label: 'Print', desc: 'Flat shapes and clean lines, like a vintage poster' },
-  { key: 'sketch', label: 'Sketch', desc: 'Ink and pencil on old paper, like a page from a notebook' },
-] as const;
-type CoverStyle = (typeof STYLES)[number]['key'];
+// One small picture per style, so the choice is seen and not only described.
+const SAMPLES: Record<CoverStyle, number> = {
+  painting: require('../../../assets/images/covers/painting.jpg'),
+  print: require('../../../assets/images/covers/print.jpg'),
+  sketch: require('../../../assets/images/covers/sketch.jpg'),
+};
+const STYLES = COVER_STYLES.map((style) => ({ ...coverStyleInfo(style), sample: SAMPLES[style] }));
 
 function AreaForm({ initial }: { initial: AreaFormState }) {
   const { colors, reduceMotion } = useTheme();
@@ -128,9 +131,9 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
               accessibilityLabel={style.label}
               accessibilityHint={style.desc}
               accessibilityState={{ selected: on }}
+              testID={`cover-style-${style.key}`}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 8, paddingLeft: 8, paddingRight: 12, borderRadius: 18, borderCurve: 'continuous', backgroundColor: on ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.06)' }}>
-              {/* Cover art is painted from M2 on; until then the sample is a plain tile. */}
-              <View style={{ width: 72, height: 52, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.s3 }} />
+              <Image source={style.sample} contentFit="cover" accessibilityIgnoresInvertColors style={{ width: 72, height: 52, borderRadius: 12, backgroundColor: colors.s3 }} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>{style.label}</Text>
                 <Text style={{ fontSize: 13.5, lineHeight: 17.5, color: colors.t2 }}>{style.desc}</Text>
