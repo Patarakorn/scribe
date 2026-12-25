@@ -32,7 +32,7 @@ function MapStrip({ event, onPress }: { event: EventData; onPress?: () => void }
   const { colors } = useTheme();
   const located = event.lat !== null && event.lng !== null;
   return (
-    <Press onPress={onPress} disabled={!onPress} brighten={false} accessibilityRole="button" accessibilityLabel="Open in Maps" testID="event-map" style={{ height: MAP_HEIGHT, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+    <Press onPress={onPress} disabled={!onPress} flashRadius={0} accessibilityRole="button" accessibilityLabel="Open in Maps" testID="event-map" style={{ height: MAP_HEIGHT, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       {located && process.env.EXPO_OS === 'ios' ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <AppleMaps.View

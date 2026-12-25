@@ -108,7 +108,7 @@ export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOrigin
     <View>
       <Kicker detail={detail} areas={areas} />
       {headlineDraft === null ? (
-        <Press onPress={() => onHeadline(item.title ?? '')} brighten={false} accessibilityRole="header" accessibilityLabel={item.title ?? ''} accessibilityHint="Edit the headline" testID="headline" style={{ marginTop: 10, marginBottom: 12 }}>
+        <Press onPress={() => onHeadline(item.title ?? '')} accessibilityRole="header" accessibilityLabel={item.title ?? ''} accessibilityHint="Edit the headline" testID="headline" style={{ marginTop: 10, marginBottom: 12 }}>
           <Text style={[HEADLINE, { color: colors.t1 }]}>{item.title}</Text>
         </Press>
       ) : (

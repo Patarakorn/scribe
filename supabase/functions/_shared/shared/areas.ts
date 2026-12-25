@@ -55,3 +55,17 @@ export function findSimilarArea<T extends { name: string }>(name: string, areas:
 /** The emoji choices of the New Area sheet, in the order the design shows them. */
 export const AREA_EMOJI = ['📁', '🍳', '🍲', '📚', '🎧', '🌿', '💡', '🎬', '🧳', '🏡', '💰', '🎨', '🧪', '⭐'] as const;
 export const AREA_NAME_MAX = 60;
+
+// One emoji as it is typed: a flag, a keycap, or a picture with its selector, skin tone and tag
+// letters, joined to more pictures by zero-width joiners. Written with plain ranges, because not
+// every JavaScript engine the app and the functions run on knows the Unicode emoji properties.
+const PICTURE = String.raw`[\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u21AA\u231A-\u23FF\u24C2\u25AA-\u27BF\u2934\u2935\u2B05-\u2B55\u3030\u303D\u3297\u3299\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}]`;
+const PART = String.raw`${PICTURE}[\uFE0F\u{1F3FB}-\u{1F3FF}]*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?`;
+const ONE_EMOJI = new RegExp(String.raw`^(?:[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|${PART}(?:\u200D${PART})*)$`, 'u');
+/** The longest joined emoji is 15 UTF-16 units; the triage schema allows 16. */
+export const AREA_EMOJI_MAX = 16;
+
+/** Whether the text is exactly one emoji, so an Area's emoji can come from the whole keyboard and still be one picture. */
+export function isSingleEmoji(text: string): boolean {
+  return text.length <= AREA_EMOJI_MAX && ONE_EMOJI.test(text);
+}

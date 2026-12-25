@@ -125,35 +125,28 @@ export const layout = {
   "screen": {
     "top": 62,
     "side": 20,
-    "bottom": 130
+    "bottom": 125
   },
   "tabBar": {
     "height": 62,
-    "side": 16,
-    "bottom": 26,
-    "gap": 10,
-    "padding": 5,
-    "icon": 25,
-    "radius": 31,
-    "tabRadius": 26,
-    "hideOffset": 110
+    "side": 21,
+    "bottom": 21
   },
   "capture": {
-    "size": 62,
-    "icon": 26
+    "size": 62
   },
   "toast": {
     "side": 16,
     "radius": 24,
     "minHeight": 48,
-    "lift": 100,
-    "liftAsk": 168
+    "lift": 95,
+    "liftAsk": 163
   },
   "composer": {
     "side": 12,
     "minHeight": 56,
     "radius": 28,
-    "bottom": 100,
+    "bottom": 95,
     "keyboardGap": 10
   },
   "circleButton": 44,
@@ -198,6 +191,11 @@ export const motion = {
       0.3,
       1.25
     ]
+  },
+  "flash": {
+    "opacity": 0.18,
+    "in": 40,
+    "out": 300
   },
   "tab": {
     "duration": 80

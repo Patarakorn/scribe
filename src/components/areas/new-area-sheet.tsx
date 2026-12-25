@@ -1,12 +1,13 @@
 import { AREA_EMOJI, AREA_NAME_MAX } from '@scribe/shared/areas';
 import { COVER_STYLES, coverStyleInfo, type CoverStyle } from '@scribe/shared/covers';
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { EmojiKeyboard, type EmojiKeyboardRef } from '@/components/emoji-keyboard';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
@@ -22,6 +23,8 @@ const SAMPLES: Record<CoverStyle, number> = {
   print: require('../../../assets/images/covers/print.jpg'),
   sketch: require('../../../assets/images/covers/sketch.jpg'),
 };
+/** With the cell that opens the emoji keyboard, the choices fill two rows of seven. */
+const QUICK_PICKS = 13;
 const STYLES = COVER_STYLES.map((style) => ({ ...coverStyleInfo(style), sample: SAMPLES[style] }));
 
 function AreaForm({ initial }: { initial: AreaFormState }) {
@@ -35,8 +38,9 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
   const [error, setError] = useState<string | null>(null);
 
   const ready = name.trim().length > 0 && !saving;
-  // The emoji in use leads, then the fourteen on the board.
-  const choices = [emoji, ...AREA_EMOJI.filter((choice) => choice !== emoji)];
+  const emojiKeyboard = useRef<EmojiKeyboardRef>(null);
+  // The emoji in use leads, then the ones on the board. The last cell opens the emoji keyboard for any other.
+  const choices = [emoji, ...AREA_EMOJI.filter((choice) => choice !== emoji)].slice(0, QUICK_PICKS);
 
   const create = async () => {
     if (!ready) return;
@@ -113,8 +117,25 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
               <Text style={{ fontSize: 21 }}>{choice}</Text>
             </Press>
           ))}
+          <Press
+            haptic
+            onPress={() => void emojiKeyboard.current?.open()}
+            accessibilityRole="button"
+            accessibilityLabel="More emoji"
+            accessibilityHint="Opens the emoji keyboard"
+            testID="emoji-more"
+            style={{ width: 48, minHeight: layout.minTouch, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="smile" color={colors.t2} />
+          </Press>
         </Animated.View>
       ) : null}
+      <EmojiKeyboard
+        ref={emojiKeyboard}
+        onPick={(choice) => {
+          setEmoji(choice);
+          setPicking(false);
+        }}
+      />
 
       <Text accessibilityRole="header" style={[typography.label, { color: colors.t3, marginTop: 18, marginHorizontal: 4, marginBottom: 8 }]}>
         Cover

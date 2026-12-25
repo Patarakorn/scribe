@@ -1,6 +1,6 @@
 import type { ColorValue } from 'react-native';
 
-import { Glass } from '@/components/glass';
+import { Glass, useGlassMode } from '@/components/glass';
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { layout } from '@/lib/tokens';
@@ -18,11 +18,14 @@ type CircleButtonProps = {
 export function CircleButton({ icon, label, onPress, color, testID }: CircleButtonProps) {
   const { colors } = useTheme();
   const side = layout.circleButton;
+  // Liquid Glass answers a touch itself; the drawn glass of earlier iOS gets the app's flash.
+  const liquid = useGlassMode() === 'liquid';
   return (
     <Press
       onPress={onPress}
       disabled={!onPress}
-      brighten={false}
+      flashRadius={side / 2}
+      ownFeedback={liquid && Boolean(onPress)}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !onPress }}

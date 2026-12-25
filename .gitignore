@@ -6,8 +6,9 @@ node_modules/
 dist/
 web-build/
 expo-env.d.ts
-ios/
-android/
+# Only the generated projects at the root: a local module under modules/ keeps its own ios/ folder.
+/ios/
+/android/
 
 # Env & secrets
 .env

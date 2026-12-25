@@ -1,12 +1,14 @@
 import { AREA_NAME_MAX } from '@scribe/shared/areas';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
 
+import { EmojiKeyboard, type EmojiKeyboardRef } from '@/components/emoji-keyboard';
 import { Glass } from '@/components/glass';
+import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Hairline, MenuRow, Picture } from '@/components/save/parts';
 import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, uploadCover } from '@/lib/areas';
@@ -53,7 +55,9 @@ export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
   const rise = frame.top(70) - top;
   const clear = useAnimatedStyle(() => ({ transform: [{ translateY: progress.get() * rise }] }));
 
-  const emoji = [area.emoji, ...MENU_EMOJI.filter((choice) => choice !== area.emoji)].slice(0, 6);
+  const emojiKeyboard = useRef<EmojiKeyboardRef>(null);
+  // The emoji in use, four suggestions, and a last cell that opens the emoji keyboard for any other.
+  const emoji = [area.emoji, ...MENU_EMOJI.filter((choice) => choice !== area.emoji)].slice(0, 5);
   const covers = area.cover_alternates ?? [];
 
   /** The name is kept as typed and saved when the menu closes. */
@@ -151,7 +155,18 @@ export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
                 <Text style={{ fontSize: 21 }}>{choice}</Text>
               </Press>
             ))}
+            <Press
+              haptic
+              onPress={() => void emojiKeyboard.current?.open()}
+              accessibilityRole="button"
+              accessibilityLabel="More emoji"
+              accessibilityHint="Opens the emoji keyboard"
+              testID="area-menu-emoji-more"
+              style={{ flex: 1, minHeight: layout.minTouch, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="smile" color={colors.t2} />
+            </Press>
           </View>
+          <EmojiKeyboard ref={emojiKeyboard} onPick={(choice) => userId && void setAreaEmoji(userId, area, choice)} />
           <Hairline />
           <MenuRow label="Regenerate cover" icon="refresh" onPress={regenerate} testID="area-menu-regenerate" />
           {covers.length > 0 ? (

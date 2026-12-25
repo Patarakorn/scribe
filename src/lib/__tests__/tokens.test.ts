@@ -72,9 +72,15 @@ describe('glass tokens', () => {
 });
 
 describe('layout tokens', () => {
-  it('matches the tab bar and capture button in the design', () => {
-    expect(layout.tabBar).toMatchObject({ height: 62, side: 16, bottom: 26, gap: 10, padding: 5, icon: 25 });
-    expect(layout.capture).toMatchObject({ size: 62, icon: 26 });
+  it('places the tab bar and capture button where the system draws them', () => {
+    expect(layout.tabBar).toEqual({ height: 62, side: 21, bottom: 21 });
+    expect(layout.capture).toEqual({ size: 62 });
+  });
+
+  it('keeps the board gap of 12 pt between the tab bar and what floats above it', () => {
+    const barTop = layout.tabBar.bottom + layout.tabBar.height;
+    expect(layout.composer.bottom - barTop).toBe(12);
+    expect(layout.toast.lift - barTop).toBe(12);
   });
 
   it('matches component sizes', () => {
@@ -92,6 +98,7 @@ describe('layout tokens', () => {
 describe('motion tokens', () => {
   it('matches the timing table', () => {
     expect(motion.press).toMatchObject({ scale: 0.955, duration: 160 });
+    expect(motion.flash).toEqual({ opacity: 0.18, in: 40, out: 300 });
     expect(motion.tab.duration).toBe(80);
     expect(motion.rise).toMatchObject({ distance: 10, duration: 260 });
     expect(motion.keyboard.duration).toBe(240);

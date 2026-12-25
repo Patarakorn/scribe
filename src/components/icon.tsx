@@ -31,6 +31,12 @@ const shapes = {
     </>
   ),
   plus: <Path d="M12 5v14M5 12h14" />,
+  smile: (
+    <>
+      <Circle cx={12} cy={12} r={8.5} />
+      <Path d="M9 9.8v.6M15 9.8v.6M8.4 14c.9 1.4 2.1 2.1 3.6 2.1s2.7-.7 3.6-2.1" />
+    </>
+  ),
   menu: <Path d="M5 8h14M5 12h14M5 16h9" />,
   x: <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   mic: (
