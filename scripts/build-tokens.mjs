@@ -71,11 +71,13 @@ const tokens = {
     contrastOutline: { width: 1.5, color: white(0.62) },
   },
   layout: {
-    screen: { top: 62, side: 20, bottom: 130 },
-    tabBar: { height: 62, side: 16, bottom: 26, gap: 10, padding: 5, icon: 25, radius: 31, tabRadius: 26, hideOffset: 110 },
-    capture: { size: 62, icon: 26 },
-    toast: { side: 16, radius: 24, minHeight: 48, lift: 100, liftAsk: 168 },
-    composer: { side: 12, minHeight: 56, radius: 28, bottom: 100, keyboardGap: 10 },
+    screen: { top: 62, side: 20, bottom: 125 },
+    // The system tab bar on iOS 26, measured: it sits 5 pt lower and 5 pt further in than the board's drawn bar,
+    // so everything that floats above it is 5 pt lower than on the boards and keeps the same gap.
+    tabBar: { height: 62, side: 21, bottom: 21 },
+    capture: { size: 62 },
+    toast: { side: 16, radius: 24, minHeight: 48, lift: 95, liftAsk: 163 },
+    composer: { side: 12, minHeight: 56, radius: 28, bottom: 95, keyboardGap: 10 },
     circleButton: 44,
     minTouch: 44,
     chip: { height: 36, radius: 18, paddingX: 13 },
@@ -88,6 +90,8 @@ const tokens = {
   },
   motion: {
     press: { scale: 0.955, duration: 160, bezier: [0.2, 0.9, 0.3, 1.25] },
+    // The white flash under a finger: up at once, away slowly enough that a quick tap still shows it.
+    flash: { opacity: 0.18, in: 40, out: 300 },
     tab: { duration: 80 },
     rise: { distance: 10, duration: 260, bezier: [0.2, 0.8, 0.2, 1] },
     fade: { duration: 200 },

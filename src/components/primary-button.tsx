@@ -1,8 +1,9 @@
-import { Text, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
-import { layout } from '@/lib/tokens';
+import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 type PrimaryButtonProps = {
@@ -10,7 +11,10 @@ type PrimaryButtonProps = {
   onPress?: () => void;
   /** `quiet` is the grey, content-width button used in empty states. `off` is a full-width button once its action is done. */
   tone?: 'primary' | 'quiet' | 'off';
-  /** Looks unavailable and ignores taps. */
+  /**
+   * Looks unavailable and ignores taps. The rule for a button beside a field: greyed out while the
+   * field is empty, white once something is in it, on every sheet.
+   */
   dimmed?: boolean;
   /** Not built yet in this milestone: drawn as on the board, but does nothing. */
   inert?: boolean;
@@ -51,7 +55,6 @@ export function PrimaryButton({
         {
           height,
           borderRadius: height / 2,
-          backgroundColor: background,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
@@ -61,10 +64,15 @@ export function PrimaryButton({
         },
         style,
       ]}>
+      {/* The fill is its own layer so that it can change colour smoothly as the button becomes available. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { borderRadius: height / 2, backgroundColor: background, transitionProperty: 'backgroundColor', transitionDuration: motion.press.duration }]}
+      />
       {icon ? <Icon name={icon} small color={foreground} /> : null}
-      <Text numberOfLines={1} style={{ fontSize, fontWeight: '600', color: foreground }}>
+      <Animated.Text numberOfLines={1} style={{ fontSize, fontWeight: '600', color: foreground, transitionProperty: 'color', transitionDuration: motion.press.duration }}>
         {label}
-      </Text>
+      </Animated.Text>
     </Press>
   );
 }

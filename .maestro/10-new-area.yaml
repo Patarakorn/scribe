@@ -19,11 +19,21 @@ name: 10-new-area
 
 - tapOn:
     id: new-area
+# Create Area is off until the Area has a name.
+- assertVisible:
+    id: area-create
+    enabled: false
 - tapOn:
     id: area-name
 - inputText: 'Recipes'
+- assertVisible:
+    id: area-create
+    enabled: true
 - tapOn:
     id: emoji-button
+# The last cell opens the emoji keyboard, for any emoji beyond the suggestions.
+- assertVisible:
+    id: emoji-more
 - tapOn:
     id: emoji-1
 - tapOn: 'Sketch'

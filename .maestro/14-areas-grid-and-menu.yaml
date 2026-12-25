@@ -21,6 +21,8 @@ name: 14-areas-grid-and-menu
 - assertVisible: 'Delete Area'
 - tapOn:
     id: area-menu-emoji-1
+- assertVisible:
+    id: area-menu-emoji-more
 - tapOn:
     id: area-menu-name
 - inputText: ' plans'

@@ -1,7 +1,6 @@
-import * as Haptics from 'expo-haptics';
-import { Pressable } from 'react-native';
 import Animated, { cubicBezier } from 'react-native-reanimated';
 
+import { Press } from '@/components/press';
 import { useTheme } from '@/providers/theme';
 
 const KNOB_EASING = cubicBezier(0.2, 0.9, 0.3, 1.15);
@@ -12,16 +11,15 @@ type SwitchProps = { value: boolean; onChange: (next: boolean) => void; label: s
 export function Switch({ value, onChange, label, testID }: SwitchProps) {
   const { colors, reduceMotion } = useTheme();
   return (
-    <Pressable
+    <Press
+      haptic
+      flashRadius={16}
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
       hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}
       testID={testID}
-      onPress={() => {
-        if (process.env.EXPO_OS === 'ios') Haptics.selectionAsync();
-        onChange(!value);
-      }}>
+      onPress={() => onChange(!value)}>
       <Animated.View
         style={{
           width: 51,
@@ -48,6 +46,6 @@ export function Switch({ value, onChange, label, testID }: SwitchProps) {
           }}
         />
       </Animated.View>
-    </Pressable>
+    </Press>
   );
 }

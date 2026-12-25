@@ -178,7 +178,7 @@ export default function AreaDetail() {
       <NavBar title={area.name} height={frame.top(NAV_HEIGHT)} scrollY={scrollY} />
       {backButton}
       {/* Asking about an Area arrives with Ask (M3); until then the button is drawn but does nothing. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(102), alignItems: 'center' }}>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(97), alignItems: 'center' }}>
         <Glass radius={22} accessible accessibilityRole="button" accessibilityLabel={`Ask about ${area.name}`} accessibilityState={{ disabled: true }} style={{ height: 44, paddingLeft: 14, paddingRight: 18, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon name="search" size={18} color={colors.t1} />
           <Text style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>Ask about {area.name}</Text>

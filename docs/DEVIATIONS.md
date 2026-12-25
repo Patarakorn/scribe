@@ -244,6 +244,29 @@ The M2 migration was pushed, `capture` and the workers were redeployed, then `no
 
 Not run on hosted: Regenerate (four pictures in one call) and the ten-a-day limit. Both are covered by the worker and function tests with the stand-in model.
 
+## Interface fixes after M2 (25 Dec 2026)
+
+Four changes Perce asked for after using the M2 build. Each was agreed before it was built.
+
+### Where the app now differs from the boards
+
+| Topic | Board | App (agreed) |
+| --- | --- | --- |
+| Tab bar | A glass pill drawn by the app, with a fixed highlight behind the current tab | The system tab bar. On iOS 26 its glass selection slides between tabs and can be dragged, and Capture is its own glass circle to the right. It sits 5 pt lower and 5 pt further in than the drawn bar; the composer, toasts, cards and the "Ask about…" pill moved down 5 pt with it, so the 12 pt gap above the bar is the same. Icons only, as on the board. It still steps back while the capture sheet is open or the keyboard is up. On iOS 18 it is the classic bar on a dark material, with Capture as a fifth item |
+| Press feedback | Scale to 0.955 and brighten | Scale to 0.955 and a white flash (18%, gone in 0.3 s). Interactive Liquid Glass buttons keep the system's own reaction and get no second flash |
+| Area emoji | Fourteen choices in the New Area sheet, six in the long-press menu | The same suggestions (thirteen and four, plus the one in use), and a last cell that opens the system emoji keyboard for any emoji |
+| Main button on a sheet | Greyed out until its field has something in it | The same rule, now with a 160 ms colour change between the two states. Save, Create Area and Sign in already followed it |
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | Capture is a tab in name only: a trigger with the search role and `disabled`, whose `tabPress` opens the capture sheet. `src/app/(tabs)/capture.tsx` only redirects to Ask. | The system draws a search-role tab as a separate circle (iOS 26.1 and later). A disabled tab still reports the tap but is never selected. |
+| 2 | `useFrame` reads the safe area of the whole screen from a `FrameProvider` above the tabs. | Inside the tabs the system adds the tab bar to the bottom safe area and takes it away when the bar hides, which moved everything measured from the bottom edge by 49 pt. |
+| 3 | The emoji keyboard comes from a local Expo module, `modules/emoji-keyboard` (Swift): a text field that is never seen and asks for the emoji input mode. It reports a key only when it is one emoji. | iOS has no emoji picker for apps and no keyboard type for emoji. `isSingleEmoji` in `packages/shared` checks the value again before it is saved. |
+| 4 | `.gitignore` ignores `/ios/` and `/android/` at the root only. | The module keeps its Swift files in its own `ios/` folder, which the old rule hid from git and from the build fingerprint. |
+| 5 | The bar is hidden for the keyboard from the keyboard's position (`useReanimatedKeyboardAnimation`), and not before 0.7 s after the tabs arrive. | After sign-in the Ask field takes focus within a tenth of a second, while the tabs are still sliding in, and the system bar drops a hide that lands during that slide (found with the screen tests on a Release build; a Debug build is slow enough to miss it). |
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

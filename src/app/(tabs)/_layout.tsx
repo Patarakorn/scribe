@@ -1,17 +1,30 @@
 import { usePathname } from 'expo-router';
-import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
+import { NativeTabs } from 'expo-router/native-tabs';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { useAnimatedReaction } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { NewAreaSheet } from '@/components/areas/new-area-sheet';
 import { BatchCard } from '@/components/capture/batch-card';
 import { CaptureSheet } from '@/components/capture/capture-sheet';
 import { CardSlot, ReviewCard } from '@/components/capture/review-card';
 import { PortalHost } from '@/components/portal';
-import { TabBar, TABS } from '@/components/tab-bar';
 import { ToastHost } from '@/components/toast';
+import { FrameProvider } from '@/lib/frame';
 import { layout } from '@/lib/tokens';
-import { CaptureProvider } from '@/providers/capture';
+import { CaptureProvider, useCapture } from '@/providers/capture';
+import { useTheme } from '@/providers/theme';
 
-const AREA_TOAST_LIFT = 156;
+const AREA_TOAST_LIFT = 151;
+
+/**
+ * How long after the tabs arrive the bar may first be hidden for the keyboard. The system bar drops a
+ * hide that lands while the tabs are still sliding in from sign-in, where the Ask field takes focus
+ * within a tenth of a second; the slide is over well before this.
+ */
+const ARRIVAL = 700;
 
 /** Everything that floats over the tabs, back to front. */
 function Overlays() {
@@ -23,7 +36,6 @@ function Overlays() {
   const lift = onAsk ? layout.toast.liftAsk : inArea ? AREA_TOAST_LIFT : layout.toast.lift;
   return (
     <>
-      <TabBar />
       <CardSlot lift={lift}>
         <ReviewCard />
         <BatchCard lift={lift} />
@@ -37,19 +49,89 @@ function Overlays() {
   );
 }
 
+/**
+ * True while any of the on-screen keyboard is on screen. It follows the keyboard's own position, not
+ * the show and hide events: after sign-in the tabs arrive with the keyboard already up and focus
+ * passing from one field to the next, and the events for that do not say where the keyboard ends up.
+ * With a hardware keyboard nothing rises, and the bar stays.
+ */
+function useKeyboardUp() {
+  const { progress } = useReanimatedKeyboardAnimation();
+  const [up, setUp] = useState(false);
+  useAnimatedReaction(
+    () => progress.get() > 0,
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setUp, now);
+    },
+  );
+  return up;
+}
+
+/**
+ * The system tab bar: on iOS 26 a glass pill whose selection slides and can be dragged, with
+ * Capture as its own circle to the right. Capture is a tab only in name. It is never selected;
+ * a tap on it opens the capture sheet. The bar steps back while the sheet is open and while the
+ * keyboard is up (PRD 6.1): the iOS 26 keyboard is glass, and the bar would show through it.
+ */
+function Bar() {
+  const { colors } = useTheme();
+  const { sheetOpen, openSheet } = useCapture();
+  const keyboardSeen = useKeyboardUp();
+  const [arrived, setArrived] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setArrived(true), ARRIVAL);
+    return () => clearTimeout(timer);
+  }, []);
+  const keyboardUp = keyboardSeen && arrived;
+  return (
+    <NativeTabs
+      tintColor={colors.accent}
+      minimizeBehavior="never"
+      hidden={sheetOpen || keyboardUp}
+      // Before iOS 26 the bar would go clear over screens it cannot see scrolling, with icons drawn
+      // straight on the content. iOS 26 draws its own glass and ignores both.
+      blurEffect="systemChromeMaterialDark"
+      disableTransparentOnScrollEdge>
+      <NativeTabs.Trigger name="index" testID="tab-ask" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon sf="magnifyingglass" />
+        <NativeTabs.Trigger.Label hidden>Ask</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="areas" testID="tab-areas" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon sf="square.on.square" />
+        <NativeTabs.Trigger.Label hidden>Areas</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="reminders" testID="tab-reminders" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon sf="checkmark.square" />
+        <NativeTabs.Trigger.Label hidden>Reminders</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="profile" testID="tab-profile" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon sf="person" />
+        <NativeTabs.Trigger.Label hidden>Profile</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger
+        name="capture"
+        role="search"
+        disabled
+        testID="capture-button"
+        accessibilityLabel="Capture"
+        listeners={{ tabPress: () => openSheet() }}>
+        <NativeTabs.Trigger.Icon sf="plus" />
+        {/* Without this, the classic bar (before iOS 26) prints the route's name under the "+". */}
+        <NativeTabs.Trigger.Label hidden>Capture</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
+  );
+}
+
 export default function TabsLayout() {
   return (
-    <CaptureProvider>
-      <Tabs>
-        <TabSlot />
-        <Overlays />
-        {/* Declares the four routes. The visible bar is TabBar above. */}
-        <TabList style={{ display: 'none' }}>
-          {TABS.map((tab) => (
-            <TabTrigger key={tab.name} name={tab.name} href={tab.href} />
-          ))}
-        </TabList>
-      </Tabs>
-    </CaptureProvider>
+    <FrameProvider>
+      <CaptureProvider>
+        <View style={{ flex: 1 }}>
+          <Bar />
+          <Overlays />
+        </View>
+      </CaptureProvider>
+    </FrameProvider>
   );
 }

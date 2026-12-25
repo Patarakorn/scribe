@@ -16,7 +16,7 @@ export function MediaView({ detail, areas, onOpenOriginal }: { detail: SaveDetai
   const picture = savePicture(detail);
   return (
     <View testID="media-view">
-      <Press onPress={onOpenOriginal} brighten={false} accessibilityRole="imagebutton" accessibilityLabel="Open full screen" testID="media-open">
+      <Press onPress={onOpenOriginal} flashRadius={0} accessibilityRole="imagebutton" accessibilityLabel="Open full screen" testID="media-open">
         <Picture bucket={picture?.bucket ?? 'originals'} path={picture?.path} style={{ height: 480 }} />
       </Press>
       <View style={{ paddingVertical: 22, paddingHorizontal: 24 }}>

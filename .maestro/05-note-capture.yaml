@@ -21,6 +21,9 @@ name: 05-note-capture
 - tapOn:
     id: source-note
 - assertVisible: 'Write a note'
+- assertVisible:
+    id: text-save
+    enabled: false
 - tapOn:
     id: note-input
 - inputText: 'Study for the algorithms exam on Friday'
@@ -30,6 +33,9 @@ name: 05-note-capture
 - tapOn:
     id: source-note
 - assertVisible: 'Study for the algorithms exam on Friday'
+- assertVisible:
+    id: text-save
+    enabled: true
 - tapOn:
     id: text-save
 

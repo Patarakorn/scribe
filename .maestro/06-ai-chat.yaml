@@ -7,9 +7,16 @@ name: 06-ai-chat
 - tapOn:
     id: source-chat
 - assertVisible: 'Add an AI chat'
+# The white button is off until the field has something in it, on every sheet.
+- assertVisible:
+    id: text-save
+    enabled: false
 - tapOn:
     id: chat-input
 - inputText: "User: How do I deploy an agent safely\nAssistant: Start with a small durable function and add checks."
+- assertVisible:
+    id: text-save
+    enabled: true
 - tapOn:
     id: text-save
 - extendedWaitUntil:
