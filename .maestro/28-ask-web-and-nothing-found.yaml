@@ -7,27 +7,36 @@ name: 28-ask-web-and-nothing-found
     env:
       QUESTION: 'is a rail pass worth it for five days in Tokyo?'
 
-# What the saves say, then what goes beyond them, each under its own label.
-- assertVisible: 'Your rail pass PDF only covers the national pass.*'
+# The end of the answer: what the web says, under its own label, as rows that open the page.
+- assertVisible: 'From the web'
+- assertVisible: 'Rail pass or pay as you go\? A fare comparison, railfare.example'
+- assertVisible: '.*tokyotransit.example'
+
+# Above it: what goes beyond the saves, under its own label.
 - scrollUntilVisible:
     element: 'Not from your saves'
-    direction: DOWN
+    direction: UP
     centerElement: true
-- assertVisible: 'Rail passes: what each one covers'
 - assertVisible: 'For five days inside Tokyo, a prepaid transit card.*'
+
+# And first, what the saves say.
 - scrollUntilVisible:
-    element: 'From the web'
-    direction: DOWN
+    element:
+      id: thinking-row
+    direction: UP
     centerElement: true
-- assertVisible: 'Rail pass or pay as you go\? A fare comparison'
-- assertVisible: 'railfare.example'
-- assertVisible: 'tokyotransit.example'
+- assertVisible: 'Your rail pass PDF only covers the national pass.*'
+- tapOn:
+    id: thinking-row
+- assertVisible: 'Searching your saves.*'
+- assertVisible: 'Searching the web.*'
+- assertVisible: '.*2 results'
 - tapOn:
     id: thinking-row
 - scrollUntilVisible:
-    element: 'Searching the web'
-    direction: UP
-- assertVisible: '2 results'
+    element: 'Rail passes: what each one covers, .*'
+    direction: DOWN
+    centerElement: true
 
 # A question with no answer anywhere in the saves.
 - tapOn:

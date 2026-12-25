@@ -47,9 +47,7 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 # @generated expo skills start
-.agents/skills/ai-sdk
 .agents/skills/expo-sqlite
-.claude/skills/ai-sdk
 .claude/skills/expo-sqlite
 # @generated expo skills end
 

@@ -99,7 +99,7 @@ Deno.test('chat: answers the Tokyo question with steps, text and the cards of PR
   assertEquals(places.meta, '6 places');
   assertEquals(places.rows.length, 4);
   assertEquals(places.rows[0], { name: 'Sushi Nami', neighborhood: 'Yurakucho, under the tracks', lat: 35.6751, lng: 139.7633 });
-  assertEquals([first.item_id, first.title, first.meta], [TOKYO1, 'Six counters worth the wait in Tokyo', 'Travel · Reel']);
+  assertEquals([first.item_id, first.title, first.meta], [TOKYO1, 'Six counters worth the wait in Tokyo', '✈️ Travel · Reel']);
   assertEquals(second.item_id, TOKYO2);
   assert(typeof answer.thought === 'number' && answer.thought >= 1);
   assertFalse(answer.stopped);
@@ -287,8 +287,8 @@ Deno.test('chat: answers a video question with a media card at a moment', async 
   assertEquals(answer.order, ['text', 'media', 'save', 'save']);
   const media = answer.cards[0];
   assertEquals([media.item_id, media.at_seconds, media.source_url, media.duration_seconds], [HARNESS, 134, 'https://youtube.com/watch?v=h4rness', 840]);
-  assertEquals(answer.cards[1].meta, 'Building · Video');
-  assertEquals(answer.cards[2].meta, 'Building · Chat');
+  assertEquals(answer.cards[1].meta, '🛠️ Building · Video');
+  assertEquals(answer.cards[2].meta, '🛠️ Building · Chat');
   assert(BUILDING.length > 0);
 });
 

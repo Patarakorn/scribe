@@ -483,7 +483,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
       emit(part);
     } else if (!failed) {
       // An answer that rests on saves but shows none gets the rows of the saves it read.
-      const fallback = [...run.read.values()].slice(0, 3).map((save: Save): Card => ({ kind: 'save', item_id: save.id, title: save.title, meta: saveMeta(save.areas, save.type), type: save.type, thumb_path: save.thumb_path }));
+      const fallback = [...run.read.values()].slice(0, 3).map((save: Save): Card => ({ kind: 'save', item_id: save.id, title: save.title, meta: saveMeta(save.area_tags, save.type), type: save.type, thumb_path: save.thumb_path }));
       show(flow.finish(fallback));
     }
     if (failed || (!stopped && !wrote())) {

@@ -7,11 +7,10 @@ name: 35-ask-photo-and-dictation
 # A photo for this question only.
 - tapOn:
     id: add-context
-- scrollUntilVisible:
-    element: 'A photo or screenshot'
-    direction: DOWN
-- assertVisible: 'This question only'
-- tapOn: 'A photo or screenshot'
+- assertVisible: 'A photo or screenshot, This question only'
+- tapOn:
+    id: context-photo
+- assertVisible: 'Done, 1 added'
 - tapOn:
     id: context-done
 - assertVisible: 'Photo, this question only'
@@ -38,7 +37,12 @@ name: 35-ask-photo-and-dictation
 - tapOn:
     id: send-button
 - extendedWaitUntil:
+    notVisible: 'Stop'
+    timeout: 40000
+- extendedWaitUntil:
     visible:
       id: answer-actions
-    timeout: 30000
-- assertVisible: 'Your PM interview guide, in one place'
+    timeout: 10000
+- scrollUntilVisible:
+    element: 'Your PM interview guide, in one place.*'
+    direction: UP

@@ -69,7 +69,7 @@ export function MediaCard({ card, onOpen }: { card: MediaCardData; onOpen: (item
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingHorizontal: 14, paddingBottom: 12 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={2} style={{ fontSize: 15.5, fontWeight: '600', lineHeight: 19.5, color: colors.t1 }}>
+          <Text numberOfLines={1} style={{ fontSize: 15.5, fontWeight: '600', color: colors.t1 }}>
             {card.title}
           </Text>
           <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>

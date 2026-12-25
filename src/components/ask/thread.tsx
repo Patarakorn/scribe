@@ -128,6 +128,11 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
     return () => clearTimeout(timer);
   }, [asked]);
 
+  // A past conversation opens where it was left, at its end.
+  useEffect(() => {
+    if (opening) following.current = true;
+  }, [opening]);
+
   // The keyboard coming up shortens the thread; what was being read at the end stays in view.
   useEffect(() => {
     if (following.current) scroll.current?.scrollToEnd({ animated: true });

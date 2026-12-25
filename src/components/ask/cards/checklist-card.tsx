@@ -36,7 +36,9 @@ export function ChecklistCard({ card }: { card: ChecklistCardData }) {
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, fontWeight: '600', color: colors.t1 }}>
           {card.title}
         </Text>
-        <Text style={[{ fontSize: 13, color: colors.t3 }, tabular]}>{checklistCount(rows)}</Text>
+        <Text testID="checklist-count" style={[{ fontSize: 13, color: colors.t3 }, tabular]}>
+          {checklistCount(rows)}
+        </Text>
       </View>
       {rows.map((row) => (
         <Press

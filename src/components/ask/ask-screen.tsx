@@ -18,7 +18,7 @@ import { PermissionSheet } from '@/components/save/permission-sheet';
 import { Viewer } from '@/components/save/viewer';
 import { LargeTitle } from '@/components/text';
 import { useStarters } from '@/lib/ask';
-import { needsLocation } from '@/lib/ask-logic';
+import { needsLocation, startersKey } from '@/lib/ask-logic';
 import { firstName } from '@/lib/auth-logic';
 import { isOnline, isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { E2E } from '@/lib/env';
@@ -96,7 +96,9 @@ export function AskScreen() {
 
   const hasThread = turns.length > 0 || state.opening;
   const hasSaves = library.items.length > 0;
-  const starters = useStarters(userId, libraryReady && hasSaves);
+  // Asked for again when the newest read save changes, so the first save's questions arrive with it.
+  const madeFrom = libraryReady ? startersKey(library.items) : null;
+  const starters = useStarters(userId, madeFrom);
 
   // The name is shown once the profile has answered, so it never flickers from one name to another.
   const greetingReady = !profile.isPending;
@@ -133,7 +135,7 @@ export function AskScreen() {
           { label: 'Save your first thing with +', onPress: openSheet },
           { label: HELP, onPress: () => void ask(HELP) },
         ]
-      : starters.isPending
+      : madeFrom !== null && starters.isPending
         ? []
         : starters.data && starters.data.length > 0
           ? starters.data.map((chip: StarterChip) => ({ label: `${chip.emoji} ${chip.label}`.trim(), onPress: () => void ask(chip.question) }))

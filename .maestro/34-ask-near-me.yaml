@@ -36,21 +36,25 @@ name: 34-ask-near-me
       id: answer-actions
     timeout: 40000
 
+# The end of the answer: the save the places come from.
+- assertVisible: 'Six counters worth the wait in Tokyo, .*'
+
+# The near card: the closest first, each with its distance.
+- scrollUntilVisible:
+    element: '1\. Sushi Nami.* m'
+    direction: UP
+    centerElement: true
+- assertVisible:
+    id: card-near
+
+# How it got there.
+- scrollUntilVisible:
+    element:
+      id: thinking-row
+    direction: UP
+    centerElement: true
 - assertVisible: 'The closest place you saved is Sushi Nami.*'
 - tapOn:
     id: thinking-row
-- assertVisible: 'Checking where you are'
-- assertVisible: 'Measuring distance'
-- tapOn:
-    id: thinking-row
-- scrollUntilVisible:
-    element:
-      id: card-near
-    direction: DOWN
-    centerElement: true
-- assertVisible: 'Sushi Nami'
-- assertVisible: '.* m'
-- scrollUntilVisible:
-    element: 'Six counters worth the wait in Tokyo'
-    direction: DOWN
-    centerElement: true
+- assertVisible: 'Checking where you are.*'
+- assertVisible: 'Measuring distance.*'

@@ -1,5 +1,6 @@
 # Types a question into Ask and sends it, then waits for the answer to finish.
 #   - runFlow: { file: common/ask.yaml, env: { QUESTION: 'where should I eat in Tokyo' } }
+# The thread follows the answer as it is written, so afterwards the end of the answer is on screen.
 appId: com.percemato.scribe
 ---
 - tapOn:
@@ -7,7 +8,12 @@ appId: com.percemato.scribe
 - inputText: ${QUESTION}
 - tapOn:
     id: send-button
+# The round button reads "Stop" while the answer is being written, and "Send" again once it is whole.
+# (An earlier answer's actions may still be on screen, so they cannot say when this one is done.)
+- extendedWaitUntil:
+    notVisible: 'Stop'
+    timeout: 40000
 - extendedWaitUntil:
     visible:
       id: answer-actions
-    timeout: 30000
+    timeout: 10000

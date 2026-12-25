@@ -11,7 +11,7 @@ import { PrimaryButton } from '@/components/primary-button';
 import { Label } from '@/components/save/parts';
 import { Sheet } from '@/components/sheet';
 import { Thumb } from '@/components/thumb';
-import { contextDoneLabel, hasChip } from '@/lib/ask-logic';
+import { contextDoneLabel, hasChip, recentSaves } from '@/lib/ask-logic';
 import { pickQuestionPhoto } from '@/lib/ask-photo';
 import { layout } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
@@ -20,7 +20,7 @@ import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 /** How many recent saves "About something specific" offers. */
-const RECENT = 3;
+const RECENT = 2;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 function Heading({ children, tight = false }: { children: string; tight?: boolean }) {
@@ -85,7 +85,7 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
   const chips = state.chips;
   const toggle = (chip: ContextChip) => store.toggleChip(chip);
 
-  const recent = library.items.filter((item) => item.status === 'ready' && item.title).slice(0, RECENT);
+  const recent = recentSaves(library.items, RECENT);
   // A save set from "Ask about this" stays listed, so it can be taken off here too.
   const chosen = chips.find((chip) => chip.kind === 'item');
   const chosenElsewhere = chosen && chosen.kind === 'item' && !recent.some((item) => item.id === chosen.id) ? chosen : null;
@@ -107,7 +107,7 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
       <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.2, color: colors.t1, paddingHorizontal: 4 }}>
         Add context
       </Text>
-      <ScrollView style={{ maxHeight: height * 0.58 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ maxHeight: height * 0.64 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {library.areas.length > 0 ? (
           <>
             <Heading>In an Area</Heading>

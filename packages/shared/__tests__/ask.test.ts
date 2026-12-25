@@ -147,7 +147,7 @@ describe('what the model may show', () => {
 });
 
 describe('source labels', () => {
-  const save: Card = { kind: 'save', item_id: id(1), title: 'Rail passes: what each one covers', meta: 'Travel · Document', type: 'document', thumb_path: null };
+  const save: Card = { kind: 'save', item_id: id(1), title: 'Rail passes: what each one covers', meta: '✈️ Travel · Document', type: 'document', thumb_path: null };
   const sources = [
     { title: 'Rail pass or pay as you go? A fare comparison', url: 'https://railfare.example/compare' },
     { title: 'Getting around Tokyo: transit cards explained', url: 'https://www.tokyotransit.example/cards' },
@@ -308,8 +308,9 @@ describe('the thinking timeline', () => {
 
 describe('cards', () => {
   it('writes a save’s caption as Areas, then type', () => {
-    expect(saveMeta(['Travel'], 'reel')).toBe('Travel · Reel');
-    expect(saveMeta(['Travel', 'Fun'], 'chat')).toBe('Travel, Fun · Chat');
+    expect(saveMeta([{ name: 'Travel', emoji: '✈️' }], 'reel')).toBe('✈️ Travel · Reel');
+    expect(saveMeta([{ name: 'Travel', emoji: '✈️' }, { name: 'Fun', emoji: '🎈' }], 'chat')).toBe('✈️ Travel, 🎈 Fun · Chat');
+    expect(saveMeta([{ name: 'Travel', emoji: '' }], 'reel')).toBe('Travel · Reel');
     expect(saveMeta([], 'document')).toBe('Document');
   });
 

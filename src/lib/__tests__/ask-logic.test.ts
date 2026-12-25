@@ -12,6 +12,8 @@ import {
   pillTitle,
   placeholderFor,
   readEvents,
+  recentSaves,
+  startersKey,
   stoppedMessage,
   threadView,
   toggleChip,
@@ -19,7 +21,7 @@ import {
 } from '@/lib/ask-logic';
 import type { Card, Chip } from '@scribe/shared/ask';
 
-const save: Card = { kind: 'save', item_id: 'i1', title: 'Six counters worth the wait in Tokyo', meta: 'Travel · Reel', type: 'reel', thumb_path: null };
+const save: Card = { kind: 'save', item_id: 'i1', title: 'Six counters worth the wait in Tokyo', meta: '✈️ Travel · Reel', type: 'reel', thumb_path: null };
 const user = (id: string, text: string): AskMessage => ({ id, role: 'user', parts: [{ type: 'text', text }] });
 const step = (id: string, label: string, detail: string | null = null) => ({ type: 'data-step', id, data: { icon: 'search', label, detail } });
 const bot = (id: string, parts: AskMessage['parts']): AskMessage => ({ id, role: 'assistant', parts });
@@ -222,5 +224,39 @@ describe('reading the answer as it arrives', () => {
     expect(stopped.parts.at(-1)).toEqual({ type: 'data-stopped', data: {} });
     expect(stoppedMessage(stopped, 'x')).toBe(stopped);
     expect(stoppedMessage(null, 'x')).toEqual({ id: 'x', role: 'assistant', parts: [{ type: 'data-stopped', data: {} }] });
+  });
+});
+
+describe('starter questions', () => {
+  const item = (id: string, status: string, captured_at: string) => ({ id, status, captured_at });
+
+  it('are not asked for while no save has been read', () => {
+    expect(startersKey([])).toBeNull();
+    expect(startersKey([item('a', 'processing', '2026-12-20T10:00:00Z'), item('b', 'failed', '2026-12-19T10:00:00Z')])).toBeNull();
+  });
+
+  it('are asked for again when the newest read save changes', () => {
+    const first = startersKey([item('a', 'processing', '2026-12-21T10:00:00Z'), item('b', 'ready', '2026-12-19T10:00:00Z')]);
+    expect(first).toBe('b');
+    // The save that was being read is ready now: the answer from before is out of date.
+    expect(startersKey([item('a', 'ready', '2026-12-21T10:00:00Z'), item('b', 'ready', '2026-12-19T10:00:00Z')])).toBe('a');
+    // Order in the list does not matter, and a deleted newest save falls back to the one before.
+    expect(startersKey([item('b', 'ready', '2026-12-19T10:00:00Z'), item('a', 'ready', '2026-12-21T10:00:00Z')])).toBe('a');
+    expect(startersKey([item('b', 'ready', '2026-12-19T10:00:00Z')])).toBe('b');
+  });
+});
+
+describe('the saves offered in Add context', () => {
+  const item = (id: string, status: string, captured_at: string, title: string | null = id) => ({ id, status, captured_at, title });
+
+  it('are the newest read saves, wherever they sit in the list', () => {
+    // A save made in this session is added at the end of the cached library.
+    const items = [item('lecture', 'ready', '2026-12-25T18:15:00Z'), item('concert', 'ready', '2026-12-19T03:00:00Z'), item('note', 'ready', '2026-12-25T18:22:00Z')];
+    expect(recentSaves(items, 2).map((save) => save.id)).toEqual(['note', 'lecture']);
+  });
+
+  it('leave out a save that is still being read or has no title', () => {
+    const items = [item('reading', 'processing', '2026-12-26T10:00:00Z'), item('untitled', 'ready', '2026-12-26T09:00:00Z', null), item('ready', 'ready', '2026-12-20T09:00:00Z')];
+    expect(recentSaves(items, 2).map((save) => save.id)).toEqual(['ready']);
   });
 });

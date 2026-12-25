@@ -7,22 +7,23 @@ name: 27-ask-media
     env:
       QUESTION: 'that YouTube video on agent harnesses'
 
-- assertVisible: 'Here is the talk you saved on Dec 15.*'
+# The end of the answer: the chat you saved about the same talk.
+- assertVisible: 'Permissions: prompt or harness\?, .*'
+- assertVisible: '.*Building · Chat'
+
+# The media card: picture, where the answer is in the video, and a jump to it.
 - scrollUntilVisible:
     element:
-      id: card-media
-    direction: DOWN
+      id: media-play
+    direction: UP
     centerElement: true
 - assertVisible: 'What an agent harness actually does'
 - assertVisible: 'Video · saved Dec 15'
+- assertVisible: 'At 2:14 of 14:00'
 - assertVisible: 'Jump to 2:14'
-- assertVisible:
-    id: media-play
 - scrollUntilVisible:
-    element: 'Permissions: prompt or harness\?'
-    direction: DOWN
-    centerElement: true
-- assertVisible: 'Building · Chat'
+    element: 'Here is the talk you saved on Dec 15.*'
+    direction: UP
 
 # A second question in the same thread.
 - runFlow:
@@ -31,6 +32,6 @@ name: 27-ask-media
       QUESTION: 'show me that push day workout'
 - scrollUntilVisible:
     element: 'Jump to 0:12'
-    direction: DOWN
+    direction: UP
     centerElement: true
 - assertVisible: 'A 25-minute push day with two dumbbells'

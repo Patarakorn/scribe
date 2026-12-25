@@ -533,7 +533,7 @@ const shortDay = (key) => (saved(key).day === 'Today' ? 'today' : saved(key).day
 const stepPart = (icon, label, detail) => ({ icon, label, detail });
 const text = (value) => ({ type: 'text', text: value });
 const cards = {
-  save: (key) => ({ kind: 'save', item_id: itemId(key), title: saved(key).title, meta: `${areaOf(key).name} · ${TYPE_LABELS[saved(key).type]}`, type: saved(key).type, thumb_path: thumbOf(key) }),
+  save: (key) => ({ kind: 'save', item_id: itemId(key), title: saved(key).title, meta: `${areaOf(key).emoji} ${areaOf(key).name} · ${TYPE_LABELS[saved(key).type]}`, type: saved(key).type, thumb_path: thumbOf(key) }),
   label: (value) => ({ kind: 'label', text: value }),
   places: (key) => {
     const all = places.filter((entry) => entry.item_id === itemId(key));

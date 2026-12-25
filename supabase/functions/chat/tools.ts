@@ -76,6 +76,8 @@ export type Save = {
   duration_seconds: number | null;
   area_ids: string[];
   areas: string[];
+  /** The same Areas as their chips read: emoji and name. */
+  area_tags: { name: string; emoji: string }[];
   places: Place[];
   list: { id: string; text: string; done: boolean }[];
   /** Only read when the model asks for the save's content. */
@@ -177,6 +179,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
           duration_seconds: number(item.duration_seconds),
           area_ids: areaIds,
           areas: areaIds.map((areaId) => areaById.get(areaId)!.name),
+          area_tags: areaIds.map((areaId) => ({ name: areaById.get(areaId)!.name, emoji: areaById.get(areaId)!.emoji })),
           places: places.rows
             .filter((place) => place.item_id === id)
             .map((place) => ({ id: String(place.id), name: String(place.name), neighborhood: text(place.neighborhood), note: text(place.note), lat: number(place.lat), lng: number(place.lng) })),
@@ -201,7 +204,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     return run.library;
   }
 
-  const saveCard = (save: Save): Card => ({ kind: 'save', item_id: save.id, title: save.title, meta: saveMeta(save.areas, save.type), type: save.type, thumb_path: save.thumb_path });
+  const saveCard = (save: Save): Card => ({ kind: 'save', item_id: save.id, title: save.title, meta: saveMeta(save.area_tags, save.type), type: save.type, thumb_path: save.thumb_path });
 
   function card(spec: CardSpec, found: Map<string, Save>): Card | null {
     if (spec.kind === 'label') return { kind: 'label', text: spec.text };

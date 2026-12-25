@@ -4,7 +4,7 @@ name: 29-ask-add-context
 - runFlow: common/open-ask-demo.yaml
 - tapOn: 'explore your memory'
 
-# The sheet and its four groups.
+# The sheet and its groups.
 - tapOn:
     id: add-context
 - assertVisible: 'Add context'
@@ -40,8 +40,8 @@ name: 29-ask-add-context
       QUESTION: 'what was on my grocery list?'
 - scrollUntilVisible:
     element:
-      id: card-checklist
-    direction: DOWN
+      id: checklist-count
+    direction: UP
     centerElement: true
 
 # Outside them: Tokyo is in Travel, so nothing comes back.
@@ -65,6 +65,6 @@ name: 29-ask-add-context
       QUESTION: 'where should I eat in Tokyo'
 - scrollUntilVisible:
     element:
-      id: card-places
-    direction: DOWN
+      id: places-more
+    direction: UP
     centerElement: true

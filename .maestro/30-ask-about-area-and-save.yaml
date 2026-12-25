@@ -22,10 +22,11 @@ name: 30-ask-about-area-and-save
 - tapOn:
     id: tab-areas
 - tapOn:
-    id: back-button
+    id: area-back
 - tapOn:
     id: area-fun
-- tapOn: 'Hot pot night: the shopping list'
+- tapOn:
+    id: save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
 - tapOn:
     id: ask-about-this
 - assertVisible:
@@ -38,6 +39,6 @@ name: 30-ask-about-area-and-save
       QUESTION: 'what do I need to buy?'
 - scrollUntilVisible:
     element:
-      id: card-checklist
-    direction: DOWN
+      id: checklist-count
+    direction: UP
     centerElement: true

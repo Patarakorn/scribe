@@ -15,8 +15,9 @@ const fine = (...answers: Answer[]) => answers.every((answer) => !answer.error);
 
 // ------------------------------------------------------------------ starter chips
 
-export function useStarters(userId: string | undefined, hasSaves: boolean) {
-  return useQuery({ queryKey: ['starters', userId], enabled: Boolean(userId) && hasSaves, queryFn: fetchStarters, staleTime: 10 * 60_000 });
+/** `madeFrom` is `startersKey` of the library: null until a save has been read, and new when the newest one changes. */
+export function useStarters(userId: string | undefined, madeFrom: string | null) {
+  return useQuery({ queryKey: ['starters', userId, madeFrom], enabled: Boolean(userId) && madeFrom !== null, queryFn: fetchStarters, staleTime: 10 * 60_000 });
 }
 
 // ------------------------------------------------------------------ conversations

@@ -12,10 +12,10 @@ name: 32-ask-stop-and-error
 - extendedWaitUntil:
     visible: 'Your interview prep.*'
     timeout: 20000
-- tapOn:
-    id: send-button
+- tapOn: 'Stop'
 - assertVisible:
     id: answer-actions
+- assertVisible: 'Send'
 - assertNotVisible: '.*kept the originals attached.'
 
 # With no connection the question fails, and Try again sends it once the connection is back.
@@ -36,12 +36,14 @@ name: 32-ask-stop-and-error
 - tapOn:
     id: try-again
 - extendedWaitUntil:
+    notVisible: 'Stop'
+    timeout: 40000
+- extendedWaitUntil:
     visible:
       id: answer-actions
-    timeout: 30000
+    timeout: 10000
 - assertNotVisible: 'Something went wrong.'
 - scrollUntilVisible:
     element: 'Also in Career'
-    direction: DOWN
-    centerElement: true
-- assertVisible: 'Your PM interview guide, in one place'
+    direction: UP
+- assertVisible: 'Your PM interview guide, in one place.*'

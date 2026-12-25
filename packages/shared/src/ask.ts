@@ -178,9 +178,11 @@ export type CardSpec = z.infer<typeof CardSpec>;
 export const PLACES_SHOWN = 4;
 export const NEAR_SHOWN = 3;
 
-export function saveMeta(areaNames: readonly string[], type: string): string {
+/** "✈️ Travel · Reel": the save's Areas as their chips read, then its type. */
+export function saveMeta(areas: readonly { name: string; emoji?: string | null }[], type: string): string {
   const kind = (ITEM_TYPES as readonly string[]).includes(type) ? typeLabel(type as ItemType) : '';
-  return [areaNames.join(', '), kind].filter(Boolean).join(' · ');
+  const names = areas.map((area) => `${area.emoji ?? ''} ${area.name}`.trim());
+  return [names.join(', '), kind].filter(Boolean).join(' · ');
 }
 
 const hhmm = (time: string | null) => (time ? time.slice(0, 5) : null);

@@ -247,6 +247,29 @@ export function needsLocation(text: string): boolean {
   return NEARBY.test(text);
 }
 
+/**
+ * What the starter questions were made from: the newest save that has been read. Null while there
+ * is none, and then they are not asked for. A new value means the ones on screen are out of date.
+ */
+export function startersKey(items: readonly { id: string; status: string; captured_at: string }[]): string | null {
+  let newest: { id: string; captured_at: string } | null = null;
+  for (const item of items) {
+    if (item.status === 'ready' && (!newest || item.captured_at > newest.captured_at)) newest = item;
+  }
+  return newest ? newest.id : null;
+}
+
+/**
+ * The newest saves that have been read, for "About something specific". The cached library is not
+ * kept in order: a save made in this session is added at its end.
+ */
+export function recentSaves<T extends { status: string; captured_at: string; title: string | null }>(items: readonly T[], count: number): T[] {
+  return items
+    .filter((item) => item.status === 'ready' && item.title)
+    .sort((a, b) => (a.captured_at < b.captured_at ? 1 : a.captured_at > b.captured_at ? -1 : 0))
+    .slice(0, count);
+}
+
 // ------------------------------------------------------------------ cards
 
 export function checklistCount(rows: readonly { done: boolean }[]): string {
