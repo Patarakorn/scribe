@@ -146,6 +146,104 @@ What it took to get there, and what is still true:
 - With these six Areas a grocery list has no obvious home. In two of the 46 runs the model was not sure enough of Fun to file there, and the card asked "Where should it go?" instead. The timing script counts a card that names an Area either way: filed, or a new Area put forward.
 - **Not done: the timing by hand in the app against the hosted project.** It needs the acceptance account's password typed into a build that talks to the production backend, which Claude does not do. The script makes the same calls the app makes. Perce checks it on his iPhone, with the real camera.
 
+## M2 Areas, save pages and Files
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17) | The list, thread and event views, Gallery and "Show as…" were listed as missing | Boards now exist for all of them, and the app follows them |
+| Event card | The event data had no organiser | The card has an organiser line. An optional `organizer` was added to the event data; the line is hidden when the flyer names none |
+| Profile | Files only | The board also shows facts, goals and notification switches. **M2 adds only the "{n} saves · {n} Areas" line and the Files section**; the rest belongs to later milestones |
+| Combine and Link, "Linked AI chat", pager across sources | M7 | Drawn in the design; not built until M7 |
+| Map in the List / Gallery / Map switch, "Ask about this", "Ask about {Area}" | Map is M8, Ask is M3 | Drawn and announced as unavailable, as in M1. Map shows only for Areas with places |
+| Video and recording Originals | Links are M5, recordings M6 | The poster, play button, scrubber and chapter chips are drawn; nothing plays yet, and a video shows no duration |
+| A save with places (the Tokyo reel) | Map is M8 | The prototype opens it on a map with numbered pins and a "Places" sheet, with "Article" in the bar. **Until M8 the app opens the article**, where the places are numbered blocks, and the bar has no "Map" button |
+
+### Decisions taken with Perce before the build
+
+1. Claude merges the M2 pull request once every check is green.
+2. "Remind me" sets a reminder in one tap, at the time Scribe suggested. Lists, editing and alerts stay in M4. The toast's "View" button waits for M4 too.
+3. "Regenerate cover" paints four new pictures. The first becomes the cover and all four sit under "Or choose one". (The prototype shows four crops of one picture.)
+4. Calendar access is write-only. The button becomes "In your calendar" and stays; the toast has no Undo and there is no "Removed from Calendar", because write-only access cannot remove an event.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | An Area's first picture is always one painting. Four are painted only when "Regenerate cover" is tapped on an Area that already has a cover, so "Or choose one" appears after that. | One picture costs a quarter of four, and a person who has not seen a cover yet has nothing to choose against. |
+| 2 | A save filed by hand into an Area with a plain cover, and an Area made when the saves of a deleted Area are re-filed, get their first cover through the `cover` action. Each counts as one of the day's ten generations. | The worker paints only for a save it has just read. Found by hand: adding a save to an empty Area left the cover plain for good. |
+| 3 | `capture` stores the phone's time zone on the profile at every save. | Nothing wrote `profiles.timezone`, so it stayed `UTC` and source lines and reminders were dated in UTC. Found by hand: a kicker read "Saved Dec 25" above "saved Dec 24". Saves made before the fix keep their old line. |
+| 4 | A rewrite keeps the article's lead picture. | The picture belongs to the save, not to one reading of it. Found by hand: a rewritten reel lost its picture. |
+| 5 | The event's venue is located on the phone by its street address first, then "venue, address", then the venue alone. | The venue's name in front of the address found nothing for the test flyer. |
+| 6 | In Files, a save with no file name is listed by its headline. The prototype does the same; the plan said "Screenshot, Dec 19". | Two screenshots from one day would otherwise read the same. |
+| 7 | "Show as…" needs no server call: the app changes `items.view` and writes the `corrections` row itself. The chips are the save's own view, "List" when it has actionables, and "Article". Turning an article into a thread or an event waits for a later milestone. | The data for those views already exists on the row; the M0 rules let the owner change it. |
+| 8 | The button in the glass bar flips the view for this visit only; "Show as…" is remembered. The bar offers "List" for any article that has actionables. | The board's bar button reads as a peek, the menu as a decision. |
+| 9 | Area → save is a standard stack push with the tab bar in place. Overlays (the long-press menu, the Share menu, the viewer, the gallery preview) are drawn through one `Portal` above the tab bar. | A native push keeps the back swipe. |
+| 10 | The glass bar and the title bar of an Area are drawn with the blur and gradient on every iOS version. The bar shows the full headline, cut by the bar's width. | As M1's item 11: a native Liquid Glass view cannot be faded in. |
+| 11 | Related shows up to four other saves from the save's first Area until M7 finds real relations. The list, thread and event views also show Related and Areas. | The prototype does the same. |
+| 12 | Old cover files are not deleted when a cover is replaced. | "Or choose one" can still point at them. A clean-up job belongs with account deletion (M9). |
+| 13 | The Original of a reel, video or article opens its link in the in-app browser. Files rows open the viewer only. The share sheet shares the headline, the dek and the source link as text. | Playback is M5 and M6. |
+| 14 | The local stand-in model writes an article from the words that came with a save, and a stand-in rewrite puts "With your note in mind: …" first. It paints covers from three stored sample pictures per style. | Local runs and screen tests need no key and give the same answer every time. A stand-in rewrite flattens a seeded article's blocks to paragraphs. |
+| 15 | `scripts/seed-demo.mjs` fills a third local account (`demo`) with the design's library: six Areas, 35 saves, with fixed ids. It refuses any address but this machine. Its pictures are the design file's own when `fixtures/design/` holds them (untracked) and stand-ins otherwise. | The screen tests and the side-by-side comparison need the boards' content. |
+| 16 | The hosted acceptance account's file is now `.acceptance-account.local` (was `.env.acceptance.local`). | Expo's dev bundler loads every `.env*` file in the project root, and that one broke the development bundle. |
+| 17 | New packages: `expo-calendar`, `expo-maps`, `expo-location`, `react-native-webview`, `expo-clipboard`, `@expo-google-fonts/newsreader`. The share sheet is React Native's own `Share`. | Calendar, the event card's map and locating its venue, PDF pages, Copy on code, the article serif. |
+| 18 | A PDF opens in a pager built on a web view. | PRD 6.11 asks for it; the design's viewer shows a text card for documents. Not drawn, built from existing pieces. |
+| 19 | Areas Scribe creates sort after the person's own. | So a new Area never pushes the person's order around. |
+| 20 | Delete Area is shown at once: the Area leaves the grid and the toast appears in the same moment, and the server re-files behind it. Undo reverses the moves it was told about. | The re-filing asks the model and takes a second or more. |
+| 21 | The headline is edited in the article, not in the list view. A suggestion button and the event's "Remind me" turn off again on a second tap. Link chips show the address. | Small choices the boards leave open. |
+
+### For Perce to confirm (visible choices made in M2)
+
+1. **Calendar refused.** When Calendar access is off, "Add to Calendar" shows a toast, "Calendar access is off for Scribe.", with a "Settings" button. The design has no board for this. The first refusal, at the system's own question, shows nothing.
+2. **New Area sample pictures.** The three 72 × 52 pictures in the New Area sheet are cropped from the design file's covers and are committed (`assets/images/covers/`). The repository is public. Say if they should be replaced.
+3. **"Cover comes with the first save"** stays on a new Area's plain cover until its first save is read, then "Painting the cover".
+4. **Ask tab.** It still shows M1's starter chips ("Save your first thing with +") whatever the library holds. M3 replaces them.
+5. **Short titles in the glass bar.** The prototype's bar shows a hand-written short title ("Concert", "Hot pot", "AI chat", "Tokyo"). A save has no such field, so the app shows the headline, cut by the bar's width ("University Sy…"). Say if Scribe should write a short title when it reads a save.
+6. **Link chips in a list.** The prototype's chip shows the linked save's title; the app shows the address, because linking saves to each other is M7.
+
+### Walked by hand on the simulator (25 Dec 2026)
+
+iPhone 17 Pro, iOS 27 simulator, development build, local stack, stand-in models, the `demo` library. Screenshots are in `docs/walkthrough/m2/`.
+
+- **Areas.** Grid with covers, counts and emoji; long-press menu (rename, emoji, Regenerate cover, Or choose one, Upload your own, Delete Area with "4 saves moved to other Areas" and Undo, which restored the Area and its saves); New Area with the three cover rows.
+- **Area detail.** List with filter chips and the empty line; Gallery with the preview card; swipe to delete with Undo.
+- **Article.** Every block: paragraphs, headings, quote with its "said by" line, picture with caption, timestamped notes, places, exercises; Original rows and viewers (picture, PDF, text card); Actionables with Edit (add, remove with Undo, reorder); Related; Area chips; reading-progress line; headline edit; context edit with "Rewriting…".
+- **List, thread, event, simple media view.** Tick moves a row under Done; "Remind me"; the thread's Show more and Copy; the event card's map, details, "Add to Calendar" (the event was in the simulator's Calendar afterwards), "Remind me", "Open in Maps".
+- **Captured for real through +.** A grocery screenshot from Photos opened as a checkable list; a pasted AI chat as a thread; a flyer from Photos as an event card that added itself to Calendar.
+- **Files.** Profile counts, Files by kind, viewers, swipe to delete.
+- **Accessibility.** Increase Contrast, Reduce Transparency and Reduce Motion together: grid, menu, Area, list and article.
+
+Found and fixed on the way: items 2 to 6 above; the view switch kept the old scroll position; a swiped row's hidden Delete was readable by screen readers; Delete Area waited for the server before showing its toast.
+
+Found by the screen tests (Maestro, Release build): a slow swipe on a row showed Delete and also opened the save, because the row moves with the finger and the swipe ended inside it. A press that ends a swipe is no longer a tap, and a tap while a row shows its button closes that row (`src/lib/swipe-logic.ts`). A Files row is now read out with its meta line.
+
+The screen tests name rows by id or by the start of their label: a row is one element to a screen reader, read as "headline, dek, type and date". Tap targets are scrolled to the middle first, because one that is only just on screen sits under the floating tab bar.
+
+### Compared with the design's prototype (25 Dec 2026)
+
+The design link was opened in its play mode (nothing in it was edited) and each screen was set beside the simulator with the same seed save: the Areas grid, Fun and Building in List, the winter-concert event card, the hot-pot list, the permissions thread, and the Tokyo article down to its second section.
+
+They match in layout, copy, sizes and colours. Two things did not, and were fixed: the event map's pin (now the design's 30 pt accent circle with a dark pin and a ring in the background colour; it was a 38 pt dark circle with an accent pin) and a row's "Remind me" (now plain text and icon; it had a filled pill). What still differs is in the tables above: the short title in the bar, the link chip, and the map view of a save with places.
+
+After those two fixes the Release build was made again and the whole list was rerun: all 24 screen tests passed on it, and screenshots 20 and 21 in `docs/walkthrough/m2/` show the event card and the list on that build.
+
+### Run on the hosted project with the real models (25 Dec 2026)
+
+The M2 migration was pushed, `capture` and the workers were redeployed, then `node scripts/acceptance-m2.mjs` ran once as the acceptance account and removed what it made.
+
+| Check | Result |
+| --- | --- |
+| Grocery screenshot | Read as a `list` with 8 items, ready in 11.2 s |
+| Pasted AI chat (four turns) | Read as a `thread`: the four turns as pasted, four takeaways, the assistant named "Claude", ready in 9.9 s |
+| Flyer | Read as an `event`: "University Symphony winter concert", 16 Jan 2027 at 8 PM, Sanders Theatre, ready in 12.2 s |
+| First save in a new Area | A cover was painted 7.5 s after the save was ready (a 401 KB picture in the owner's folder, not public). A second save did not repaint it |
+| New context note on a save with an edited headline | Rewritten in 8.2 s; the note and the edited headline were kept |
+| `npm run roundtrip` after the worker redeploy | Job marked done by the Lambda in 6.8 s, dead-letter queue empty |
+| `supabase db advisors --remote` | One warning, not from M2: leaked-password protection is off in Auth (a dashboard setting) |
+
+Not run on hosted: Regenerate (four pictures in one call) and the ten-a-day limit. Both are covered by the worker and function tests with the stand-in model.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

@@ -36,14 +36,16 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | `supabase start` then `npm run test:db` | Migrations and row-level security, on a local database |
 | `npm run e2e` | Screen tests (Maestro) on a simulator, against the local database |
 | `npm run roundtrip` | Sends a test message through the deployed Edge Function and waits for the worker's answer |
-| `node scripts/acceptance-m1.mjs --local` | Saves the grocery screenshot and six photos on the local stack and checks the card, the Areas and the six saves. Without `--local` it times the same against the hosted project with the real model (needs `.env.acceptance.local`) |
+| `node scripts/acceptance-m1.mjs --local` | Saves the grocery screenshot and six photos on the local stack and checks the card, the Areas and the six saves. Without `--local` it times the same against the hosted project with the real model (needs `.acceptance-account.local`) |
+| `node scripts/acceptance-m2.mjs --local` | Saves a grocery screenshot, a pasted AI chat and a flyer on the local stack and checks that they open as a list, a thread and an event, that the first save in a new Area paints its cover, and that a new context note rewrites a save. Without `--local` it does the same against the hosted project with the real models, and paints one real cover |
+| `node scripts/seed-demo.mjs` | Fills the local `demo` account with the design's library (six Areas, 35 saves). `npm run e2e` runs it first. Local only |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
 `supabase/functions/_shared/shared` is a generated copy of `packages/shared/src`. Run `npm run sync:shared` after changing the source.
 
 ### Screen tests
 
-The screen tests sign in with accounts that exist only on the local database (`supabase/local/test-users.json`).
+The screen tests sign in with accounts that exist only on the local database (`supabase/local/test-users.json`). Flows 14 on use the `demo` account, whose library `npm run e2e` seeds from `scripts/seed-demo.mjs`.
 
 ```bash
 supabase start
