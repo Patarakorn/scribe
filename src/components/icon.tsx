@@ -156,6 +156,22 @@ const shapes = {
     </>
   ),
   cloudOff: <Path d="M8 18.5h9a4 4 0 0 0 1.5-7.7A6 6 0 0 0 9 7.5M6.5 9.5A4.5 4.5 0 0 0 8 18.5M4 4l16 16" />,
+  down: <Path d="M12 5v14M6 13l6 6 6-6" />,
+  stop: <Rect x={7} y={7} width={10} height={10} rx={2.5} fill="currentColor" />,
+  pause: <Path d="M8.5 6v12M15.5 6v12" strokeWidth={3} />,
+  clock: (
+    <>
+      <Circle cx={12} cy={12} r={8} />
+      <Path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  globe: (
+    <>
+      <Circle cx={12} cy={12} r={8} />
+      <Path d="M4 12h16M12 4c2.5 2.5 3.5 5 3.5 8s-1 5.5-3.5 8c-2.5-2.5-3.5-5-3.5-8s1-5.5 3.5-8z" />
+    </>
+  ),
+  loc: <Path d="M19.5 4.5L4.5 10.8l6.200 2.5 2.5 6.200z" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof shapes;

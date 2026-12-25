@@ -1,0 +1,45 @@
+appId: com.percemato.scribe
+name: 33-ask-answer-actions
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what was on my grocery list?'
+- scrollUntilVisible:
+    element:
+      id: answer-actions
+    direction: DOWN
+    centerElement: true
+
+# "Not right?" becomes "Noted", and back.
+- tapOn:
+    id: action-not-right
+- assertVisible: 'Noted'
+- tapOn:
+    id: action-not-right
+- assertVisible: 'Not right\?'
+
+# Copy says so.
+- tapOn:
+    id: action-copy
+- assertVisible: 'Copied'
+
+# The original is one tap away.
+- tapOn:
+    id: action-original
+- assertVisible:
+    id: viewer
+- tapOn:
+    id: viewer-close
+- assertVisible:
+    id: answer-actions
+
+# The title pill names the conversation, and X starts a new one.
+- assertVisible:
+    id: title-pill
+- tapOn:
+    id: clear-conversation
+- assertVisible: 'explore your memory'
+- assertNotVisible:
+    id: title-pill

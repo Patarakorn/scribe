@@ -1,0 +1,44 @@
+appId: com.percemato.scribe
+name: 35-ask-photo-and-dictation
+---
+- runFlow: common/open-ask-demo.yaml
+- tapOn: 'explore your memory'
+
+# A photo for this question only.
+- tapOn:
+    id: add-context
+- scrollUntilVisible:
+    element: 'A photo or screenshot'
+    direction: DOWN
+- assertVisible: 'This question only'
+- tapOn: 'A photo or screenshot'
+- tapOn:
+    id: context-done
+- assertVisible: 'Photo, this question only'
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what is this?'
+- assertVisible: 'Not from your saves'
+- assertNotVisible: 'Photo, this question only'
+
+# Dictation writes into the field.
+- tapOn:
+    id: clear-conversation
+- tapOn:
+    id: dictate
+- tapOn:
+    id: permission-continue
+    optional: true
+- extendedWaitUntil:
+    visible: 'my PM interview guide'
+    timeout: 10000
+- tapOn:
+    id: dictate
+- tapOn:
+    id: send-button
+- extendedWaitUntil:
+    visible:
+      id: answer-actions
+    timeout: 30000
+- assertVisible: 'Your PM interview guide, in one place'

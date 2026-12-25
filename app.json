@@ -55,7 +55,20 @@
           "requestLocationPermission": false
         }
       ],
-      "expo-speech-recognition"
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Scribe uses your location to answer with places near you.",
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Scribe uses the microphone when you dictate a question.",
+          "speechRecognitionPermission": "Scribe turns what you say into text on this iPhone."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

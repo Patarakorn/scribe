@@ -1,0 +1,74 @@
+appId: com.percemato.scribe
+name: 25-ask-tokyo-places
+---
+- runFlow: common/open-ask-demo.yaml
+
+# Three starter questions come from recent saves.
+- assertVisible:
+    id: starter-0
+- assertVisible:
+    id: starter-2
+
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'where should I eat in Tokyo'
+
+# The question, the answer and how long it took.
+- assertVisible: 'where should I eat in Tokyo'
+- assertVisible: 'Thought for .*'
+- assertVisible: 'You saved four reels about eating in Tokyo this fall.*'
+
+# The timeline opens from the thinking row.
+- tapOn:
+    id: thinking-row
+- assertVisible: 'Searching your saves'
+- assertVisible: 'Reading 4 reels'
+- assertVisible: 'Captions, on-screen text and audio'
+- assertVisible: 'Pulling places'
+- assertVisible: '6 places in 6 neighborhoods'
+- tapOn:
+    id: thinking-row
+- assertNotVisible: 'Pulling places'
+
+# The places card, the label and the two saves.
+- scrollUntilVisible:
+    element:
+      id: card-places
+    direction: DOWN
+    centerElement: true
+- assertVisible: '6 places'
+- assertVisible: 'Sushi Nami'
+- assertVisible: 'Yurakucho, under the tracks'
+- assertVisible: 'Curry Hatch'
+- scrollUntilVisible:
+    element: 'From these reels'
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element: 'Tsukemen, explained in ninety seconds'
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Travel · Reel'
+
+# A save card opens the save, and Back returns to the thread.
+- tapOn: 'Tsukemen, explained in ninety seconds'
+- assertVisible:
+    id: headline
+- tapOn:
+    id: back-button
+- assertVisible: 'Tsukemen, explained in ninety seconds'
+- assertVisible:
+    id: composer-input
+
+# The footer of the places card opens the article that names them.
+- scrollUntilVisible:
+    element:
+      id: places-more
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: places-more
+- assertVisible:
+    id: headline
+- assertVisible: 'Six counters worth the wait in Tokyo'

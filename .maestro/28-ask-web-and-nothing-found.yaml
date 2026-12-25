@@ -1,0 +1,41 @@
+appId: com.percemato.scribe
+name: 28-ask-web-and-nothing-found
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'is a rail pass worth it for five days in Tokyo?'
+
+# What the saves say, then what goes beyond them, each under its own label.
+- assertVisible: 'Your rail pass PDF only covers the national pass.*'
+- scrollUntilVisible:
+    element: 'Not from your saves'
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Rail passes: what each one covers'
+- assertVisible: 'For five days inside Tokyo, a prepaid transit card.*'
+- scrollUntilVisible:
+    element: 'From the web'
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Rail pass or pay as you go\? A fare comparison'
+- assertVisible: 'railfare.example'
+- assertVisible: 'tokyotransit.example'
+- tapOn:
+    id: thinking-row
+- scrollUntilVisible:
+    element: 'Searching the web'
+    direction: UP
+- assertVisible: '2 results'
+
+# A question with no answer anywhere in the saves.
+- tapOn:
+    id: clear-conversation
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'my dentist appointment'
+- assertVisible: 'I couldn’t find that in your saves yet.*'
+- assertNotVisible: 'Not from your saves'
+- assertNotVisible: 'From the web'

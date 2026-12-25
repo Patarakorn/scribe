@@ -1,0 +1,47 @@
+appId: com.percemato.scribe
+name: 31-ask-drawer
+---
+- runFlow: common/open-ask-demo.yaml
+- tapOn: 'explore your memory'
+
+# The seeded conversations, grouped by when they were last used.
+- tapOn:
+    id: past-conversations
+- assertVisible: 'Conversations'
+- assertVisible: 'Today'
+- assertVisible: 'Eating in Tokyo'
+- assertVisible: 'Six places from four reels'
+- assertVisible: 'This week'
+- assertVisible: 'Agent harness notes'
+- assertVisible: 'Earlier'
+- assertVisible: 'PM interview prep'
+
+# Opening one brings its thread back, cards and all.
+- tapOn: 'Hot pot groceries'
+- assertNotVisible: 'Conversations'
+- assertVisible:
+    id: title-pill
+- assertVisible: 'what was on my grocery list\?'
+- scrollUntilVisible:
+    element:
+      id: card-reminder
+    direction: DOWN
+    centerElement: true
+
+# Swipe to delete, with Undo.
+- tapOn:
+    id: past-conversations
+- swipe:
+    from: 'PM interview prep'
+    direction: LEFT
+- tapOn: 'Delete'
+- assertNotVisible: 'PM interview prep'
+- assertVisible: 'Deleted'
+- tapOn: 'Undo'
+- assertVisible: 'PM interview prep'
+
+# New conversation starts an empty thread.
+- tapOn:
+    id: drawer-new
+- assertNotVisible: 'Conversations'
+- assertVisible: 'explore your memory'

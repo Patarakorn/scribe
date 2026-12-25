@@ -14,6 +14,7 @@ import { PortalHost } from '@/components/portal';
 import { ToastHost } from '@/components/toast';
 import { FrameProvider } from '@/lib/frame';
 import { layout } from '@/lib/tokens';
+import { AskProvider } from '@/providers/ask';
 import { CaptureProvider, useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
@@ -92,7 +93,7 @@ function Bar() {
       // straight on the content. iOS 26 draws its own glass and ignores both.
       blurEffect="systemChromeMaterialDark"
       disableTransparentOnScrollEdge>
-      <NativeTabs.Trigger name="index" testID="tab-ask" disableAutomaticContentInsets>
+      <NativeTabs.Trigger name="(ask)" testID="tab-ask" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf="magnifyingglass" />
         <NativeTabs.Trigger.Label hidden>Ask</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -127,10 +128,12 @@ export default function TabsLayout() {
   return (
     <FrameProvider>
       <CaptureProvider>
-        <View style={{ flex: 1 }}>
-          <Bar />
-          <Overlays />
-        </View>
+        <AskProvider>
+          <View style={{ flex: 1 }}>
+            <Bar />
+            <Overlays />
+          </View>
+        </AskProvider>
       </CaptureProvider>
     </FrameProvider>
   );

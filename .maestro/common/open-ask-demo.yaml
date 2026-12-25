@@ -1,0 +1,8 @@
+# Signs in as the demo account and opens a fresh Ask thread.
+appId: com.percemato.scribe
+---
+- runFlow: sign-in-demo.yaml
+- tapOn:
+    id: tab-ask
+- assertVisible:
+    id: composer-input

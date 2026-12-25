@@ -1,0 +1,65 @@
+appId: com.percemato.scribe
+name: 26-ask-checklist-and-reminder
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what was on my grocery list?'
+
+- assertVisible: 'This is the list you screenshotted.*'
+- scrollUntilVisible:
+    element:
+      id: card-checklist
+    direction: DOWN
+    centerElement: true
+- assertVisible: '0 of 8'
+- tapOn: 'Napa cabbage'
+- assertVisible: '1 of 8'
+
+# The save itself shows the same tick.
+- scrollUntilVisible:
+    element: 'Hot pot night: the shopping list'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Hot pot night: the shopping list'
+- assertVisible:
+    id: list-view
+- extendedWaitUntil:
+    visible: 'Done'
+    timeout: 5000
+- tapOn:
+    id: back-button
+
+# A follow-up sets a reminder for what is on screen.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'remind me Saturday morning to buy these'
+- scrollUntilVisible:
+    element:
+      id: card-reminder
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Done. I’ll remind you Saturday morning, with the list attached.'
+- assertVisible: 'Buy hot pot groceries'
+- assertVisible: '.* · 9:00 AM'
+- assertVisible: 'Saved to Reminders'
+
+# The time chip offers the other times.
+- tapOn:
+    id: reminder-time
+- assertVisible: '.* · 5:00 PM'
+
+# Undo removes it, Restore brings it back.
+- tapOn:
+    id: reminder-undo
+- assertVisible: 'Reminder removed.'
+- tapOn:
+    id: reminder-restore
+- assertVisible: 'Saved to Reminders'
+
+# It is in Reminders.
+- tapOn:
+    id: tab-reminders
+- assertVisible: 'Buy hot pot groceries'

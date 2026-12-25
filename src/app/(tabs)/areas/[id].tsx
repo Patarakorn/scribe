@@ -14,6 +14,7 @@ import { EdgeFade } from '@/components/edge-fade';
 import { Glass, useGlassMode } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Portal } from '@/components/portal';
+import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { useDeleteSave } from '@/components/save/actions';
 import { focusPosition, Picture } from '@/components/save/parts';
@@ -21,9 +22,12 @@ import { Segmented, type Segment } from '@/components/segmented';
 import { Shimmer } from '@/components/shimmer';
 import { closeOpenRow, rowPress, SwipeRow } from '@/components/swipe-row';
 import { LargeTitle } from '@/components/text';
+import { chipsFor } from '@/lib/ask-logic';
 import { useFrame } from '@/lib/frame';
 import { areaCards, areaHasPlaces, areaRows, filterRows, galleryRows, itemAreaIds, type ItemRow } from '@/lib/library-logic';
+import { useGoToAsk } from '@/lib/routes';
 import { glass } from '@/lib/tokens';
+import { useAsk } from '@/providers/ask';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
@@ -75,6 +79,9 @@ export default function AreaDetail() {
 
   const area = library.areas.find((entry) => entry.id === id);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/areas'));
+  const ask = useAsk();
+  const goToAsk = useGoToAsk();
+  const liquidPill = useGlassMode() === 'liquid';
   const scrollY = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((event) => {
     scrollY.set(event.contentOffset.y);
@@ -177,12 +184,22 @@ export default function AreaDetail() {
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
       <NavBar title={area.name} height={frame.top(NAV_HEIGHT)} scrollY={scrollY} />
       {backButton}
-      {/* Asking about an Area arrives with Ask (M3); until then the button is drawn but does nothing. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(97), alignItems: 'center' }}>
-        <Glass radius={22} accessible accessibilityRole="button" accessibilityLabel={`Ask about ${area.name}`} accessibilityState={{ disabled: true }} style={{ height: 44, paddingLeft: 14, paddingRight: 18, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Icon name="search" size={18} color={colors.t1} />
-          <Text style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>Ask about {area.name}</Text>
-        </Glass>
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(97), alignItems: 'center' }}>
+        <Press
+          onPress={() => {
+            ask.store.askAbout(chipsFor({ area }));
+            goToAsk();
+          }}
+          flashRadius={22}
+          ownFeedback={liquidPill}
+          accessibilityRole="button"
+          accessibilityLabel={`Ask about ${area.name}`}
+          testID="ask-about-area">
+          <Glass radius={22} interactive style={{ height: 44, paddingLeft: 14, paddingRight: 18, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Icon name="search" size={18} color={colors.t1} />
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>Ask about {area.name}</Text>
+          </Glass>
+        </Press>
       </View>
       {previewed ? (
         <Portal>

@@ -17,13 +17,15 @@ type GlassBarProps = {
   onShare: () => void;
   /** While the headline is being edited the bar holds only "Done". */
   onDone?: () => void;
+  /** "Ask about this": opens Ask with this save as the context. */
+  onAsk: () => void;
 };
 
 /**
  * The glass bar beside the Back button on an opened save (PRD 6.5): its title, the button to its
  * other view, Share, and "Ask about this". It is drawn with the blur so that it can fade.
  */
-export function GlassBar({ title, shown, other, onShare, onDone }: GlassBarProps) {
+export function GlassBar({ title, shown, other, onShare, onDone, onAsk }: GlassBarProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   return (
@@ -52,8 +54,7 @@ export function GlassBar({ title, shown, other, onShare, onDone }: GlassBarProps
             <Press onPress={onShare} accessibilityRole="button" accessibilityLabel="Share" testID="share-button" style={{ width: 38, height: 44, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="share" size={20} color={colors.t1} />
             </Press>
-            {/* Asking about one save arrives with Ask (M3); until then the button is drawn but does nothing. */}
-            <PillButton label="Ask about this" inert />
+            <PillButton label="Ask about this" onPress={onAsk} testID="ask-about-this" />
           </>
         )}
       </Glass>

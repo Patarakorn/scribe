@@ -15,6 +15,9 @@ import { PrimaryButton } from '@/components/primary-button';
 import { Article, ARTICLE_SIDE } from '@/components/save/article';
 import { useSaveAreas } from '@/components/save/footer';
 import { GlassBar } from '@/components/save/glass-bar';
+import { chipsFor } from '@/lib/ask-logic';
+import { useGoToAsk } from '@/lib/routes';
+import { useAsk } from '@/providers/ask';
 import { ShareMenu } from '@/components/save/share-menu';
 import { Viewer } from '@/components/save/viewer';
 import { EVENT_SIDE, EventView } from '@/components/save/views/event';
@@ -64,6 +67,8 @@ function Opened({ detail }: { detail: SaveDetail }) {
   const frame = useFrame();
   const toast = useToast();
   const userId = useAuth().session?.user.id;
+  const ask = useAsk();
+  const goToAsk = useGoToAsk();
   const { item } = detail;
   const areas = useSaveAreas(item.id);
 
@@ -168,6 +173,10 @@ function Opened({ detail }: { detail: SaveDetail }) {
           other={other}
           onShare={() => setMenu((open) => !open)}
           onDone={headline !== null ? finishHeadline : undefined}
+          onAsk={() => {
+            ask.store.askAbout(chipsFor({ item: { id: item.id, title: item.title ?? '' } }));
+            goToAsk();
+          }}
         />
       ) : null}
       {menu ? (

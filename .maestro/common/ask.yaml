@@ -1,0 +1,13 @@
+# Types a question into Ask and sends it, then waits for the answer to finish.
+#   - runFlow: { file: common/ask.yaml, env: { QUESTION: 'where should I eat in Tokyo' } }
+appId: com.percemato.scribe
+---
+- tapOn:
+    id: composer-input
+- inputText: ${QUESTION}
+- tapOn:
+    id: send-button
+- extendedWaitUntil:
+    visible:
+      id: answer-actions
+    timeout: 30000
