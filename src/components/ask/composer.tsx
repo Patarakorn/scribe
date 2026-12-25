@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -71,11 +72,19 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
     };
   }, []);
 
-  // The X, and "Ask about…", hand the field the focus.
+  // The X, and "Ask about…", hand the field the focus. Asked from a save's page, the field can
+  // only take the keyboard once Ask is on screen again, so it is asked a second time after the
+  // page has slid away.
   const focus = state.focus;
+  const onScreen = useIsFocused();
+  const focused = useRef(0);
   useEffect(() => {
-    if (focus > 0) input.current?.focus();
-  }, [focus]);
+    if (!onScreen || focus === focused.current) return;
+    focused.current = focus;
+    input.current?.focus();
+    const again = setTimeout(() => input.current?.focus(), 450);
+    return () => clearTimeout(again);
+  }, [focus, onScreen]);
 
   const action = composerAction({ text: state.draft, busy });
   const hasChips = state.chips.length > 0;
@@ -106,11 +115,14 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
     toast.show({ text: 'Dictation is off for Scribe.', sub: 'Turn on Microphone and Speech Recognition in Settings.' });
   };
 
-  const onRound = () => {
-    if (action === 'stop') return store.stop();
-    if (action !== 'send') return;
+  // The Return key hands over the field's own text: it can be a keystroke ahead of the draft.
+  // While an answer is being written only the round button stops it.
+  const onRound = (typed?: string) => {
+    if (busy) return typed === undefined ? store.stop() : undefined;
+    const text = typed ?? store.getState().draft;
+    if (composerAction({ text, busy: false }) !== 'send') return;
     endDictation();
-    onSend(store.getState().draft);
+    onSend(text);
   };
 
   return (
@@ -154,7 +166,7 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
             ref={input}
             value={state.draft}
             onChangeText={store.setDraft}
-            onSubmitEditing={onRound}
+            onSubmitEditing={(event) => onRound(event.nativeEvent.text)}
             editable={!listening}
             autoFocus
             maxLength={4000}
@@ -187,7 +199,7 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
           </Press>
         ) : null}
         <Press
-          onPress={onRound}
+          onPress={() => onRound()}
           disabled={action === 'idle'}
           flashRadius={20}
           accessibilityRole="button"

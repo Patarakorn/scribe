@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(52);
+select plan(54);
 
 insert into auth.users (id, instance_id, aud, role, email)
 values
@@ -257,6 +257,23 @@ select is(
   'and only their own place'
 );
 reset role;
+
+-- ---------------------------------------------------------------- the drawer's order
+insert into public.conversations (id, user_id, title, updated_at) values
+  ('00000000-0000-4000-8000-0000000003d1', '00000000-0000-4000-8000-00000000003a', 'Eating in Tokyo', '2026-12-01T09:00:00Z');
+update public.conversations set deleted_at = now() where id = '00000000-0000-4000-8000-0000000003d1';
+update public.conversations set deleted_at = null where id = '00000000-0000-4000-8000-0000000003d1';
+select is(
+  (select updated_at from public.conversations where id = '00000000-0000-4000-8000-0000000003d1'),
+  '2026-12-01T09:00:00Z'::timestamptz,
+  'deleting a conversation and taking that back leaves it where it was in the list'
+);
+update public.conversations set summary = 'Six places from four reels' where id = '00000000-0000-4000-8000-0000000003d1';
+select isnt(
+  (select updated_at from public.conversations where id = '00000000-0000-4000-8000-0000000003d1'),
+  '2026-12-01T09:00:00Z'::timestamptz,
+  'any other change still moves it to the top'
+);
 
 select * from finish();
 rollback;

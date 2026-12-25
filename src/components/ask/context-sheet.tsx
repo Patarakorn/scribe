@@ -89,6 +89,7 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
   // A save set from "Ask about this" stays listed, so it can be taken off here too.
   const chosen = chips.find((chip) => chip.kind === 'item');
   const chosenElsewhere = chosen && chosen.kind === 'item' && !recent.some((item) => item.id === chosen.id) ? chosen : null;
+  const chosenSave = chosenElsewhere ? library.items.find((item) => item.id === chosenElsewhere.id) : undefined;
   const photoOn = chips.some((chip) => chip.kind === 'photo');
 
   const photo = async () => {
@@ -136,12 +137,16 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
         {chosenElsewhere ? (
           <Row
             picture={
-              <View style={{ width: 42, height: 42, borderRadius: 10, borderCurve: 'continuous', backgroundColor: colors.field, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="doc" size={20} color={colors.t2} />
-              </View>
+              chosenSave ? (
+                <Thumb item={chosenSave} size={42} radius={10} iconSize={20} />
+              ) : (
+                <View style={{ width: 42, height: 42, borderRadius: 10, borderCurve: 'continuous', backgroundColor: colors.field, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="doc" size={20} color={colors.t2} />
+                </View>
+              )
             }
             title={chosenElsewhere.label}
-            meta="The save you asked about"
+            meta={chosenSave ? `${typeLabel(chosenSave.type)} · saved ${shortDate(new Date(chosenSave.captured_at), zone())}` : 'The save you asked about'}
             on
             onPress={() => toggle(chosenElsewhere)}
           />

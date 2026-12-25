@@ -103,7 +103,8 @@ export function Drawer({ open, onClose }: { open: boolean; onClose: () => void }
   };
 
   return (
-    <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
+    // While "Deleted · Undo" is up the drawer stops being the only thing VoiceOver can reach, so Undo is.
+    <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal={!toast.current} onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
       <GestureDetector gesture={pullOutside}>
         <View style={StyleSheet.absoluteFill}>
           <Backdrop progress={progress} dim={0.5} onPress={onClose} />

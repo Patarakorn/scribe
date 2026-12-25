@@ -1,1 +1,1 @@
-export { SaveScreen as default } from '@/components/save/save-screen';
+export { AskSave as default } from '@/components/ask/ask-save';
