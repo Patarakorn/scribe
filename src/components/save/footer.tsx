@@ -1,6 +1,5 @@
 import { rowMetaLine } from '@scribe/shared/files';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -9,6 +8,7 @@ import { Press } from '@/components/press';
 import { Label } from '@/components/save/parts';
 import { useThumbUri } from '@/components/thumb';
 import { typeIcon } from '@/lib/capture-logic';
+import { useOpenSave } from '@/lib/routes';
 import { itemAreaIds, relatedItems, type AreaRow, type ItemRow, type Library } from '@/lib/library-logic';
 import { setSaveAreas } from '@/lib/save';
 import { useAuth } from '@/providers/auth';
@@ -109,9 +109,10 @@ export function AreaChips({ itemId }: { itemId: string }) {
 function RelatedCard({ item }: { item: ItemRow }) {
   const { colors } = useTheme();
   const source = useThumbUri(item.id, item.thumb_path);
+  const openSave = useOpenSave();
   return (
     <Press
-      onPress={() => router.push({ pathname: '/areas/item/[id]', params: { id: item.id } })}
+      onPress={() => openSave(item.id)}
       accessibilityRole="button"
       accessibilityLabel={item.title ?? 'Save'}
       testID={`related-${item.id}`}

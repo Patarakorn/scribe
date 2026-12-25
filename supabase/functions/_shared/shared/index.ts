@@ -1,5 +1,6 @@
 // GENERATED from packages/shared/src/index.ts by scripts/sync-shared.mjs. Do not edit: change the source and run `npm run sync:shared`.
 export * from './areas.ts';
+export * from './ask.ts';
 export * from './capture.ts';
 export * from './chat.ts';
 export * from './chunk.ts';

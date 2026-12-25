@@ -1,0 +1,44 @@
+appId: com.percemato.scribe
+name: 30-ask-about-area-and-save
+---
+- runFlow: common/sign-in-demo.yaml
+
+# "Ask about Travel" opens Ask with the Area as context.
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: ask-about-area
+- assertVisible:
+    id: composer-input
+- assertVisible: '✈️ Travel'
+- assertVisible: 'Ask within this context'
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what was on my grocery list?'
+- assertVisible: 'I couldn’t find that in your saves yet.*'
+
+# "Ask about this" on a save opens Ask with that save as context.
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-back
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+- tapOn:
+    id: ask-about-this
+- assertVisible:
+    id: composer-input
+- assertVisible: 'Hot pot night: the shopping list'
+- assertNotVisible: '✈️ Travel'
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what do I need to buy?'
+- scrollUntilVisible:
+    element:
+      id: checklist-count
+    direction: UP
+    centerElement: true

@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "zod": "npm:zod@4.6.7",
+    "ai": "npm:ai@7.1.20",
+    "@ai-sdk/openai": "npm:@ai-sdk/openai@4.0.144"
+  }
+}

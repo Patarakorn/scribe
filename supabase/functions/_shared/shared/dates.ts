@@ -43,3 +43,23 @@ export function isDay(value: unknown): value is string {
 export function isTime(value: unknown): value is string {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
+
+/** The instant a calendar day starts in `timeZone`. An unknown zone is read as UTC. */
+export function dayStart(day: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const utc = Date.UTC(year, month - 1, date);
+  // The zone's offset at a guess, then once more at the corrected instant, which settles days that change clocks.
+  const offset = (at: number): number | null => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
+      const get = (type: string) => Number(parts.find((part) => part.type === type)!.value);
+      return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - at;
+    } catch {
+      return null;
+    }
+  };
+  const first = offset(utc);
+  if (first === null) return new Date(utc);
+  const second = offset(utc - first) ?? first;
+  return new Date(utc - second);
+}

@@ -1,0 +1,62 @@
+appId: com.percemato.scribe
+name: 26-ask-checklist-and-reminder
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what was on my grocery list?'
+
+- scrollUntilVisible:
+    element: 'This is the list you screenshotted.*'
+    direction: UP
+- assertVisible:
+    id: card-checklist
+
+# A tick moves the count on by one. (Earlier flows tick and add items, so the count is read, not assumed.)
+- copyTextFrom:
+    id: checklist-count
+- evalScript: '${output.ticked = (parseInt(maestro.copiedText) + 1) + maestro.copiedText.substring(maestro.copiedText.indexOf(" "))}'
+- tapOn: 'Scallions'
+- assertVisible: ${output.ticked}
+
+# The save itself shows the same tick.
+- scrollUntilVisible:
+    element:
+      id: card-save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: card-save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+- assertVisible:
+    id: list-view
+- extendedWaitUntil:
+    visible: 'Done'
+    timeout: 5000
+- tapOn:
+    id: save-back
+
+# A follow-up sets a reminder for what is on screen.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'remind me Saturday morning to buy these'
+- assertVisible:
+    id: card-reminder
+- assertVisible: 'Done. I’ll remind you Saturday morning, with the list attached.'
+- assertVisible: 'Buy hot pot groceries'
+- assertVisible: '.* · 9:00 AM'
+- assertVisible: 'Saved to Reminders'
+
+# The time chip offers the other times.
+- tapOn:
+    id: reminder-time
+- assertVisible: '.* · 5:00 PM'
+
+# Undo removes it, Restore brings it back.
+- tapOn:
+    id: reminder-undo
+- assertVisible: 'Reminder removed.'
+- tapOn:
+    id: reminder-restore
+- assertVisible: 'Saved to Reminders'

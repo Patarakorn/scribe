@@ -1,4 +1,5 @@
 export * from './areas';
+export * from './ask';
 export * from './capture';
 export * from './chat';
 export * from './chunk';

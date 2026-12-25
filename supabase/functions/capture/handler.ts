@@ -25,6 +25,7 @@ import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
+import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 
 export type CaptureDeps = {
@@ -42,8 +43,6 @@ const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
 const FAILED = 'Something went wrong while reading this.';
-/** Hosts that can only be this machine: the local stack as functions and tools reach it. */
-const LOCAL_HOSTS = new Set(['kong', 'localhost', '127.0.0.1', 'host.docker.internal', '[::1]']);
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -56,27 +55,12 @@ type Settings = {
   ai: { mode: 'fake' } | { mode: 'openai'; apiKey: string };
 };
 
-function firstKey(raw: string | undefined): string | undefined {
-  try {
-    const named = JSON.parse(raw ?? '{}') as Record<string, unknown>;
-    if (typeof named.default === 'string') return named.default;
-    return Object.values(named).find((value): value is string => typeof value === 'string');
-  } catch {
-    return undefined;
-  }
-}
-
 function loadSettings(env: CaptureDeps['env'], request: Request): Settings | { missing: string[] } {
   const supabaseUrl = env.get('SUPABASE_URL')?.replace(/\/+$/, '');
   const serverKey = firstKey(env.get('SUPABASE_SECRET_KEYS')) ?? env.get('SUPABASE_SERVICE_ROLE_KEY');
   const publishableKey = firstKey(env.get('SUPABASE_PUBLISHABLE_KEYS')) ?? env.get('SUPABASE_ANON_KEY') ?? request.headers.get('apikey') ?? undefined;
 
-  let local = false;
-  try {
-    local = supabaseUrl !== undefined && LOCAL_HOSTS.has(new URL(supabaseUrl).hostname);
-  } catch {
-    // Not a URL: reported as missing below.
-  }
+  const local = isLocalUrl(supabaseUrl);
   // The stand-ins exist for this machine only. On a hosted project the switches do nothing.
   const fakeAi = local && env.get('SCRIBE_AI') === 'fake';
   const localQueue = local && env.get('SCRIBE_QUEUE_MODE') === 'local';

@@ -1,0 +1,87 @@
+appId: com.percemato.scribe
+name: 31-ask-drawer
+---
+- runFlow: common/open-ask-demo.yaml
+- tapOn: 'explore your memory'
+
+# Past conversations, grouped by when they were last used. (The flows before this one add their own to
+# "Today", so the seeded rows are found by scrolling and named by their ids from scripts/seed-demo.mjs.)
+- tapOn:
+    id: past-conversations
+- assertVisible: 'Conversations'
+- assertVisible: 'Today'
+- scrollUntilVisible:
+    element:
+      id: conversation-8c8c1e17-1348-4d6b-aaf8-7be6c7ba1483
+    direction: DOWN
+- assertVisible: 'Eating in Tokyo, Six places from four reels'
+- scrollUntilVisible:
+    element: 'This week'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Agent harness notes, .*'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Earlier'
+    direction: DOWN
+# "Earlier" can be the last thing on screen, with its row cut by the bottom edge: bring the end of the list up.
+- swipe:
+    start: 40%, 70%
+    end: 40%, 35%
+- scrollUntilVisible:
+    element:
+      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'PM interview prep, .*'
+
+# Swipe to delete, with Undo.
+- swipe:
+    from:
+      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+    direction: LEFT
+- tapOn:
+    id: swipe-conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee-action
+- assertNotVisible:
+    id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+- assertVisible: 'Deleted'
+- tapOn: 'Undo'
+# It comes back where it was, at the end of the list. The list moved up when its last row went, so
+# with a long "Today" the row is below the screen again.
+- swipe:
+    start: 40%, 70%
+    end: 40%, 35%
+- scrollUntilVisible:
+    element:
+      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+    direction: DOWN
+- assertVisible: 'Earlier'
+- assertVisible: 'PM interview prep, Three sources, one guide'
+
+# Opening one brings its thread back where it was left, at its end, cards and all.
+- scrollUntilVisible:
+    element:
+      id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+- assertNotVisible: 'Conversations'
+- assertVisible:
+    id: title-pill
+- assertVisible: 'Hot pot groceries'
+- assertVisible:
+    id: card-reminder
+- scrollUntilVisible:
+    element:
+      id: checklist-count
+    direction: UP
+    centerElement: true
+
+# New conversation starts an empty thread.
+- tapOn:
+    id: past-conversations
+- tapOn:
+    id: drawer-new
+- assertNotVisible: 'Conversations'
+- assertVisible: 'explore your memory'

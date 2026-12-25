@@ -1,0 +1,49 @@
+appId: com.percemato.scribe
+name: 32-ask-stop-and-error
+---
+- runFlow: common/open-ask-demo.yaml
+
+# Send becomes Stop while the answer is being written. Stopping keeps what is there.
+- tapOn:
+    id: composer-input
+- inputText: 'slowly: my PM interview guide'
+- tapOn:
+    id: send-button
+- extendedWaitUntil:
+    visible: 'Your interview prep.*'
+    timeout: 20000
+- tapOn: 'Stop'
+- assertVisible:
+    id: answer-actions
+- assertVisible: 'Send'
+- assertNotVisible: '.*kept the originals attached.'
+
+# With no connection the question fails, and Try again sends it once the connection is back.
+- tapOn:
+    id: clear-conversation
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: composer-input
+- inputText: 'my PM interview guide'
+- tapOn:
+    id: send-button
+- extendedWaitUntil:
+    visible: 'Something went wrong.'
+    timeout: 15000
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: try-again
+- extendedWaitUntil:
+    notVisible: 'Stop'
+    timeout: 40000
+- extendedWaitUntil:
+    visible:
+      id: answer-actions
+    timeout: 10000
+- assertNotVisible: 'Something went wrong.'
+- scrollUntilVisible:
+    element: 'Also in Career'
+    direction: UP
+- assertVisible: 'Your PM interview guide, in one place.*'

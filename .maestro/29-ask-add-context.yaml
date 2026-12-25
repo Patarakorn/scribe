@@ -1,0 +1,70 @@
+appId: com.percemato.scribe
+name: 29-ask-add-context
+---
+- runFlow: common/open-ask-demo.yaml
+- tapOn: 'explore your memory'
+
+# The sheet and its groups.
+- tapOn:
+    id: add-context
+- assertVisible: 'Add context'
+- assertVisible: 'In an Area'
+- assertVisible: 'Of a type'
+- assertVisible: 'Saved'
+- assertVisible:
+    id: context-done
+- assertVisible: 'Done'
+
+# Several Areas, one type at a time.
+- tapOn:
+    id: context-area-Fun
+- tapOn:
+    id: context-type-videos
+- tapOn:
+    id: context-type-screenshots
+- assertVisible: 'Done, 2 added'
+- tapOn:
+    id: context-done
+
+# The chips sit above the field, and the field says so.
+- assertVisible:
+    id: chip-0
+- assertVisible: '🎈 Fun'
+- assertVisible: 'Screenshots'
+- assertVisible: 'Ask within this context'
+
+# Inside the chips: the grocery screenshot is found.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'what was on my grocery list?'
+- scrollUntilVisible:
+    element:
+      id: checklist-count
+    direction: UP
+    centerElement: true
+
+# Outside them: Tokyo is in Travel, so nothing comes back.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'where should I eat in Tokyo'
+- assertVisible: 'I couldn’t find that in your saves yet.*'
+- assertNotVisible:
+    id: card-places
+
+# Without the chips the same question is answered.
+- tapOn:
+    id: chip-remove-1
+- tapOn:
+    id: chip-remove-0
+- assertNotVisible: '🎈 Fun'
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'where should I eat in Tokyo'
+- scrollUntilVisible:
+    element:
+      id: places-more
+    direction: UP
+    centerElement: true

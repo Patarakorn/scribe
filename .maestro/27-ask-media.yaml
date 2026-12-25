@@ -1,0 +1,37 @@
+appId: com.percemato.scribe
+name: 27-ask-media
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'that YouTube video on agent harnesses'
+
+# The end of the answer: the chat you saved about the same talk.
+- assertVisible: 'Permissions: prompt or harness\?, .*'
+- assertVisible: '.*Building · Chat'
+
+# The media card: picture, where the answer is in the video, and a jump to it.
+- scrollUntilVisible:
+    element:
+      id: media-play
+    direction: UP
+    centerElement: true
+- assertVisible: 'What an agent harness actually does'
+- assertVisible: 'Video · saved Dec 15'
+- assertVisible: 'At 2:14 of 14:00'
+- assertVisible: 'Jump to 2:14'
+- scrollUntilVisible:
+    element: 'Here is the talk you saved on Dec 15.*'
+    direction: UP
+
+# A second question in the same thread.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'show me that push day workout'
+- scrollUntilVisible:
+    element: 'Jump to 0:12'
+    direction: UP
+    centerElement: true
+- assertVisible: 'A 25-minute push day with two dumbbells'
