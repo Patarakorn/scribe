@@ -278,7 +278,7 @@ try {
     groceryId = grocery.id;
     scopeChip = [{ kind: 'area', id: area.id, label: `${area.emoji} ${area.name}` }];
     scopeItems = (await rest(`item_areas?select=item_id&area_id=eq.${area.id}`)).map((row) => row.item_id);
-    const chunks = await rest(`chunks?select=id&item_id=in.(${tokyoId},${groceryId})`).catch(() => []);
+    const chunks = await rest(`item_chunks?select=id&item_id=in.(${tokyoId},${groceryId})`);
     check(chunks.length > 0, `the saves can be searched (${chunks.length} passages)`);
     console.log('');
   }
@@ -300,6 +300,7 @@ try {
     note('the real model answered with a save card, not the places card');
   }
   check(!labels(tokyo).includes(NOT_FROM_YOUR_SAVES) || cardItems(tokyo).length > 0, 'what comes from the saves is not labelled as outside them');
+  check(!kinds(tokyo).includes('web'), 'the web is not searched for what the saves cover');
   check(tokyo.steps.length > 0, `the timeline has steps (${tokyo.steps.map((step) => step.label).join(' → ')})`);
   console.log('');
 

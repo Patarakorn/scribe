@@ -398,6 +398,11 @@ describe('the instructions the model gets', () => {
     expect(prompt).toContain('web_search');
   });
 
+  it('keeps the web for what the saves do not cover (PRD section 3)', () => {
+    expect(prompt).toContain('Use web_search only when the saves do not cover the question');
+    expect(prompt).toContain('When the saves answer it, do not search the web');
+  });
+
   it('leaves out what it does not have', () => {
     const bare = chatSystemPrompt({ now: NOW, timeZone: ZONE, place: null, areas: [], goals: [], facts: [], chips: [], webSearch: false, hasPhoto: false });
     expect(bare).not.toContain('Hibiya');

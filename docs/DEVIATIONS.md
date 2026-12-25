@@ -379,9 +379,32 @@ They match in layout, copy, sizes and colours. Four things did not, and were fix
 
 What still differs is listed above: the places card's plain pin tile and its footer, card titles, step chevrons, the flat drawer, and the system tab bar (agreed after M2).
 
-### Run on the hosted project with the real models
+### Run on the hosted project with the real models (26 Dec 2026)
 
-Not run yet. The two M3 migrations were pushed to the hosted project (26 Dec 2026) and `supabase db advisors --remote` shows one warning, not from M3: leaked-password protection is off in Auth (a dashboard setting). Deploying the `chat` function (and `capture`, for the moved settings helper) was held for Perce's approval, so `node scripts/acceptance-m3.mjs` has only run with `--local` against the stand-in model. Until that deploy the hosted project has the search functions but no `chat`, and the app's Ask tab cannot answer there.
+The two M3 migrations were pushed and `chat` was deployed, then `node scripts/acceptance-m3.mjs` ran as the acceptance account. It makes its own saves through `capture` (a note that names places to eat in Tokyo, the grocery screenshot), asks the way the app asks, and removes what it made. The figures are from the last run.
+
+| Check | Result |
+| --- | --- |
+| The two saves | Ready in 9.6 s and 10.0 s, with search passages |
+| "where should I eat in Tokyo" | The places card (4 places) and the save it comes from. First words after 5.8 s. Timeline: Searching your saves → Reading 1 note → Pulling places. No web search |
+| "what was on my grocery list?" | The checklist card with the save's own 8 rows, and the save, in 6.1 s |
+| "remind me Saturday morning to buy these" | The reminder card. The reminder is due Saturday at 09:00, has the grocery save attached and is marked as made in chat |
+| A question outside the saves | Answered under "Not from your saves", first words after 3.7 s |
+| A question that needs the web | "Not from your saves", then "From the web" with 6 pages, each with its link and site |
+| Context chips | The save outside the chips is not shown and no card is outside them. The same chips still find the save inside them. A one-save chip shows only that save |
+| Stop | Cut off after the first words. The question and what was written are kept, marked as stopped |
+| A question sent with a location | Answered from the saves. The location is not in the stored conversation |
+| Conversation list | A short title was written ("Tokyo dining options"). Three starter questions came from the saves |
+| `supabase db advisors --remote` | One warning, not from M3: leaked-password protection is off in Auth (a dashboard setting) |
+
+Two things were found by this run and fixed:
+
+- The real model also searched the web for the Tokyo question, which its save already answered (twice in two runs). The PRD keeps the web for "only when saves do not cover the question". The instructions now say so in those words, a test holds them to it, and the acceptance script fails if the web is searched for that question. After the change: no web search there, and the first words came about 2 s sooner.
+- The script looked for search passages in a table by the wrong name and hid the error. It now asks `item_chunks` and lets an error show.
+
+Not run on hosted: the media card (a link cannot be captured before M5), the near card (places get their coordinates on the phone, so no hosted save has them), the photo row, dictation and the daily limits. They are covered locally by the function tests and the screen tests.
+
+`capture` was not redeployed. Its only change in M3 is where two small settings helpers are imported from, so version 6 on hosted behaves the same as the code in the repository. It goes out with the next change to it, or with `supabase functions deploy capture`.
 
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
