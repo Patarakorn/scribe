@@ -452,6 +452,10 @@ Two things found on the way, and fixed:
 
 The screen tests also needed two changes that are about the tests, not the app: a question field that wraps reports its placeholder after its name ("Ask Scribe Ask within this context"), so flows 29 and 30 accept either; and Maestro's swipe from an element was too short to close a sheet, so flow 36 gives start and end points.
 
+### On hosted, after deploying `chat` (26 Dec 2026)
+
+`node scripts/acceptance-m3.mjs` against hosted, with the real models: passed, every check, 12 answers with no link or citation in their words. One limit of the test account: its saved places have no coordinates on hosted, because the phone locates places and that account has never been opened on one. So for the far-away question there was no closest place to name, and the answer said so ("None of your saved places are within 50 km, and I couldn't determine which one is closest.") without talking about a lookup. Perce's own Cambridge places are located, so from Japan his answer should name the closest one and how far it is. That is the first thing to recheck on the phone.
+
 ### Not changed
 
 - The grey round button at the right edge of Perce's screenshots is the Expo development menu. It is only in development builds, never in Release or TestFlight.
