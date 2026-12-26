@@ -568,6 +568,24 @@ The M4 boards were drawn at 393 × 852 from the design's own files and set besid
 
 They match in layout, copy, sizes and colours. What differs is listed above: small headings in sentence case, up to two suggestion cards, the system's own alerts instead of the mock lock screen, and the system tab bar (agreed after M2).
 
+### Run on the hosted project with the real models (27 Dec 2026)
+
+The two M4 migrations were pushed and `chat` was deployed (version 4), then `node scripts/acceptance-m4.mjs` ran as the acceptance account and removed what it made.
+
+| Check | Result |
+| --- | --- |
+| A weekly repeat (Monday and Thursday) completed on Monday | `advance_reminder` moved it to Thursday and kept Monday's occurrence as done, with the same title, time, flag and Area |
+| The same completion sent again | Nothing changed: one finished copy, still Thursday |
+| Thursday's completion, then the app's Undo | Moved to the next Monday; Undo put Thursday back and removed the finished copy |
+| What the function refuses | A next day that is not later, and a reminder that does not repeat |
+| Without signing in | `advance_reminder` is refused and the reminder cannot be read |
+| "remind me every Monday at 7am to do push day" | The reminder card. The reminder is weekly on Monday (`FREQ=WEEKLY;BYDAY=MO`), starts on the coming Monday at 7:00 AM and is marked as made in chat |
+| "make that Mondays and Thursdays" | The same reminder's rule became Monday and Thursday; no second reminder was made |
+| "Suggest reminders from captures" off | The card after a capture suggested no reminder, and none was stored once the save had been read |
+| `supabase db advisors --remote` | One warning, not from M4: leaked-password protection is off in Auth (a dashboard setting) |
+
+Not run on hosted: the second-person checks (there is one acceptance account; they run locally and in the database tests), and anything on the phone itself: alerts, the sheet and the lists. `capture` was not redeployed; no file of its own changed in M4, and version 7 on hosted already leaves suggestions out when the switch is off, as the last row shows.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
