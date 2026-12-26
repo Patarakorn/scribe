@@ -1,0 +1,69 @@
+appId: com.percemato.scribe
+name: 39-new-reminder
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: new-reminder
+- assertVisible: 'New reminder'
+- assertVisible:
+    id: reminder-day-0
+    selected: true
+
+# The day and the time are read from what is typed, and their chips light up.
+- tapOn:
+    id: reminder-title
+- inputText: 'Call the ryokan Saturday 9am'
+- assertVisible:
+    id: reminder-day-2
+    text: 'Sat, .*'
+    selected: true
+- assertVisible:
+    id: reminder-time-09:00
+    selected: true
+- pressKey: Enter
+
+# Two Areas and a flag.
+- tapOn:
+    id: reminder-chip-school
+- tapOn:
+    id: reminder-chip-sports
+- tapOn:
+    id: reminder-flag
+- tapOn:
+    id: reminder-save
+
+# The toast says when, and View opens the list the reminder is on. Its title has lost the date words.
+- assertVisible: 'Added · Sat, .*, 9:00 AM'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+    text: 'Scheduled'
+- scrollUntilVisible:
+    element: 'Call the ryokan, .*, 9:00 AM, flagged'
+    direction: DOWN
+    centerElement: true
+- assertVisible: '.*Sports'
+- tapOn:
+    id: reminders-back
+
+# Undo on the toast takes a new reminder away again.
+- tapOn:
+    id: new-reminder
+- tapOn:
+    id: reminder-title
+- inputText: 'Water the ferns'
+- pressKey: Enter
+- tapOn:
+    id: reminder-time-20:00
+- tapOn:
+    id: reminder-save
+- assertVisible: 'Added · Today, 8:00 PM'
+- tapOn: 'Undo'
+- tapOn:
+    id: tile-today
+- assertVisible:
+    id: reminders-list-title
+    text: 'Today'
+- assertNotVisible: 'Water the ferns.*'

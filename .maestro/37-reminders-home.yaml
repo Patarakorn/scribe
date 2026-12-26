@@ -1,0 +1,126 @@
+appId: com.percemato.scribe
+name: 37-reminders-home
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- assertVisible: 'Reminders'
+
+# Five tiles, each with how many reminders it holds. (Earlier flows add reminders, so every count
+# is read from its tile and then looked for on the list it opens.)
+- extendedWaitUntil:
+    visible:
+      id: tile-completed
+      text: 'Completed, [1-9][0-9]*'
+    timeout: 15000
+- assertVisible:
+    id: tile-today
+- assertVisible:
+    id: tile-flagged
+
+- tapOn:
+    id: tile-today
+- assertVisible:
+    id: reminders-list-title
+    text: 'Today'
+- assertVisible:
+    id: reminders-list-count
+    text: '[A-Z][a-z]+day, [A-Z][a-z]+ [0-9]+'
+- tapOn:
+    id: reminders-back
+
+- copyTextFrom:
+    id: tile-scheduled
+- evalScript: ${output.count = maestro.copiedText.split(', ')[1]}
+- tapOn:
+    id: tile-scheduled
+- assertVisible:
+    id: reminders-list-title
+    text: 'Scheduled'
+- assertVisible: ${output.count + ' with a date'}
+- tapOn:
+    id: reminders-back
+
+- copyTextFrom:
+    id: tile-all
+- evalScript: ${output.count = maestro.copiedText.split(', ')[1]}
+- tapOn:
+    id: tile-all
+- assertVisible:
+    id: reminders-list-title
+    text: 'All'
+- assertVisible: ${output.count + ' open'}
+- tapOn:
+    id: reminders-back
+
+- copyTextFrom:
+    id: tile-flagged
+- evalScript: ${output.count = maestro.copiedText.split(', ')[1]}
+- tapOn:
+    id: tile-flagged
+- assertVisible:
+    id: reminders-list-title
+    text: 'Flagged'
+- assertVisible: ${output.count + ' flagged'}
+- tapOn:
+    id: reminders-back
+
+- copyTextFrom:
+    id: tile-completed
+- evalScript: ${output.count = maestro.copiedText.split(', ')[1]}
+- tapOn:
+    id: tile-completed
+- assertVisible:
+    id: reminders-list-title
+    text: 'Completed'
+- assertVisible: ${output.count + ' done'}
+- tapOn:
+    id: reminders-back
+
+# By Area: a row for each Area, with its own count and list.
+- scrollUntilVisible:
+    element:
+      id: reminders-area-school
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'By Area'
+- copyTextFrom:
+    id: reminders-area-school
+- evalScript: ${output.count = maestro.copiedText.split(', ')[1]}
+- tapOn:
+    id: reminders-area-school
+- assertVisible:
+    id: reminders-list-title
+    text: '.*School'
+- assertVisible: ${output.count + ' open'}
+- assertVisible:
+    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+- tapOn:
+    id: reminders-back
+- assertVisible: 'By Area'
+
+# A person with no reminders: the tiles read 0, and the lists say so.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- tapOn:
+    id: email
+- inputText: ${FRIEND_EMAIL}
+- tapOn:
+    id: password
+- inputText: ${FRIEND_PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-reminders
+- assertVisible: 'Nothing due.'
+- assertVisible:
+    id: tile-today
+    text: 'Today, 0'
+- assertNotVisible: 'By Area'
+- tapOn:
+    id: tile-all
+- assertVisible: '0 open'
+- assertVisible: 'Nothing here.'

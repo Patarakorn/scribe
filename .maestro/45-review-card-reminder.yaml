@@ -1,0 +1,73 @@
+appId: com.percemato.scribe
+name: 45-review-card-reminder
+---
+- runFlow: common/sign-in.yaml
+
+# How many reminders are open before the capture.
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- extendedWaitUntil:
+    visible:
+      id: reminders-list-count
+      text: '[0-9]+ open'
+    timeout: 15000
+- copyTextFrom:
+    id: reminders-list-count
+- evalScript: ${output.open = (parseInt(maestro.copiedText) + 1) + ' open'}
+- tapOn:
+    id: reminders-back
+
+# The card after a capture suggests a reminder. Its row opens the reminder sheet.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-grocery
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Fun'
+    timeout: 10000
+- assertVisible:
+    id: review-reminder
+    text: 'Buy groceries, .*'
+- tapOn:
+    id: review-reminder
+- assertVisible: 'Reminder details'
+- assertVisible:
+    id: reminder-title
+    text: 'Buy groceries'
+- assertVisible: 'Add reminder'
+
+# A change there is what gets added, and the card shows it.
+- tapOn:
+    id: reminder-time-20:00
+- tapOn:
+    id: reminder-save
+- assertVisible:
+    id: review-reminder
+    text: 'Buy groceries, Set for .*, 8:00 PM'
+- assertVisible: 'Added'
+- tapOn:
+    id: review-done
+
+# It is a reminder like any other now: one more is open, with the save it came from.
+- tapOn:
+    id: tile-all
+- assertVisible: ${output.open}
+- scrollUntilVisible:
+    element: 'Buy groceries, .*, 8:00 PM'
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    text: 'Screenshot: .*'
+    index: 0
+- tapOn:
+    id: reminders-back
+
+# Nothing is flagged on this account.
+- tapOn:
+    id: tile-flagged
+- assertVisible: '0 flagged'
+- assertVisible: 'Nothing here.'

@@ -139,6 +139,12 @@ export function addReminder(state: ReviewState): ReviewState {
   return { ...state, reminderAdded: true };
 }
 
+/** The suggestion was changed in the reminder sheet and added from there. */
+export function reminderEdited(state: ReviewState, reminder: CaptureReminder): ReviewState {
+  if (!state.reminder || state.reminder.id !== reminder.id) return state;
+  return { ...state, reminder, reminderAdded: true };
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

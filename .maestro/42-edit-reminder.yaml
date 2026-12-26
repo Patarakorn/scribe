@@ -1,0 +1,42 @@
+appId: com.percemato.scribe
+name: 42-edit-reminder
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- scrollUntilVisible:
+    element:
+      id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    text: 'Renew passport photos, [0-9/]+'
+
+# A tap on a row opens its details in the same sheet.
+- tapOn:
+    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+- assertVisible: 'Reminder details'
+- assertVisible:
+    id: reminder-title
+    text: 'Renew passport photos'
+- assertVisible:
+    id: reminder-chip-travel
+    selected: true
+- tapOn:
+    id: reminder-time-14:00
+- assertVisible: 'Save changes'
+- tapOn:
+    id: reminder-save
+
+# Saved, with a way back.
+- assertVisible: 'Changes saved'
+- assertVisible:
+    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    text: 'Renew passport photos, .*, 2:00 PM'
+- tapOn: 'Undo'
+- assertVisible:
+    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    text: 'Renew passport photos, [0-9/]+'

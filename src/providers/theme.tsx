@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
-import { useProfile, useSetIncreasedContrast } from '@/lib/profile';
+import { useProfile, useSetSettings } from '@/lib/profile';
 import { palettes, type Contrast, type Palette } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 
@@ -46,7 +46,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // The switch on Profile is saved with the account, so it follows the person to another phone.
   const userId = useAuth().session?.user.id;
   const userContrast = useProfile(userId).data?.settings.increased_contrast === true;
-  const { mutate: setUserContrast } = useSetIncreasedContrast(userId);
+  const { mutate: setSettings } = useSetSettings(userId);
+  const setUserContrast = (value: boolean) => setSettings({ increased_contrast: value });
 
   const contrast: Contrast = systemContrast || userContrast ? 'increased' : 'standard';
 

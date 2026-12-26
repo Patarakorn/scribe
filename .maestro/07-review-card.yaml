@@ -17,11 +17,16 @@ name: 07-review-card
     visible: 'Saved. Where should it go\?'
     timeout: 10000
 - assertVisible: 'New Area: .*Hosting'
-- assertVisible: 'Hot pot dinner at mine on Saturday'
+# (The reminder row is one button since M4, read as "title, when".)
+- assertVisible:
+    id: review-reminder
+    text: 'Hot pot dinner at mine on Saturday, .*'
 - tapOn:
     id: reminder-add
 - assertVisible: 'Added'
-- assertVisible: 'Set for .*'
+- assertVisible:
+    id: review-reminder
+    text: '.*, Set for .*'
 - tapOn:
     id: review-context
 - inputText: 'for the flatmates'

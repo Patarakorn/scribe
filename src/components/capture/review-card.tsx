@@ -16,6 +16,7 @@ import { useFrame } from '@/lib/frame';
 import { reminderWhen, reviewChips, reviewSubtitle, reviewTitle, type ReviewState } from '@/lib/review-logic';
 import { layout, motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
+import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 
 const RISE = FadeInDown.duration(motion.rise.duration)
@@ -79,6 +80,7 @@ export function ReviewCard() {
 function ReviewBody({ review }: { review: ReviewState }) {
   const { colors } = useTheme();
   const { library, holdReviewCard, pressReviewChip, addReviewReminder, setReviewNote, finishReview, undoReview } = useCapture();
+  const { openReview } = useRemindersApi();
 
   const chips = reviewChips(review, library.areas);
   const reminder = review.reminder;
@@ -140,8 +142,14 @@ function ReviewBody({ review }: { review: ReviewState }) {
 
         {reminder ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 54, borderRadius: 16, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.08)', paddingVertical: 4, paddingLeft: 4, paddingRight: 8 }}>
-            {/* Editing the details comes with Reminders (M4); until then this part is read only. */}
-            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 8, paddingRight: 4 }}>
+            {/* The row opens the reminder sheet, where the suggestion can be changed before (or after) it is added. */}
+            <Press
+              onPress={openReview}
+              accessibilityRole="button"
+              accessibilityLabel={`${reminder.title}, ${reminderWhen(reminder, review.reminderAdded, today)}`}
+              accessibilityHint="Opens the reminder’s details"
+              testID="review-reminder"
+              style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 8, paddingRight: 4, borderRadius: 12 }}>
               <Icon name={review.reminderAdded ? 'tick' : 'bell'} size={18} strokeWidth={layout.icon.smallStroke} color={colors.t2} />
               <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                 <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>
@@ -152,7 +160,7 @@ function ReviewBody({ review }: { review: ReviewState }) {
                 </Text>
               </View>
               <Icon name="chevRight" small color={colors.t3} />
-            </View>
+            </Press>
             <Press
               haptic
               onPress={addReviewReminder}

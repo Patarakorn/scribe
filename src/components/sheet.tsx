@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/glass';
 import { Press } from '@/components/press';
@@ -36,6 +37,11 @@ type SheetProps = {
   dim?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /**
+   * The sheet does not follow the finger. For a step that holds a system wheel or calendar: those
+   * are dragged up and down themselves, and the sheet's own drag would take the finger from them.
+   */
+  still?: boolean;
 };
 
 /**
@@ -43,23 +49,31 @@ type SheetProps = {
  * anywhere on it closes it; a list inside it (`DismissScrollView`) hands over at its top.
  * The capture sheet has its own, because it grows from the + button instead.
  */
-export function Sheet({ open, onClose, children, dim = 0.5, style, testID }: SheetProps) {
+export function Sheet({ open, onClose, children, dim = 0.5, style, testID, still = false }: SheetProps) {
   const { reduceMotion } = useTheme();
   const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING });
   const { height } = useReanimatedKeyboardAnimation();
-  const dismiss = useDragToDismiss({ direction: 'down', open, onClose, enabled: open });
+  const dismiss = useDragToDismiss({ direction: 'down', open, onClose, enabled: open && !still });
 
-  const panel = useAnimatedStyle(() => ({
-    opacity: progress.get(),
-    transform: [{ translateY: height.get() + dismiss.drag.get() + (reduceMotion ? 0 : (1 - progress.get()) * motion.rise.distance) }],
-  }));
+  // A sheet taller than the room above the keyboard rises only until its top reaches the status
+  // bar; the keyboard then covers its lower part, which comes back when the keyboard goes.
+  const room = useWindowDimensions().height - useSafeAreaInsets().top - 2 * SHEET_INSET;
+  const tall = useSharedValue(0);
+
+  const panel = useAnimatedStyle(() => {
+    const most = tall.get() > 0 ? Math.max(0, room - tall.get()) : -height.get();
+    return {
+      opacity: progress.get(),
+      transform: [{ translateY: Math.max(height.get(), -most) + dismiss.drag.get() + (reduceMotion ? 0 : (1 - progress.get()) * motion.rise.distance) }],
+    };
+  });
 
   if (!mounted) return null;
   return (
     <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
       <Backdrop progress={progress} dim={dim} onPress={onClose} />
       <GestureDetector gesture={dismiss.gesture}>
-        <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
+        <Animated.View onLayout={(event) => tall.set(event.nativeEvent.layout.height)} style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
           <Glass variant="dark" radius={SHEET_RADIUS} testID={testID} style={style}>
             <DismissScroll value={dismiss.scroll}>{children}</DismissScroll>
           </Glass>

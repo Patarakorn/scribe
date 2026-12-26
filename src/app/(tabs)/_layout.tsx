@@ -11,11 +11,13 @@ import { BatchCard } from '@/components/capture/batch-card';
 import { CaptureSheet } from '@/components/capture/capture-sheet';
 import { CardSlot, ReviewCard } from '@/components/capture/review-card';
 import { PortalHost } from '@/components/portal';
+import { ReminderSheet } from '@/components/reminders/reminder-sheet';
 import { ToastHost } from '@/components/toast';
 import { FrameProvider } from '@/lib/frame';
 import { layout } from '@/lib/tokens';
 import { AskProvider } from '@/providers/ask';
 import { CaptureProvider, useCapture } from '@/providers/capture';
+import { RemindersProvider } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 
 const AREA_TOAST_LIFT = 151;
@@ -46,6 +48,7 @@ function Overlays() {
       <ToastHost lift={lift} />
       <CaptureSheet />
       <NewAreaSheet />
+      <ReminderSheet />
     </>
   );
 }
@@ -129,10 +132,12 @@ export default function TabsLayout() {
     <FrameProvider>
       <CaptureProvider>
         <AskProvider>
-          <View style={{ flex: 1 }}>
-            <Bar />
-            <Overlays />
-          </View>
+          <RemindersProvider>
+            <View style={{ flex: 1 }}>
+              <Bar />
+              <Overlays />
+            </View>
+          </RemindersProvider>
         </AskProvider>
       </CaptureProvider>
     </FrameProvider>

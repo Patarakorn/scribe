@@ -63,3 +63,23 @@ export function dayStart(day: string, timeZone: string): Date {
   const second = offset(utc - first) ?? first;
   return new Date(utc - second);
 }
+
+/** The instant of `time` (HH:MM, 24 hours) on a calendar day in `timeZone`, following clock changes. */
+export function localInstant(day: string, time: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const [hours, minutes] = time.split(':').map(Number);
+  const wall = Date.UTC(year, month - 1, date, hours, minutes);
+  const offset = (at: number): number | null => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
+      const get = (type: string) => Number(parts.find((part) => part.type === type)!.value);
+      return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - at;
+    } catch {
+      return null;
+    }
+  };
+  const first = offset(wall);
+  if (first === null) return new Date(wall);
+  const second = offset(wall - first) ?? first;
+  return new Date(wall - second);
+}

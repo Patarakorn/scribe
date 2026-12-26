@@ -1,0 +1,76 @@
+appId: com.percemato.scribe
+name: 48-profile-notifications
+---
+# Notifications start unasked here, so the app's own question is shown.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      calendar: unset
+      notifications: unset
+- tapOn:
+    id: email
+- inputText: ${DEMO_EMAIL}
+- tapOn:
+    id: password
+- inputText: ${DEMO_PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: alerts-sample
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Alert me when a reminder is due'
+- assertVisible: 'Suggest reminders from captures'
+
+# "See how they look" asks in the app's own words first. Not now leaves things as they were.
+- tapOn:
+    id: alerts-sample
+- assertVisible:
+    id: permission-sheet
+- assertVisible: 'To alert you when a reminder is due.'
+- tapOn:
+    id: permission-not-now
+- assertNotVisible: 'To alert you when a reminder is due.'
+
+# Continue hands over to the system's own question, and then the sample is sent.
+- tapOn:
+    id: alerts-sample
+- tapOn:
+    id: permission-continue
+- tapOn:
+    text: 'Allow'
+    optional: true
+- assertVisible: 'A sample alert is on its way'
+
+# With suggestions off, Reminders offers none. On again, they are back.
+- tapOn:
+    id: suggestions-on
+- tapOn:
+    id: tab-reminders
+- assertVisible:
+    id: tile-today
+- assertNotVisible: 'Dismiss'
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: suggestions-on
+- tapOn:
+    id: tab-reminders
+- assertVisible:
+    text: 'Dismiss'
+    index: 0
+
+# The alerts switch turns off and on again without asking twice.
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: alerts-on
+- tapOn:
+    id: alerts-on
+- assertNotVisible: 'To alert you when a reminder is due.'

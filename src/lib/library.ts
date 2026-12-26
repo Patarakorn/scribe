@@ -22,6 +22,7 @@ import {
   type LinkRow,
 } from '@/lib/library-logic';
 import { queryClient } from '@/lib/query';
+import { inheritAreas } from '@/lib/reminder-areas';
 import type { AreaCorrection } from '@/lib/review-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -195,6 +196,7 @@ export async function removeSaves(userId: string, itemIds: readonly string[]): P
 /** Add on the review card: the suggestion becomes a real reminder. */
 export async function acceptReminder(reminderId: string): Promise<boolean> {
   const { error } = await supabase.from('reminders').update({ status: 'open' }).eq('id', reminderId);
+  if (!error) void inheritAreas(reminderId);
   return !error;
 }
 

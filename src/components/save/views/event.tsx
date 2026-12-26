@@ -1,4 +1,4 @@
-import { eventDateLine, weekdayDate } from '@scribe/shared/reminder-labels';
+import { dayBefore, eventDateLine, weekdayDate } from '@scribe/shared/reminder-labels';
 import type { EventData } from '@scribe/shared/understand';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -20,6 +20,7 @@ import { serif } from '@/lib/fonts';
 import { markCalendarAdded, saveEventPlace, setEventReminder, setSuggestion } from '@/lib/save';
 import { eventReminder, type SaveDetail } from '@/lib/save-logic';
 import { useSignedUrl } from '@/lib/signed-url';
+import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -81,6 +82,7 @@ type EventViewProps = { detail: SaveDetail; event: EventData; onOpenOriginal: ()
 export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
   const { colors } = useTheme();
   const toast = useToast();
+  const { added } = useRemindersApi();
   const [asking, setAsking] = useState(false);
   const { item } = detail;
   const itemId = item.id;
@@ -147,7 +149,7 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
       return;
     }
     if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    toast.show({ text: 'Reminder set · the day before', durationMs: 5200, actions: [{ label: 'Undo', onPress: () => void result.undo() }] });
+    toast.show({ text: 'Reminder set · the day before', durationMs: 5200, actions: [{ label: 'Undo', onPress: () => void result.undo() }, added(dayBefore(event.starts_at, event.timezone)?.due_date ?? null)] });
   };
 
   const flyer = item.original_path && item.original_mime?.startsWith('image/') ? item.original_path : null;

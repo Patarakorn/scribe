@@ -1,7 +1,8 @@
 import { router, useNavigation, usePathname } from 'expo-router';
 
-// A save opens inside the tab it was reached from: the Areas stack, or the Ask stack when it
-// was opened from an answer, so Back returns to where the person was.
+// A save opens inside the tab it was reached from: the Areas stack, the Ask stack when it was
+// opened from an answer, or the Reminders stack when it was opened from a reminder's source, so
+// Back returns to where the person was.
 
 const ASK_TAB = '(ask)';
 
@@ -10,8 +11,12 @@ const inAsk = (pathname: string) => pathname === '/' || pathname.startsWith('/it
 /** Opens a save on top of the current screen. */
 export function useOpenSave(): (itemId: string) => void {
   const pathname = usePathname();
-  return (itemId) =>
-    inAsk(pathname) ? router.push({ pathname: '/item/[id]', params: { id: itemId } }) : router.push({ pathname: '/areas/item/[id]', params: { id: itemId } });
+  return (itemId) => {
+    const params = { id: itemId };
+    if (inAsk(pathname)) router.push({ pathname: '/item/[id]', params });
+    else if (pathname.startsWith('/reminders')) router.push({ pathname: '/reminders/item/[id]', params });
+    else router.push({ pathname: '/areas/item/[id]', params });
+  };
 }
 
 /**

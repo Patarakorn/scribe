@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { startAlerts } from '@/lib/alerts';
 import { E2E } from '@/lib/env';
 import { SERIF_FONTS } from '@/lib/fonts';
 import { persistOptions, queryClient } from '@/lib/query';
@@ -16,6 +17,9 @@ import { ThemeProvider } from '@/providers/theme';
 import { ToastProvider } from '@/providers/toast';
 
 SplashScreen.preventAutoHideAsync();
+
+// Before any screen: a button on an alert can start the app without showing it (see alerts.ts).
+startAlerts();
 
 const BACKGROUND = palettes.standard.bg;
 const NAVIGATION_THEME = {

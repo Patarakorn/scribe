@@ -1,0 +1,123 @@
+appId: com.percemato.scribe
+name: 38-reminder-lists
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+
+# Today: what is due today and what is overdue, by part of the day. A reminder with no time sits
+# with the morning, and an overdue one says so (its date is red).
+- tapOn:
+    id: tile-today
+- assertVisible: 'Morning'
+- assertVisible:
+    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    text: 'Return library books, .*, overdue'
+- assertVisible:
+    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    below: 'Morning'
+- assertVisible:
+    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    text: 'Review the PM interview guide, .*, 10:00 AM'
+- assertVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    below: 'Afternoon'
+- scrollUntilVisible:
+    element:
+      id: reminder-943e145c-7bde-416f-a638-8442efe6d595
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: reminder-943e145c-7bde-416f-a638-8442efe6d595
+    below: 'Tonight'
+- scrollUntilVisible:
+    element:
+      id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    direction: UP
+    centerElement: true
+
+# A row names its Areas, and the save it came from.
+- assertVisible: '.*Career'
+- assertVisible:
+    id: reminder-source-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    text: 'Document: Your PM interview guide.*'
+- tapOn:
+    id: reminders-back
+
+# Scheduled: everything with a date, as Overdue, Today and Upcoming.
+- tapOn:
+    id: tile-scheduled
+- assertVisible:
+    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    below: 'Overdue'
+- assertVisible:
+    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    below: 'Today'
+- scrollUntilVisible:
+    element: 'Upcoming'
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    below: 'Upcoming'
+- assertVisible:
+    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    text: 'Submit problem set 9, .*, 11:59 PM, flagged'
+- tapOn:
+    id: reminders-back
+
+# Flagged and Completed.
+- tapOn:
+    id: tile-flagged
+- assertVisible:
+    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+- assertVisible:
+    id: reminder-817211e5-40d4-4908-a54e-ac5d993b3afe
+    text: 'Book the yakitori counter for Jan 4, .*, flagged'
+- assertNotVisible:
+    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+- tapOn:
+    id: reminders-back
+- tapOn:
+    id: tile-completed
+- assertVisible:
+    id: reminder-f96fa940-9c64-4f8c-ada7-9d35dad3754c
+- assertNotVisible:
+    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+- tapOn:
+    id: reminders-back
+
+# An Area's list. A reminder started from it starts in that Area.
+- scrollUntilVisible:
+    element:
+      id: reminders-area-travel
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: reminders-area-travel
+- assertVisible:
+    id: reminders-list-title
+    text: '.*Travel'
+- assertVisible:
+    id: reminder-817211e5-40d4-4908-a54e-ac5d993b3afe
+- assertVisible:
+    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+- assertNotVisible:
+    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+# (Reminders home is still under this screen with its own +, so the list's + has its own name.)
+- tapOn:
+    id: list-new-reminder
+- assertVisible: 'New reminder'
+- assertVisible:
+    id: reminder-chip-travel
+    selected: true
+- tapOn:
+    id: reminder-cancel
+# (The list's + is also called "New reminder", so look for the sheet's own button.)
+- assertNotVisible:
+    id: reminder-cancel

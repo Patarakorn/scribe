@@ -1,19 +1,22 @@
 import { FILE_KINDS, fileKindLabel, type FileKind } from '@scribe/shared/files';
 import { router } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
+import { alertPermission, sendSampleAlert } from '@/lib/alerts';
 import { firstName, initial } from '@/lib/auth-logic';
 import { fileCounts } from '@/lib/library-logic';
-import { useCounts, useProfile } from '@/lib/profile';
+import { useCounts, useProfile, useSetSettings, type ProfileSettings } from '@/lib/profile';
 import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
+import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
+import { useToast } from '@/providers/toast';
 
 const KIND_ICONS: Record<FileKind, IconName> = { images: 'photo', links: 'link', documents: 'file', recordings: 'wave', chats: 'chat', notes: 'note' };
 
@@ -26,6 +29,32 @@ export default function Profile() {
   const name = profile.data?.display_name?.trim() || firstName(null, session?.user.email);
   const { library, libraryReady } = useCapture();
   const files = fileCounts(library);
+  const settings = profile.data?.settings;
+  const { mutate: setSettings } = useSetSettings(userId);
+  const { askForAlerts } = useRemindersApi();
+  const toast = useToast();
+
+  /** iOS has alerts turned off for Scribe, so only the Settings app can turn them on. */
+  const alertsBlocked = () => toast.show({ text: 'Notifications are off for Scribe', actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
+  /** Asks first if the phone has not been asked yet. False means no alert can be shown. */
+  const allowed = async () => {
+    if (await askForAlerts()) return true;
+    if ((await alertPermission()) === 'denied') alertsBlocked();
+    return false;
+  };
+  const setAlerts = (value: boolean) => {
+    setSettings({ alerts_on: value });
+    if (value) void allowed();
+  };
+  const showSample = async () => {
+    if (!(await allowed())) return;
+    if (await sendSampleAlert()) toast.show({ text: 'A sample alert is on its way' });
+    else toast.show({ text: 'Couldn’t send the sample. Try again.' });
+  };
+  const switches: { key: keyof ProfileSettings; label: string; testID: string; onChange: (value: boolean) => void }[] = [
+    { key: 'alerts_on', label: 'Alert me when a reminder is due', testID: 'alerts-on', onChange: setAlerts },
+    { key: 'suggestions_on', label: 'Suggest reminders from captures', testID: 'suggestions-on', onChange: (value) => setSettings({ suggestions_on: value }) },
+  ];
 
   return (
     <Screen>
@@ -62,6 +91,25 @@ export default function Profile() {
             <Icon name="chevRight" size={18} color={colors.t3} />
           </Press>
         ))}
+      </View>
+
+      {/* What Scribe may tell the person, and when (PRD 6.11). Both are on until turned off. */}
+      <SectionTitle>Notifications</SectionTitle>
+      <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>
+        {switches.map((row) => (
+          <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingLeft: 16, paddingRight: 14 }}>
+            <Text style={{ flex: 1, fontSize: 16, lineHeight: 20, color: colors.t1 }}>{row.label}</Text>
+            <Switch label={row.label} value={settings?.[row.key] !== false} onChange={row.onChange} testID={row.testID} />
+          </View>
+        ))}
+        <Press
+          onPress={() => void showSample()}
+          accessibilityRole="button"
+          testID="alerts-sample"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingLeft: 16, paddingRight: 12 }}>
+          <Text style={{ flex: 1, fontSize: 16, color: colors.t1 }}>See how they look</Text>
+          <Icon name="chevRight" size={18} color={colors.t3} />
+        </Press>
       </View>
 
       <SectionTitle>Account</SectionTitle>

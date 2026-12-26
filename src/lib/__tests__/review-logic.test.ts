@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REVIEW_DISMISS_MS,
   addReminder,
+  reminderEdited,
   applyCapture,
   applyFiled,
   areaCreated,
@@ -206,6 +207,14 @@ describe('the suggested reminder', () => {
   it('there is nothing to add without a suggestion', () => {
     const plain = applyCapture(started, response());
     expect(addReminder(plain)).toBe(plain);
+  });
+
+  it('a suggestion changed in the reminder sheet shows as changed, and added', () => {
+    const edited = reminderEdited(filed, { ...REMINDER, title: 'Buy the groceries', due_time: '17:00' });
+    expect(edited.reminderAdded).toBe(true);
+    expect(edited.reminder).toMatchObject({ id: REMINDER.id, title: 'Buy the groceries', due_time: '17:00' });
+    // Another save's reminder changes nothing here.
+    expect(reminderEdited(filed, { ...REMINDER, id: 'someone-else' })).toBe(filed);
   });
 });
 

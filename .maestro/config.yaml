@@ -1,4 +1,4 @@
-# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35), and the swipes added after M3 (36). Run them with `npm run e2e`, which builds nothing:
+# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35), the swipes added after M3 (36) and M4 Reminders (37–48). Run them with `npm run e2e`, which builds nothing:
 # it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
 flows:
   - '*.yaml'
@@ -41,3 +41,15 @@ executionOrder:
     - 34-ask-near-me
     - 35-ask-photo-and-dictation
     - 36-swipe-to-close
+    - 37-reminders-home
+    - 38-reminder-lists
+    - 39-new-reminder
+    - 40-weekly-repeat
+    - 41-complete-reminder
+    - 42-edit-reminder
+    - 43-delete-reminder
+    - 44-suggestion-cards
+    - 45-review-card-reminder
+    - 46-actionable-to-reminder
+    - 47-ask-card-and-list
+    - 48-profile-notifications

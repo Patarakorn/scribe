@@ -1,0 +1,53 @@
+appId: com.percemato.scribe
+name: 41-complete-reminder
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- extendedWaitUntil:
+    visible:
+      id: tile-completed
+      text: 'Completed, [1-9][0-9]*'
+    timeout: 15000
+- copyTextFrom:
+    id: tile-completed
+- evalScript: ${output.done = 'Completed, ' + (parseInt(maestro.copiedText.split(', ')[1]) + 1)}
+
+# One tap completes a reminder: it leaves the list, and the toast offers Undo.
+- tapOn:
+    id: tile-today
+- tapOn:
+    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+- assertVisible: 'Completed'
+- assertNotVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+- tapOn: 'Undo'
+- assertVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+
+# Completed and left that way: it is counted and listed under Completed.
+- tapOn:
+    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+- assertNotVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+- tapOn:
+    id: reminders-back
+- assertVisible:
+    id: tile-completed
+    text: ${output.done}
+- tapOn:
+    id: tile-completed
+- assertVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+
+# A tap on a finished reminder's check opens it again.
+- tapOn:
+    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+- assertNotVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+- tapOn:
+    id: reminders-back
+- tapOn:
+    id: tile-today
+- assertVisible:
+    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf

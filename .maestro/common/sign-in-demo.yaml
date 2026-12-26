@@ -1,5 +1,7 @@
 # Signs in as the demo account, whose library is the design's (scripts/seed-demo.mjs, run by `npm run e2e`).
 # Calendar access starts unasked, so the app's own question is shown the first time (flow 19).
+# Notifications are allowed: test builds ask about them only from Profile (flow 48), and there the
+# system's own question is answered for the flow.
 appId: com.percemato.scribe
 ---
 - launchApp:
@@ -7,6 +9,7 @@ appId: com.percemato.scribe
     clearKeychain: true
     permissions:
       calendar: unset
+      notifications: allow
 - tapOn:
     id: email
 - inputText: ${DEMO_EMAIL}

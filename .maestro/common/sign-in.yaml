@@ -1,5 +1,7 @@
 # Signs in from a clean install and puts the keyboard away, so the tab bar and + are on screen.
 # Camera access starts unasked, so the app's own question is shown the first time (flow 12).
+# Notifications are allowed: test builds ask about them only from Profile (flow 48), and there the
+# system's own question is answered for the flow.
 appId: com.percemato.scribe
 ---
 - launchApp:
@@ -7,6 +9,7 @@ appId: com.percemato.scribe
     clearKeychain: true
     permissions:
       camera: unset
+      notifications: allow
 - tapOn:
     id: email
 - inputText: ${EMAIL}

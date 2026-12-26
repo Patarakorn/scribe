@@ -11,5 +11,6 @@ export * from './jobs';
 export * from './models';
 export * from './refile';
 export * from './reminder-labels';
+export * from './reminders';
 export * from './triage';
 export * from './understand';
