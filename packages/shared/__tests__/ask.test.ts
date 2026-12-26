@@ -5,7 +5,9 @@ import {
   CardSpec,
   ChatRequest,
   chipsToFilters,
+  cleanAnswerText,
   conversationGroups,
+  createTextCleaner,
   distanceLabel,
   FROM_THE_WEB,
   matchesFilters,
@@ -14,6 +16,7 @@ import {
   reminderLine,
   reminderTimeOptions,
   saveMeta,
+  sentenceCaseTitle,
   stepsFor,
   thoughtLabel,
   webSite,
@@ -295,6 +298,11 @@ describe('the thinking timeline', () => {
       { icon: 'loc', label: 'Checking where you are', detail: 'Hibiya, Tokyo' },
       { icon: 'pin', label: 'Measuring distance', detail: '10 saved places in Tokyo' },
     ]);
+    // Nothing saved within reach: the step says so plainly instead of counting nothing.
+    expect(stepsFor('nearby_places', {}, { place: 'Shibuya, Tokyo', rows: [], nearest: [{}, {}], within_km: 50, total: 0, city: 'Tokyo' })).toEqual([
+      { icon: 'loc', label: 'Checking where you are', detail: 'Shibuya, Tokyo' },
+      { icon: 'pin', label: 'Measuring distance', detail: 'Nothing within 50 km' },
+    ]);
     expect(stepsFor('list_reminders', {}, { reminders: [{}, {}, {}] })).toEqual([{ icon: 'clock', label: 'Checking your reminders', detail: '3 reminders' }]);
     expect(stepsFor('plain_reply', {}, {})).toEqual([]);
   });
@@ -337,6 +345,7 @@ describe('cards', () => {
     expect(distanceLabel(349)).toBe('350 m');
     expect(distanceLabel(1240)).toBe('1.2 km');
     expect(distanceLabel(18400)).toBe('18 km');
+    expect(distanceLabel(10_834_000)).toBe('10,834 km');
   });
 });
 
@@ -403,10 +412,83 @@ describe('the instructions the model gets', () => {
     expect(prompt).toContain('When the saves answer it, do not search the web');
   });
 
+  it('says what to do when nothing saved is near (no tool talk, no address question)', () => {
+    expect(prompt).toContain('nothing they saved is near them');
+    expect(prompt).toContain('name the closest one');
+    expect(prompt).toContain('Never talk about a lookup, a search or a tool');
+  });
+
+  it('tells the model when a nearby question came without a location', () => {
+    const missing = chatSystemPrompt({ now: NOW, timeZone: ZONE, place: null, areas: [], goals: [], facts: [], chips: [], webSearch: false, hasPhoto: false, locationMissing: true });
+    expect(missing).toContain('the phone did not share where they are');
+    expect(missing).toContain('Do not ask them for an address');
+    expect(prompt).not.toContain('the phone did not share where they are');
+  });
+
   it('leaves out what it does not have', () => {
     const bare = chatSystemPrompt({ now: NOW, timeZone: ZONE, place: null, areas: [], goals: [], facts: [], chips: [], webSearch: false, hasPhoto: false });
     expect(bare).not.toContain('Hibiya');
     expect(bare).not.toContain('web_search');
     expect(bare).not.toContain('Goals');
+  });
+});
+
+describe('answer text', () => {
+  // Taken from a real answer: OpenAI's web search writes its own citations into the text.
+  const real =
+    'I didn’t find any coffee spots nearby in your saves. Try Turret Coffee for its signature latte—it’s about a minute from Exit 2 of the metro, and its listed Saturday opening time is 7 a.m. ([tabelog.com](https://tabelog.com/en/tokyo/A1313/A131301/13162482/?utm_source=openai))';
+
+  it('drops a citation in brackets, with the space before it', () => {
+    expect(cleanAnswerText(real)).toBe(
+      'I didn’t find any coffee spots nearby in your saves. Try Turret Coffee for its signature latte—it’s about a minute from Exit 2 of the metro, and its listed Saturday opening time is 7 a.m.',
+    );
+    expect(cleanAnswerText('It opens at 7 ([tabelog.com](https://tabelog.com/a?utm_source=openai)). Go early.')).toBe('It opens at 7. Go early.');
+  });
+
+  it('keeps the words of a link and drops its address', () => {
+    expect(cleanAnswerText('See [Turret Coffee](https://example.com/turret) near Exit 2.')).toBe('See Turret Coffee near Exit 2.');
+  });
+
+  it('drops a bare address', () => {
+    expect(cleanAnswerText('More at https://tabelog.com/en/tokyo?utm_source=openai today.')).toBe('More at today.');
+  });
+
+  it('leaves ordinary text alone', () => {
+    const plain = 'You saved four reels (two from October). Sushi Nami is [cash only] and opens at 11:30.';
+    expect(cleanAnswerText(plain)).toBe(plain);
+  });
+
+  it('cleans streamed text the same way, wherever the chunks break', () => {
+    for (const size of [1, 2, 3, 5, 8, 13, 40]) {
+      const cleaner = createTextCleaner();
+      let out = '';
+      for (let at = 0; at < real.length; at += size) out += cleaner.push(real.slice(at, at + size));
+      out += cleaner.flush();
+      expect(out, `chunks of ${size}`).toBe(cleanAnswerText(real));
+    }
+  });
+
+  it('does not hold back ordinary words while streaming', () => {
+    const cleaner = createTextCleaner();
+    expect(cleaner.push('Sushi Nami is ')).toBe('Sushi Nami is');
+    expect(cleaner.push('close.')).toBe(' close.');
+    expect(cleaner.flush()).toBe('');
+  });
+});
+
+describe('conversation titles', () => {
+  it('turns Title Case into sentence case', () => {
+    expect(sentenceCaseTitle('Finding a Saved Place', 'Which of my saved places is closest to me? What address should I use as your starting point?')).toBe('Finding a saved place');
+    expect(sentenceCaseTitle('Tokyo Dining Options', 'where should I eat in Tokyo. You saved four reels about eating in Tokyo.')).toBe('Tokyo dining options');
+  });
+
+  it('keeps names that the conversation itself writes with a capital', () => {
+    expect(sentenceCaseTitle('Coffee near Turret', 'Coffee near me. Try Turret Coffee for its signature latte.')).toBe('Coffee near Turret');
+    expect(sentenceCaseTitle('Cambridge Places to Try', 'Places I want to try in Cambridge.')).toBe('Cambridge places to try');
+  });
+
+  it('keeps short capitals such as PM and AI, and a title already in sentence case', () => {
+    expect(sentenceCaseTitle('PM Interview Prep', 'my PM interview guide')).toBe('PM interview prep');
+    expect(sentenceCaseTitle('Closest saved place', 'which is closest')).toBe('Closest saved place');
   });
 });

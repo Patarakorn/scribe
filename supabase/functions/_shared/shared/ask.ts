@@ -116,6 +116,8 @@ export const ChatSend = z.object({
       place: z.string().max(120).nullable().optional(),
     })
     .optional(),
+  /** The question is about what is near the person, whether or not a location came with it. */
+  location_wanted: z.boolean().optional(),
   /** A downscaled picture for this one question. It goes to the model and is not stored. */
   photo: z.object({ mime: z.enum(['image/jpeg', 'image/png']), data: z.string().min(1).max(PHOTO_MAX_BASE64).regex(/^[A-Za-z0-9+/]+=*$/) }).optional(),
 });
@@ -206,7 +208,92 @@ export function reminderTimeOptions(first: ReminderWhen): ReminderWhen[] {
 export function distanceLabel(metres: number): string {
   if (metres < 1000) return `${Math.max(10, Math.round(metres / 10) * 10)} m`;
   if (metres < 10_000) return `${(metres / 1000).toFixed(1)} km`;
-  return `${Math.round(metres / 1000)} km`;
+  return `${Math.round(metres / 1000).toLocaleString('en-US')} km`;
+}
+
+// ------------------------------------------------------------------ answer text
+
+// The provider's web search writes its own citations into the text ("([tabelog.com](https://…))").
+// The pages are listed under "From the web" already, so the text keeps none of them.
+const CITATION = /\s*\(\s*\[[^\]\n]*\]\(\s*https?:\/\/[^)\s]*\)\s*\)/g;
+const LINK = /\[([^\]\n]+)\]\(\s*https?:\/\/[^)\s]*\)/g;
+const BARE_URL = /\s*https?:\/\/[^\s)]+/g;
+
+/** The answer without links: a citation goes, a link keeps its words, a bare address goes. */
+export function cleanAnswerText(text: string): string {
+  return text.replace(CITATION, '').replace(LINK, '$1').replace(BARE_URL, '').replace(/ {2,}/g, ' ');
+}
+
+// What the end of streamed text may still turn into a link, so it waits for the next chunk.
+const UNFINISHED = [
+  /^\(\s*$/,
+  /^\(\s*\[[^\]\n]*$/,
+  /^\(\s*\[[^\]\n]*\]$/,
+  /^\(\s*\[[^\]\n]*\]\(\s*[^)\s]*$/,
+  /^\(\s*\[[^\]\n]*\]\(\s*[^)\s]*\)\s*$/,
+  /^\[[^\]\n]*$/,
+  /^\[[^\]\n]*\]$/,
+  /^\[[^\]\n]*\]\(\s*[^)\s]*$/,
+  /^h(?:t(?:t(?:p(?:s?(?::(?:\/\/?)?)?)?)?)?)?$/,
+  /^https?:\/\/[^\s)]*$/,
+];
+const HOLD_AT_MOST = 400;
+
+function holdFrom(text: string): number {
+  let cut = text.length;
+  for (let at = Math.max(0, text.length - HOLD_AT_MOST); at < text.length; at += 1) {
+    const char = text[at];
+    const wordStart = at === 0 || /[\s(]/.test(text[at - 1]);
+    if (char !== '(' && char !== '[' && !(char === 'h' && wordStart)) continue;
+    if (UNFINISHED.some((pattern) => pattern.test(text.slice(at)))) {
+      cut = at;
+      break;
+    }
+  }
+  // The space before a citation goes with it, so spaces wait too.
+  while (cut > 0 && /\s/.test(text[cut - 1])) cut -= 1;
+  return cut;
+}
+
+/** Cleans text as it streams: what could still become a link waits, everything else goes out at once. */
+export function createTextCleaner() {
+  let held = '';
+  return {
+    push(delta: string): string {
+      held += delta;
+      const cut = holdFrom(held);
+      const ready = held.slice(0, cut);
+      held = held.slice(cut);
+      return cleanAnswerText(ready);
+    },
+    flush(): string {
+      const rest = cleanAnswerText(held);
+      held = '';
+      return rest;
+    },
+  };
+}
+
+/**
+ * A conversation title in sentence case. A capitalised word after the first is kept only when the
+ * conversation itself writes it that way inside a sentence (a name such as "Turret" or "Tokyo");
+ * acronyms such as "PM" stay as they are.
+ */
+export function sentenceCaseTitle(title: string, source: string): string {
+  const names = new Set<string>();
+  for (const match of source.matchAll(/[A-Za-z][A-Za-z'’-]*/g)) {
+    const before = source.slice(0, match.index).trimEnd();
+    const startsSentence = before.length === 0 || /[.!?\n]$/.test(before);
+    if (!startsSentence && /^[A-Z]/.test(match[0])) names.add(match[0]);
+  }
+  return title
+    .split(' ')
+    .map((word, index) => {
+      if (index === 0 || !/^[A-Z][a-z]/.test(word)) return word;
+      const bare = word.replace(/[^A-Za-z'’-]/g, '');
+      return names.has(bare) ? word : word.charAt(0).toLowerCase() + word.slice(1);
+    })
+    .join(' ');
 }
 
 export function webSite(url: string): string {
@@ -411,9 +498,10 @@ export function stepsFor(tool: string, input: unknown, output: unknown): Step[] 
   if (tool === 'nearby_places') {
     const total = typeof got.total === 'number' ? got.total : rows(got.rows).length;
     const where = typeof got.city === 'string' && got.city ? `in ${got.city}` : 'nearby';
+    const nothingNear = rows(got.rows).length === 0 && Array.isArray(got.nearest);
     return [
       { icon: 'loc', label: CHECKING_WHERE, detail: typeof got.place === 'string' && got.place ? got.place : null },
-      { icon: 'pin', label: MEASURING, detail: `${count(total, 'saved place', 'saved places')} ${where}` },
+      { icon: 'pin', label: MEASURING, detail: nothingNear ? `Nothing within ${got.within_km} km` : `${count(total, 'saved place', 'saved places')} ${where}` },
     ];
   }
 

@@ -203,6 +203,21 @@ describe('context', () => {
     expect(locate).toHaveBeenCalledTimes(1);
     expect(where).toHaveBeenLastCalledWith(true);
     expect(calls[1].body.location).toEqual({ lat: 35.6738, lng: 139.7595, accuracy: 12, place: 'Yurakucho, Tokyo' });
+    expect(calls[1].body.location_wanted).toBe(true);
+  });
+
+  it('says a nearby question wanted the location even when the phone could not give it', async () => {
+    const { store, calls, settle } = harness({ where: async () => null, locate: async () => 0 });
+    store.send('which of my saved places is closest to me');
+    await settle();
+    expect(calls[0].body).not.toHaveProperty('location');
+    expect(calls[0].body.location_wanted).toBe(true);
+    calls[0].end({ kind: 'done' });
+    await settle();
+
+    store.send('my PM interview guide');
+    await settle();
+    expect(calls[1].body).not.toHaveProperty('location_wanted');
   });
 
   it('sets the chip for “Ask about” and asks the field to take focus', () => {

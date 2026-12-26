@@ -271,10 +271,8 @@ export const typography = {
     "fontSize": 13
   },
   "label": {
-    "fontSize": 12.5,
-    "fontWeight": "600",
-    "letterSpacing": 1,
-    "textTransform": "uppercase"
+    "fontSize": 13,
+    "fontWeight": "600"
   },
   "article": {
     "fontFamily": "Newsreader",

@@ -392,6 +392,64 @@ Deno.test('chat: without a location the nearby tool is not offered', async () =>
   assert(b.modelCalls[0].tools.includes('search_saves'));
 });
 
+const CAMBRIDGE = { lat: 42.3736, lng: -71.1097, accuracy: 20, place: 'Harvard Square, Cambridge' };
+
+Deno.test('chat: with nothing saved within reach, the model gets the closest places instead, and no map', async () => {
+  const b = backend({
+    steps: [
+      { calls: [{ tool: 'nearby_places', input: { query: null } }] },
+      { calls: [{ tool: 'show_cards', input: { cards: [{ kind: 'near' }, { kind: 'save', item_id: TOKYO1 }] } }] },
+      { text: 'Nothing you saved is near you. The closest is Sushi Nami in Tokyo, about 10,800 km away.' },
+    ],
+  });
+  const answer = await read(await handleChat(post(ask('which of my saved places is closest to me', { location: CAMBRIDGE, location_wanted: true })), b.deps));
+
+  const told = b.modelCalls[1].prompt;
+  assertStringIncludes(told, '"nearest"');
+  assertStringIncludes(told, 'Sushi Nami');
+  assertStringIncludes(told, '"within_km":50');
+  assertEquals(answer.steps.map((step) => [step.label, step.detail]), [
+    ['Checking where you are', 'Harvard Square, Cambridge'],
+    ['Measuring distance', 'Nothing within 50 km'],
+  ]);
+  assertFalse(answer.order.includes('near'), 'no map when everything is far away');
+  assert(answer.cards.some((card) => card.kind === 'save' && card.item_id === TOKYO1));
+});
+
+Deno.test('chat: the closest places beyond reach stay inside the context chips', async () => {
+  const b = backend({ steps: [{ calls: [{ tool: 'nearby_places', input: {} }] }, { text: 'Nothing here.' }] });
+  await read(await handleChat(post(ask('closest place to me', { location: CAMBRIDGE, chips: [{ kind: 'area', id: FUN, label: '🎈 Fun' }] })), b.deps));
+  const told = b.modelCalls[1].prompt;
+  assertFalse(told.includes('Sushi Nami'), 'a place from a save outside the chips is not offered');
+});
+
+Deno.test('chat: a nearby question that came without a location is answered without asking for an address', async () => {
+  const b = backend({ steps: [{ calls: [{ tool: 'plain_reply', input: { kind: 'chat' } }] }, { text: 'I could not tell where you are.' }] });
+  await read(await handleChat(post(ask('which of my saved places is closest to me', { location_wanted: true })), b.deps));
+  assertStringIncludes(b.modelCalls[0].prompt, 'the phone did not share where they are');
+
+  const plain = backend({ steps: [{ calls: [{ tool: 'plain_reply', input: { kind: 'chat' } }] }, { text: 'Hi.' }] });
+  await read(await handleChat(post(ask('hello')), plain.deps));
+  assertFalse(plain.modelCalls[0].prompt.includes('the phone did not share where they are'));
+});
+
+// ------------------------------------------------------------------ clean text
+
+Deno.test('chat: links the model writes into its text are taken out, as streamed and as kept', async () => {
+  const b = backend({
+    steps: [
+      { calls: [{ tool: 'beyond_saves', input: {} }] },
+      { text: 'Try [Turret Coffee](https://example.com/turret) for its latte. It opens at 7 ([tabelog.com](https://tabelog.com/en/tokyo/?utm_source=openai)).' },
+    ],
+  });
+  const answer = await read(await handleChat(post(ask('coffee in Tsukiji')), b.deps));
+  await b.settled();
+  assertEquals(answer.text, 'Try Turret Coffee for its latte. It opens at 7.');
+  const kept = JSON.stringify(b.tables.messages);
+  assertFalse(kept.includes('https://'), 'no address is kept');
+  assertStringIncludes(kept, 'Try Turret Coffee for its latte. It opens at 7.');
+});
+
 // ------------------------------------------------------------------ a photo for one question
 
 Deno.test('chat: a photo goes to the model with its question and is not stored', async () => {

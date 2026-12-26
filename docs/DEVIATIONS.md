@@ -406,6 +406,58 @@ Not run on hosted: the media card (a link cannot be captured before M5), the nea
 
 `capture` was not redeployed. Its only change in M3 is where two small settings helpers are imported from, so version 6 on hosted behaves the same as the code in the repository. It goes out with the next change to it, or with `supabase functions deploy capture`.
 
+## Fixes after M3, from Perce's phone test (26 Dec 2026)
+
+Perce used M3 on his iPhone in Japan against the hosted project. These are the changes made from what he saw, and from reading his hosted conversations.
+
+### Where the app now differs from the boards
+
+| Board | App now | Why |
+| --- | --- | --- |
+| Small labels in capitals ("TODAY", "ORIGINAL", card labels, article kickers) | Sentence case, 13 pt semibold, no extra letter spacing | Perce finds the capitals ugly. The words were already written in sentence case, so only the style changed (`typography.label`, plus two inline copies) |
+| A conversation is deleted by swiping its row left | Holding the row opens the iOS menu with Delete. "Deleted · Undo" is unchanged, and VoiceOver keeps Delete in its actions | A swipe left anywhere on the drawer now closes it, which a row swipe would fight |
+| Sheets close from the grabber | A swipe down anywhere on a sheet closes it: Add context, the + sheet, New Area and the permission questions. A list inside a sheet scrolls first and hands over at its top | Asked for by Perce |
+| The drawer opens from its button | Also a swipe right anywhere on Ask, and the drawer follows the finger | Asked for by Perce |
+| The Original viewer closes with the X | Also a swipe down, unless the picture is zoomed in. A PDF keeps its own scrolling, so it still closes with the X only | Chosen by Perce |
+| Toasts leave on their own | Also a swipe down | Chosen by Perce |
+| Delete on a swiped row is square on one side, round on the other | Its own rounded button (radius 14), 6 pt from the row, on every swipe row (Files, list items, an Area's saves) | Looked broken on the phone |
+
+### What changed in behaviour
+
+- **Nothing saved near the phone.** The nearby search looks within 50 km. When it finds nothing, the tool now also finds the closest saved places, measured on the server from the user's own places, and the answer says so in one sentence, naming the closest one, its city and how far it is, with its save card and no near card. The timeline says "Nothing within 50 km". The model is told never to talk about a lookup or a tool. Before, from Japan, it said "the distance lookup didn't return any results".
+- **No location when one was needed.** The app now tells the server it wanted the location (`location_wanted`). When none came, the model is told so and answers from the saves without distances, without asking for an address. The app also waits longer for a position (a last-known one up to 10 minutes old, otherwise up to 10 s for a fresh one), and when location is off for Scribe a toast says so with a Settings button. Before, the second question from Japan went without a location and the model asked for a starting address.
+- **Links in the answer.** OpenAI's web search writes citations like "([tabelog.com](https://…?utm_source=openai))" into the text. They are now taken out as the text streams, and from what is stored. The pages are already listed under "From the web".
+- **Titles.** Conversation titles are put in sentence case after the model writes them ("Finding a Saved Place" became "Finding a saved place"). Names and acronyms keep their capitals.
+- **Small fixes.** The chevron of a step being worked on now lines up with its words. A places card with every place listed no longer draws an empty footer with a lone chevron. A long question, dictated or typed, wraps up to six lines and then scrolls, instead of running off in one line; Return still sends.
+
+### Walked by hand on the simulator (26 Dec 2026)
+
+Release test build, local stack. Screenshots in `docs/walkthrough/m3-fixes/`.
+
+| Checked | Seen |
+| --- | --- |
+| Nearby question from Reykjavik (simulated position) | "Nothing you saved is near you. The closest is Sanders Theatre in Cambridge, about 3,914 km away." with its save card. Steps: "Checking where you are · Miðbær, Reykjavík", "Measuring distance · Nothing within 50 km" |
+| The same question with location off for Scribe | Toast "Location is off for Scribe · Settings". The answer says it could not tell where you are and does not ask for an address |
+| A long typed question | Wraps over several lines with the end in view, then scrolls |
+| Swipe right on Ask, swipe left on the drawer, hold a conversation | The drawer follows and opens; it closes from anywhere on it; the native menu offers a red Delete |
+| A toast swiped down | Gone at once |
+| Places card listing 4 of 6 | Keeps "All 6, as an article"; with every place listed the footer is not drawn |
+| Labels | "Today", "This week", "From these reels" in sentence case |
+| Reduce Motion on | The drawer still opens and closes from the swipes, fading instead of sliding |
+
+Two things found on the way, and fixed:
+
+- The native menu around a conversation sized the row to its words, so the highlight and the tap area stopped where the title ended. Rows now take the list's full width.
+- In full-width lists the rounded Delete button touched the screen's edge. It now keeps the same 6 pt gap on both sides.
+
+The screen tests also needed two changes that are about the tests, not the app: a question field that wraps reports its placeholder after its name ("Ask Scribe Ask within this context"), so flows 29 and 30 accept either; and Maestro's swipe from an element was too short to close a sheet, so flow 36 gives start and end points.
+
+### Not changed
+
+- The grey round button at the right edge of Perce's screenshots is the Expo development menu. It is only in development builds, never in Release or TestFlight.
+- "Hi, Pursepatarakorn" comes from the account's email, because no display name is set. The name can be set when Profile editing arrives (M7).
+- The photo test in the screenshots used a saved photo from "About something specific", not the "A photo or screenshot" row, so that row is still untried on a phone.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

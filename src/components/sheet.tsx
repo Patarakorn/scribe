@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Easing, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { Glass } from '@/components/glass';
 import { Press } from '@/components/press';
+import { DismissScroll, useDragToDismiss } from '@/lib/drag-dismiss';
 import { usePresence } from '@/lib/presence';
 import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
@@ -37,28 +39,32 @@ type SheetProps = {
 };
 
 /**
- * A dark glass sheet that rises from the bottom edge and stays above the keyboard.
+ * A dark glass sheet that rises from the bottom edge and stays above the keyboard. A swipe down
+ * anywhere on it closes it; a list inside it (`DismissScrollView`) hands over at its top.
  * The capture sheet has its own, because it grows from the + button instead.
  */
 export function Sheet({ open, onClose, children, dim = 0.5, style, testID }: SheetProps) {
   const { reduceMotion } = useTheme();
   const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING });
   const { height } = useReanimatedKeyboardAnimation();
+  const dismiss = useDragToDismiss({ direction: 'down', open, onClose, enabled: open });
 
   const panel = useAnimatedStyle(() => ({
     opacity: progress.get(),
-    transform: [{ translateY: height.get() + (reduceMotion ? 0 : (1 - progress.get()) * motion.rise.distance) }],
+    transform: [{ translateY: height.get() + dismiss.drag.get() + (reduceMotion ? 0 : (1 - progress.get()) * motion.rise.distance) }],
   }));
 
   if (!mounted) return null;
   return (
     <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
       <Backdrop progress={progress} dim={dim} onPress={onClose} />
-      <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
-        <Glass variant="dark" radius={SHEET_RADIUS} testID={testID} style={style}>
-          {children}
-        </Glass>
-      </Animated.View>
+      <GestureDetector gesture={dismiss.gesture}>
+        <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
+          <Glass variant="dark" radius={SHEET_RADIUS} testID={testID} style={style}>
+            <DismissScroll value={dismiss.scroll}>{children}</DismissScroll>
+          </Glass>
+        </Animated.View>
+      </GestureDetector>
     </View>
   );
 }

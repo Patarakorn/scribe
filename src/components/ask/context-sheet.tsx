@@ -2,7 +2,7 @@ import { PERIODS, PERIOD_LABELS, TYPE_GROUPS, TYPE_GROUP_LABELS, type Chip as Co
 import { shortDate } from '@scribe/shared/dates';
 import { typeLabel } from '@scribe/shared/items';
 import { useState } from 'react';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
@@ -13,6 +13,7 @@ import { Sheet } from '@/components/sheet';
 import { Thumb } from '@/components/thumb';
 import { contextDoneLabel, hasChip, recentSaves } from '@/lib/ask-logic';
 import { pickQuestionPhoto } from '@/lib/ask-photo';
+import { DismissScrollView } from '@/lib/drag-dismiss';
 import { layout } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
 import { useCapture } from '@/providers/capture';
@@ -107,7 +108,7 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
       <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.2, color: colors.t1, paddingHorizontal: 4 }}>
         Add context
       </Text>
-      <ScrollView style={{ maxHeight: height * 0.64 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <DismissScrollView style={{ maxHeight: height * 0.64 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {library.areas.length > 0 ? (
           <>
             <Heading>In an Area</Heading>
@@ -177,7 +178,7 @@ export function ContextSheet({ open, onClose }: { open: boolean; onClose: () => 
           onPress={() => void photo()}
           testID="context-photo"
         />
-      </ScrollView>
+      </DismissScrollView>
       <PrimaryButton label={contextDoneLabel(chips.length)} onPress={onClose} style={{ marginTop: 14 }} testID="context-done" />
     </Sheet>
   );

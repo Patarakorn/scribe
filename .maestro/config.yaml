@@ -1,4 +1,4 @@
-# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35). Run them with `npm run e2e`, which builds nothing:
+# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35), and the swipes added after M3 (36). Run them with `npm run e2e`, which builds nothing:
 # it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
 flows:
   - '*.yaml'
@@ -40,3 +40,4 @@ executionOrder:
     - 33-ask-answer-actions
     - 34-ask-near-me
     - 35-ask-photo-and-dictation
+    - 36-swipe-to-close

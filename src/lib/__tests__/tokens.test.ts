@@ -111,7 +111,8 @@ describe('type tokens', () => {
     expect(typography.largeTitle).toMatchObject({ fontSize: 34, fontWeight: '700' });
     expect(typography.section).toMatchObject({ fontSize: 20, fontWeight: '700' });
     expect(typography.caption.fontSize).toBe(13);
-    expect(typography.label).toMatchObject({ fontSize: 12.5, fontWeight: '600', textTransform: 'uppercase' });
+    // Labels are sentence case (Perce, after M3): no capitals forced by the style, no extra letter spacing.
+    expect(typography.label).toEqual({ fontSize: 13, fontWeight: '600' });
   });
 });
 

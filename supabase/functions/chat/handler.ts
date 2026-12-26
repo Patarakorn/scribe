@@ -28,9 +28,11 @@ import {
   ChatRequest,
   type ChatSend,
   chipsToFilters,
+  createTextCleaner,
   partsAsText,
   QUESTIONS_PER_DAY,
   saveMeta,
+  sentenceCaseTitle,
   shownCards,
   type StarterChip,
   type Step,
@@ -355,14 +357,16 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
     emit(part);
     return id;
   };
-  const endText = () => {
+  // Links the model writes into its text are taken out as it streams (see createTextCleaner).
+  let cleaner = createTextCleaner();
+  const closeText = () => {
     if (!textOpen) return;
     emit({ type: 'text-end', id: textOpen.id });
     textOpen = null;
   };
   const show = (cards: readonly Card[]) => {
     if (cards.length === 0) return;
-    endText();
+    closeText();
     think();
     for (const data of cards) {
       const part: AskPart = { type: 'data-card', id: `c${++ids}`, data };
@@ -370,7 +374,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
       emit(part);
     }
   };
-  const write = (delta: string) => {
+  const emitText = (delta: string) => {
     if (!delta) return;
     if (!textOpen) {
       show(flow.text());
@@ -381,6 +385,12 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
     }
     textOpen.part.text += delta;
     emit({ type: 'text-delta', id: textOpen.id, delta });
+  };
+  const write = (raw: string) => emitText(cleaner.push(raw));
+  const endText = () => {
+    emitText(cleaner.flush());
+    cleaner = createTextCleaner();
+    closeText();
   };
 
   const apply = (toolCallId: string, outcome: Outcome) => {
@@ -428,6 +438,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
           chips,
           webSearch: tools.web !== 'none',
           hasPhoto: input.photo !== undefined,
+          locationMissing: input.location_wanted === true && location === null,
         }),
         messages,
         tools: toolSet,
@@ -509,7 +520,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
             ? ((await respondJson({ apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: AbortSignal.timeout(10_000) }, { model: MODELS.triage, ...conversationTitlePrompt(question, words), schema: CONVERSATION_TITLE_SCHEMA, maxOutputTokens: 200 }))
                 .json as { title?: unknown; summary?: unknown })
             : fakeConversationTitle(question, words);
-        if (typeof named.title === 'string' && named.title.trim()) naming = { title: clip(named.title.trim(), TITLE_MAX), summary: typeof named.summary === 'string' ? clip(named.summary.trim(), SUMMARY_MAX) : null };
+        if (typeof named.title === 'string' && named.title.trim()) naming = { title: clip(sentenceCaseTitle(named.title.trim(), `${question}\n${words}`), TITLE_MAX), summary: typeof named.summary === 'string' ? clip(named.summary.trim(), SUMMARY_MAX) : null };
       } catch (error) {
         console.error('could not name the conversation', { conversation_id: conversationId, name: (error as Error).name });
       }

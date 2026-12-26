@@ -13,6 +13,7 @@ import {
   type AreaTag,
   type Card,
   CardSpec,
+  distanceLabel,
   HELP_TEXT,
   HELP_TEXT_EMPTY,
   matchesFilters,
@@ -44,6 +45,15 @@ const READ_AT_ONCE = 6;
 const READ_CHARS = 6000;
 const NEARBY_RADIUS_M = 50_000;
 const NEARBY_ROWS = 10;
+/** With nothing saved within reach, this many of the closest places are named instead. */
+const NEAREST_BEYOND = 3;
+
+/** Great-circle distance in metres, as `nearby_places` measures it. */
+function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (value: number) => (value * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
 
 /** What a tool call means for the thread. */
 export type Outcome = {
@@ -453,6 +463,31 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
   };
 
   const location = context.location;
+
+  async function nearestBeyond() {
+    if (!location) return [];
+    const placed = await user.select('places?lat=not.is.null&lng=not.is.null&select=id,item_id,name,neighborhood,address,lat,lng&limit=500');
+    const measured = placed.rows
+      .flatMap((row) => {
+        const lat = number(row.lat);
+        const lng = number(row.lng);
+        return lat === null || lng === null ? [] : [{ row, distance_m: metresBetween(location, { lat, lng }) }];
+      })
+      .sort((a, b) => a.distance_m - b.distance_m);
+    const allowed = new Map((await saves(measured.map((entry) => String(entry.row.item_id)))).map((save) => [save.id, save]));
+    return measured
+      .filter((entry) => allowed.has(String(entry.row.item_id)))
+      .slice(0, NEAREST_BEYOND)
+      .map(({ row, distance_m }) => ({
+        item_id: row.item_id,
+        name: row.name,
+        neighborhood: row.neighborhood,
+        address: row.address,
+        distance: distanceLabel(distance_m),
+        from_save: allowed.get(String(row.item_id))!.title,
+      }));
+  }
+
   if (location) {
     tools.nearby_places = define(
       'nearby_places',
@@ -482,7 +517,10 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
           from_save: allowed.get(String(row.item_id))!.title,
         }));
         const total = context.scoped ? rows.length : (number(found.rows[0]?.total_count) ?? rows.length);
-        const output = { rows, total };
+        // Nothing within reach: the closest saved places, wherever they are, so the answer can name one.
+        // They are for the words only; no map is drawn for places half a world away.
+        const nearest = rows.length === 0 ? await nearestBeyond() : null;
+        const output = nearest ? { rows, total, nearest, within_km: NEARBY_RADIUS_M / 1000 } : { rows, total };
         const city = location.place?.split(',').at(-1)?.trim() || null;
         return { output, outcome: { steps: stepsFor('nearby_places', input, { ...output, place: location.place, city }), found: rows.length > 0 } };
       },

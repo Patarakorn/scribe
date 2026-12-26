@@ -110,7 +110,7 @@ const tokens = {
     body: { fontSize: 16, lineHeight: 21.6 },
     bodyLarge: { fontSize: 17 },
     caption: { fontSize: 13 },
-    label: { fontSize: 12.5, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase' },
+    label: { fontSize: 13, fontWeight: '600' },
     article: { fontFamily: 'Newsreader', fontSize: 18.5, lineHeight: 29.6 },
   },
 };
