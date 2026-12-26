@@ -13,8 +13,9 @@ import { PrimaryButton } from '@/components/primary-button';
 import { Label } from '@/components/save/parts';
 import { SwipeRow } from '@/components/swipe-row';
 import { addActionableRow, moveActionableRow, removeActionableRow, renameActionable, setSuggestion, tickActionable, toggleActionableReminder } from '@/lib/save';
-import { actionablePill, splitDone, suggestionState, type Actionable, type SaveDetail } from '@/lib/save-logic';
+import { actionablePill, reminderFor, splitDone, suggestionState, type Actionable, type SaveDetail } from '@/lib/save-logic';
 import { layout, motion } from '@/lib/tokens';
+import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -70,6 +71,7 @@ function Pill({ pill, onPress, testID }: { pill: { set: boolean; label: string }
 function ViewRow({ detail, entry, shownDone, withDetail, onTick, index }: { detail: SaveDetail; entry: Actionable; shownDone: boolean; withDetail: boolean; onTick: () => void; index: number }) {
   const { colors, reduceMotion } = useTheme();
   const toast = useToast();
+  const { added } = useRemindersApi();
   const pill = shownDone ? null : actionablePill(detail, entry.id, today());
 
   const remind = async () => {
@@ -85,7 +87,7 @@ function ViewRow({ detail, entry, shownDone, withDetail, onTick, index }: { deta
     toast.show({
       text: `Reminder set · ${short ?? label?.label ?? ''}`.replace(/ · $/, ''),
       durationMs: REMINDER_TOAST_MS,
-      actions: [{ label: 'Undo', onPress: () => void toggleActionableReminder(detail.item.id, entry.id) }],
+      actions: [{ label: 'Undo', onPress: () => void toggleActionableReminder(detail.item.id, entry.id) }, added(reminderFor(detail, entry.id)?.due_date ?? null)],
     });
   };
 
@@ -247,6 +249,7 @@ type ActionablesProps = {
 export function Actionables({ detail, editing, variant }: ActionablesProps) {
   const { colors } = useTheme();
   const toast = useToast();
+  const { added } = useRemindersApi();
   const itemId = detail.item.id;
   const sorted = [...detail.actionables].sort((a, b) => a.ord - b.ord);
   // A ticked row holds for a moment before it moves under "Done".
@@ -273,7 +276,8 @@ export function Actionables({ detail, editing, variant }: ActionablesProps) {
     }
     if (!set) return;
     if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    toast.show({ text: suggestion.toast, durationMs: REMINDER_TOAST_MS, actions: [{ label: 'Undo', onPress: () => void setSuggestion(itemId, suggestion.reminderId, false) }] });
+    const due = detail.reminders.find((row) => row.id === suggestion.reminderId)?.due_date ?? null;
+    toast.show({ text: suggestion.toast, durationMs: REMINDER_TOAST_MS, actions: [{ label: 'Undo', onPress: () => void setSuggestion(itemId, suggestion.reminderId, false) }, added(due)] });
   };
 
   const card = { backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous' as const, paddingVertical: 4, overflow: 'hidden' as const };

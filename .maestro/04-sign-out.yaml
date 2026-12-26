@@ -6,6 +6,11 @@ name: 04-sign-out
 - tapOn: 'explore your memory'
 - tapOn:
     id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: sign-out
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: sign-out
 - assertVisible: 'Scribe is invitation only.'

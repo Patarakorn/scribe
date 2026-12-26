@@ -51,4 +51,4 @@ name: 23-files
 - tapOn:
     id: files-back
 - assertVisible:
-    id: sign-out
+    id: files-images

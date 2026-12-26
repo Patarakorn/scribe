@@ -53,6 +53,12 @@ name: 02-sign-in-and-tabs
     id: tab-profile
 - assertVisible: 'Profile'
 - assertVisible: 'Perce Mato'
+# Profile is longer than the screen since the Notifications section (M4).
+- scrollUntilVisible:
+    element:
+      id: sign-out
+    direction: DOWN
+    centerElement: true
 - assertVisible: 'Sign out'
 - assertVisible:
     id: capture-button

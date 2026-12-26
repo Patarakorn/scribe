@@ -25,13 +25,13 @@ const persister = createSyncStoragePersister({
 });
 
 /** Only these are worth keeping between launches. Signed picture links, for one, expire. */
-const KEPT = new Set(['library', 'profile', 'counts']);
+const KEPT = new Set(['library', 'profile', 'counts', 'reminders']);
 
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister,
   maxAge: 7 * DAY,
   // Change this when the shape of a kept query changes: the old cache is then thrown away.
-  buster: 'm2',
+  buster: 'm4',
   dehydrateOptions: {
     shouldDehydrateQuery: (query) => query.state.status === 'success' && KEPT.has(String(query.queryKey[0])),
   },

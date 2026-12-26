@@ -1,3 +1,4 @@
+import type { CaptureReminder } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
 import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
@@ -38,6 +39,7 @@ import {
   correctionFor,
   dismissAfter,
   holdReview,
+  reminderEdited,
   settlePlan,
   startReview,
   toggleArea,
@@ -93,6 +95,8 @@ type CaptureApi = {
   holdReviewCard: () => void;
   pressReviewChip: (chip: ReviewChip) => void;
   addReviewReminder: () => void;
+  /** The suggestion was changed in the reminder sheet and added from there. */
+  setReviewReminder: (reminder: CaptureReminder) => void;
   setReviewNote: (note: string) => void;
   finishReview: () => void;
   undoReview: () => void;
@@ -416,6 +420,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const setReviewReminder: CaptureApi['setReviewReminder'] = (reminder) => {
+    if (review) setReview(holdReview(reminderEdited(review, reminder)));
+  };
+
   const undoSaves = (itemIds: string[], message: string) => {
     if (!userId) return;
     const known = outbox.cancel(itemIds);
@@ -486,6 +494,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     holdReviewCard: () => setReview((current) => (current ? holdReview(current) : current)),
     pressReviewChip,
     addReviewReminder,
+    setReviewReminder,
     setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
     finishReview: () => {
       if (review) closeReview(review);

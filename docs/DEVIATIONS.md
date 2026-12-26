@@ -462,6 +462,130 @@ The screen tests also needed two changes that are about the tests, not the app: 
 - "Hi, Pursepatarakorn" comes from the account's email, because no display name is set. The name can be set when Profile editing arrives (M7).
 - The photo test in the screenshots used a saved photo from "About something specific", not the "A photo or screenshot" row, so that row is still untried on a phone.
 
+## M4 Reminders
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17, items 22, 23, 25 and 27) | The repeat row, tap to edit, swipe to delete, the empty state and the notification question were listed as missing | Boards exist for all of them (Reminders · repeat weekly, · details, Swipe to delete · reminder, Empty · Reminders, Permission · Notifications), and the app follows them |
+| Toast after an edit | Not listed | "Changes saved · Undo" |
+| The lists | Named only | Today groups Morning, Afternoon and Tonight, with what is overdue under Morning and its date in red. Scheduled groups Overdue, Today and Upcoming. Under the title: the date for Today, then "7 with a date", "7 open", "2 flagged", "2 done" |
+| A row's date line | "date line" | Numbers: "12/20/26, 4:30 PM", then " · Weekly on Mon, Thu" for a repeat |
+| Suggestion card, Add | Not listed | Toast "Added for Saturday, 9:00 AM" with Undo and View |
+| A new reminder from a list | Not described | Started inside an Area's list it begins in that Area; inside Flagged, with the flag on |
+| "In an hour" | `snoozed_until` | The prototype moves the due time. **The app keeps the due time and stores the snooze**, as the PRD's data model has it: the row keeps its own time and the alert comes an hour later |
+| Lock screen board | 16.7, 16.8 | The mock lock screen and the alert that suggests a reminder ("Remind you Saturday morning?") are not built, as already agreed. Alerts are the system's own |
+| Small headings ("MORNING", "DAY", "TIME") | — | The boards draw them in capitals. The app uses the sentence-case label that replaced capitals everywhere after Perce's phone test of M3 |
+
+### Decisions taken with Perce before the build
+
+1. Claude merges the M4 pull request once every check is green.
+2. After the local build passes, the migrations and the `chat` function go to the hosted project, and `scripts/acceptance-m4.mjs` runs there on the real models.
+3. Profile's Notifications section is built now: the two switches and "See how they look", which sends a sample alert to the real lock screen (no mock lock screen).
+4. A repeating reminder is alerted as dated one-off alerts for its next four times, topped up whenever the app opens, so a completed or snoozed occurrence stays quiet. PRD 6.10 says "repeating triggers"; an iOS repeating trigger cannot skip one occurrence.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | Completing a repeat is one database function, `advance_reminder(p_id, p_next, p_completion)`: it stores a finished copy of the occurrence (same title, time, flag, Areas and source) and moves the reminder to its next day. It runs as the caller, so row-level security decides whose rows it can touch. The phone works out the next day and supplies the copy's id, so the same call sent twice does nothing the second time. | Two separate writes could leave a reminder finished but not moved if the connection dropped between them. Undo deletes the copy and puts the day back. |
+| 2 | Repeat rules are a small subset of RRULE: `FREQ=DAILY`, `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=31` (a short month uses its last day). One implementation in `packages/shared/src/reminders.ts` serves the app and the `chat` function. | The sheet offers exactly Never, Daily, Weekly and Monthly. |
+| 3 | Alerts follow the data and nothing else schedules one. After every change to the reminders, the settings or the day, the app works out which alerts should be waiting (`planAlerts`), compares that with what the phone holds and applies the difference. An alert's id carries the reminder, the time and a hash of its words, so an edit replaces it. The nearest 60 are kept (iOS allows 64 per app). | One rule instead of a schedule call next to every write. Edits, completion, delete, Undo, another phone's changes and the "Alert me" switch all end in the same place. |
+| 4 | A reminder with a day and no time alerts at 9:00 AM. | The PRD gives no time for this case. See the list for Perce below. |
+| 5 | Done and "In an hour" are handled when the app is started in the background for them, without showing it. If the change cannot be saved (no connection) it is kept on the phone and sent when the app next opens; "In an hour" still sets its own alert meanwhile. | PRD 6.10: the first two buttons act without opening the app. |
+| 6 | The whole list of reminders is one query kept on the phone (MMKV), changed optimistically, and refreshed by Realtime. `reminder_areas` joined the Realtime publication (second migration). A change made anywhere (the Ask reminder card, a save's "Remind me", the event card, another phone) also refreshes the Ask card and the save it belongs to. | Lists and tiles open instantly, and the same reminder reads the same everywhere (M3's technical item 13). |
+| 7 | A reminder made from a save (a suggestion, "Remind me", an event's reminder, one set in Ask about a save) starts in that save's Areas. | So it is counted under "By Area" without a second step. |
+| 8 | Day and time words are read from the title with `chrono-node` on the phone, for a new reminder only ("Call the ryokan Saturday 9am"). A bare weekday means the coming one, "at 5" means 5:00 PM, and a length ("Push day, 25 minutes") is not a time. The words leave the title when the reminder is saved, unless the day or time they named was changed by hand afterwards. | PRD 6.10. An existing reminder's title is the person's own: "Book the counter for Jan 4" is not an instruction. |
+| 9 | "Pick a date" and "Pick a time" open the system's own calendar and time wheel (`@expo/ui`'s date picker) as a step inside the sheet, with Back and Done. The sheet does not swipe closed during that step, because the wheel is dragged itself. | No board draws the picker. See the list for Perce below. |
+| 10 | The check on a row waits 620 ms (the board's fade) before the reminder is completed; a second tap in that time takes it back. With Reduce Motion it completes at once. | The board's timing: the check fills, the row strikes through and leaves. |
+| 11 | `create_reminder` and `update_reminder` in `chat` take a repeat ("every Monday at 7"), stored as the same rule. A weekly reminder starts on the first of its days on or after the day given. | PRD 6.10: chat-created reminders. |
+| 12 | `useSetIncreasedContrast` became one settings mutation (`useSetSettings`) for all three switches; a failed save only puts back the switches it touched. | Three switches now write the same column. |
+| 13 | The seed for the `demo` account adds the boards' nine reminders, dated from the day it runs, and puts the Profile switches back on. | The screen tests and the side-by-side comparison need the boards' content. |
+| 14 | Test builds (`EXPO_PUBLIC_E2E=1`): no alert banner while the app is open, and the notification question is asked only from Profile, not after the first dated reminder. | A banner takes the taps meant for the buttons under it, and every test starts from a fresh install. Release builds are unaffected. |
+| 15 | A row is one button for the finger, and two for VoiceOver: the reminder (title, date, "overdue", "flagged") and its source chip. The check says which reminder it completes. | Found by hand: a button inside a button is hidden from VoiceOver. |
+| 16 | New packages: `expo-notifications` (local alerts only; `enableRemoteNotifications` is off, so no push entitlement) and `chrono-node`. | Both work on SDK 58. A new development build is needed for the first. |
+| 17 | The alert button sets (Done, "In an hour", and "Open list" or "Open save") are registered one after the other when the app starts, not together. | On iOS each registration reads the sets the phone holds and writes them back with its own added. Started together, only the last one written was kept, and alerts from a save had no buttons. |
+
+### For Perce to confirm (visible choices made in M4)
+
+No board settles these. Each is small; say the word and I will change it.
+
+1. **At most two suggestion cards** show on Reminders at once, soonest first, and a suggestion whose day has passed is not offered. The board draws one card.
+2. **Pick a date / Pick a time** (technical item 9): the system calendar and time wheel inside the sheet, with Back and Done. The calendar follows the phone's region, so a phone set to Thailand shows the Buddhist year. The time wheel always shows AM and PM, like the rest of the app.
+3. **A reminder with a day and no time alerts at 9:00 AM.**
+4. **The third button** reads "Open list" when the reminder came from a list and "Open save" for any other save; a reminder with no save has only Done and "In an hour". A tap on the alert itself opens the save, or Today when there is none.
+5. **The alert's words.** From a list that was a screenshot: "Due at 6:00 PM. Eight items from the note you screenshotted on Dec 18." (the board's line). Otherwise "Due at 4:30 PM. From the reel you saved on Dec 9.", "Due today." when there is no time, and only the first sentence when there is no save. The board's older alert reads "Was due at 4:30 PM."; an alert's words cannot change once it is shown, so it keeps "Due at".
+6. **"See how they look"** sends the board's grocery alert five seconds later and says "A sample alert is on its way". Its buttons do nothing. If iOS has alerts turned off for Scribe, the toast is "Notifications are off for Scribe" with Settings.
+7. **The notification question** comes by itself once, after the first reminder with a day is added, and after that only from Profile ("See how they look", or turning "Alert me when a reminder is due" back on).
+8. **Weekly** starts with the weekday of the chosen day selected. When the chosen day is not one of the selected weekdays, the reminder starts on the first of them after it ("Tomorrow" with only Thursday selected starts on Thursday). With no weekday selected it repeats on the chosen day's weekday.
+9. **The title field is not focused when the sheet opens**, so the whole sheet shows, as on the board. With the keyboard up the sheet moves up and its lower rows are under the keyboard until Return is pressed.
+10. **Completed** keeps the 200 most recent, newest first. A tap on a finished reminder's check opens it again.
+11. **A repeat that is completed** leaves "Completed · Undo" like any other; the finished occurrence is listed under Completed and the reminder itself moves to its next day.
+12. **Other short messages not on a board:** "Couldn’t add the reminder. Try again.", "Couldn’t save the changes. Try again.", "Couldn’t complete the reminder. Try again.", "Couldn’t delete the reminder. Try again.", "Couldn’t dismiss that. Try again.", "Couldn’t undo that. Try again.", "Couldn’t send the sample. Try again."
+
+Closed by this milestone: M1's item 7 (the reminder row on the card after a capture now opens the reminder sheet, before or after it is added) and M2's decision 2 (the "View" button on "Reminder set" toasts now opens the list the reminder is on).
+
+### Walked by hand on the simulator (26 and 27 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, local stack, the `demo` library. Screens on the development build; alerts with the app closed on the Release build, because a development build does not load its JavaScript when iOS starts it in the background. Screenshots are in `docs/walkthrough/m4/`.
+
+- **Home.** Five tiles with live counts, two suggestion cards, "By Area". Each tile and Area row opens its list. Add on a card gives "Added for tomorrow, 7:00 AM" with Undo and View, the counts go up by one and the next suggestion takes the card's place; View opens Scheduled with the new reminder in it.
+- **Lists.** Today under Morning and Tonight, the overdue date in red, Area chips, a source chip that opens the save inside the Reminders tab and Back to the list. Scheduled under Overdue, Today and Upcoming. Completed with struck-through rows. Flagged starts a new reminder with "Flag it" on.
+- **New reminder.** "Water the plants 11:37pm" selected 11:37 PM as it was typed and was saved as "Water the plants".
+- **The notification question.** After that first reminder with a day, Scribe's own question ("To alert you when a reminder is due."), then the system's. Not asked again.
+- **Details and repeat.** A row opens "Reminder details" with its day, time, Areas and flag selected. Weekly showed the weekday letters with Saturday selected; Tuesday was added, the time wheel moved it to 5:30 PM, and "Save changes" gave "Changes saved · Undo" and a row reading "5:30 PM · Weekly on Tue, Sat".
+- **Complete.** One tap: the check fills, the row is struck through and leaves, "Completed · Undo". For the weekly reminder the database then held a finished copy for Saturday and the reminder itself on Tuesday the 29th. Completed again and undone, the copy was gone and the day was back.
+- **Delete.** One swipe and one tap, "Deleted · Undo", and Undo brought it back with its snooze.
+- **From a save and from Ask.** "Remind me" on a film in a list set a reminder in one tap and it was in All with its time. A tick on the Ask reminder card put the reminder under Completed; opened again there, the card in Ask was unticked when I went back, without a reload.
+- **Profile.** "See how they look" said "A sample alert is on its way" and the board's alert arrived five seconds later. With "Alert me when a reminder is due" off, no alert was waiting on the phone; on again, the same eleven were back.
+- **Alerts follow the data.** Read from the phone itself (`getAllScheduledNotificationsAsync`): one alert per dated reminder that is still ahead, none for days already past, four for the weekly reminder (Tue, Sat, Tue, Sat), 9:00 AM for a reminder with no time, the snoozed one an hour after "In an hour" was pressed, and none for the deleted one.
+- **Accessibility.** Increase contrast: home, Today and the sheet, with the stronger outlines. Reduce Motion: the check completes at once. VoiceOver reads a row as "Return library books, 12/23/26, overdue", its check as "Complete Return library books", a tile as "Today, 4" and a source chip as "Document: Your PM interview guide, in one place".
+- **Alerts with the app closed** (Release build, the app terminated each time). A reminder set two minutes ahead alerted at its minute. One from a screenshot read "Submit problem set 9 / Due at 11:57 PM. From the screenshot you saved on Dec 11." with Done, "In an hour" and "Open save". **Done**: the database had it done two seconds later and the phone was still on its home screen. **In an hour** on the next one: the snooze was stored for an hour after the tap, the due time was kept, the app did not open, and a new alert was waiting on the phone for that minute. **Open list** on the grocery reminder ("Due at 11:59 PM. Eight items from the note you screenshotted on Dec 18."): the app started on the shopping list, inside the Reminders tab.
+- **The card after a capture** was walked by the screen test (flow 45), which uses the test build's stand-in capture: the reminder row opens the same sheet, a changed time is kept, and Add puts it in the lists.
+
+Found and fixed on the way:
+
+- **Alerts for a reminder that came from a save had no buttons.** Only a reminder with no save showed Done and "In an hour". The three button sets were registered at the same moment, and on iOS each registration reads the sets the phone holds and writes them back with its own added, so only the last one written was kept. They are now registered one after the other (`inTurn`, with a unit test). After the fix all three sets were seen on the simulator.
+- A row's check and its source chip were hidden from VoiceOver, because a button inside a button is one element (technical item 15).
+
+Not checked on the simulator: that the alert really comes back an hour after "In an hour" (it was seen waiting on the phone for the right minute, not seen arriving), an alert on a locked phone, and sound. A development build cannot run Done or "In an hour" in the background at all, so those two are for the TestFlight or Release build on Perce's iPhone.
+
+### Found by the screen tests (Maestro, Release build)
+
+Twelve new flows (37 to 48) cover the tiles and counts, the lists, a new reminder with its words read, a weekly repeat that moves on, complete, edit and delete with Undo, the suggestion cards, the card after a capture, an actionable that becomes a reminder, the Ask card and the list keeping each other up to date, and Profile's switches with the notification question.
+
+- Profile is longer than the screen since the Notifications section, so the older flows scroll to "Sign out" (02, 04), and flow 23 waits for a Files element instead of it.
+- The reminder row on the card after a capture is one button now, read as "title, when", and flows 07 and 09 name it that way.
+- Every flow starts with notifications allowed. Test builds ask about them only from Profile (flow 48), where the system's question is answered for the flow.
+- Maestro matches a button's spoken name as well as its words. The + on a list is called "New reminder", the same as the sheet's title, so flow 38 looks for the sheet's own Cancel button to see that the sheet has closed.
+
+### Compared with the design (27 Dec 2026)
+
+The design link was re-read at the end of the build. It is the version read for the plan (`1798212220-1b8d`).
+
+The M4 boards were drawn at 393 × 852 from the design's own files and set beside the simulator with the same seed data: Reminders · smart tiles, · Today, · New reminder, · details, · repeat weekly, Empty · Reminders, Swipe to delete · reminder, Permission · Notifications, Profile and After capture · Area and reminder. Nothing in the design was edited.
+
+They match in layout, copy, sizes and colours. What differs is listed above: small headings in sentence case, up to two suggestion cards, the system's own alerts instead of the mock lock screen, and the system tab bar (agreed after M2).
+
+### Run on the hosted project with the real models (27 Dec 2026)
+
+The two M4 migrations were pushed and `chat` was deployed (version 4), then `node scripts/acceptance-m4.mjs` ran as the acceptance account and removed what it made.
+
+| Check | Result |
+| --- | --- |
+| A weekly repeat (Monday and Thursday) completed on Monday | `advance_reminder` moved it to Thursday and kept Monday's occurrence as done, with the same title, time, flag and Area |
+| The same completion sent again | Nothing changed: one finished copy, still Thursday |
+| Thursday's completion, then the app's Undo | Moved to the next Monday; Undo put Thursday back and removed the finished copy |
+| What the function refuses | A next day that is not later, and a reminder that does not repeat |
+| Without signing in | `advance_reminder` is refused and the reminder cannot be read |
+| "remind me every Monday at 7am to do push day" | The reminder card. The reminder is weekly on Monday (`FREQ=WEEKLY;BYDAY=MO`), starts on the coming Monday at 7:00 AM and is marked as made in chat |
+| "make that Mondays and Thursdays" | The same reminder's rule became Monday and Thursday; no second reminder was made |
+| "Suggest reminders from captures" off | The card after a capture suggested no reminder, and none was stored once the save had been read |
+| `supabase db advisors --remote` | One warning, not from M4: leaked-password protection is off in Auth (a dashboard setting) |
+
+Not run on hosted: the second-person checks (there is one acceptance account; they run locally and in the database tests), and anything on the phone itself: alerts, the sheet and the lists. `capture` was not redeployed; no file of its own changed in M4, and version 7 on hosted already leaves suggestions out when the switch is off, as the last row shows.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

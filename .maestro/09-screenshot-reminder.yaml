@@ -14,7 +14,9 @@ name: 09-screenshot-reminder
       text: 'Saved to .*Fun'
     timeout: 10000
 - assertVisible: 'Screenshot · just now'
-- assertVisible: 'Buy groceries'
+- assertVisible:
+    id: review-reminder
+    text: 'Buy groceries, .*'
 - tapOn:
     id: reminder-add
 - assertVisible: 'Added'

@@ -21,26 +21,32 @@ export function useProfile(userId: string | undefined) {
   });
 }
 
-/** Saves the "Increase contrast" switch. The screen changes at once and goes back if the save fails. */
-export function useSetIncreasedContrast(userId: string | undefined) {
+/**
+ * Saves one or more of the Profile switches. The screen changes at once and goes back if the save
+ * fails. Only the switches named are changed, so two quick taps on different ones both hold.
+ */
+export function useSetSettings(userId: string | undefined) {
   const key = profileKey(userId);
   return useMutation({
-    mutationFn: async (value: boolean) => {
+    mutationFn: async (change: ProfileSettings) => {
       const current = queryClient.getQueryData<Profile>(key);
-      const settings = { ...current?.settings, increased_contrast: value };
+      const settings = { ...current?.settings, ...change };
       const { error } = await supabase.from('profiles').update({ settings }).eq('id', userId!);
       if (error) throw error;
     },
-    onMutate: async (value: boolean) => {
+    onMutate: async (change: ProfileSettings) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<Profile>(key);
-      if (previous) {
-        queryClient.setQueryData<Profile>(key, { ...previous, settings: { ...previous.settings, increased_contrast: value } });
-      }
-      return { previous };
+      if (previous) queryClient.setQueryData<Profile>(key, { ...previous, settings: { ...previous.settings, ...change } });
+      return { previous, change };
     },
-    onError: (_error, _value, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    onError: (_error, _change, context) => {
+      // Only the switches this save touched go back; a later tap on another one is kept.
+      const now = queryClient.getQueryData<Profile>(key);
+      if (!now || !context?.previous) return;
+      const back: ProfileSettings = {};
+      for (const name of Object.keys(context.change) as (keyof ProfileSettings)[]) back[name] = context.previous.settings[name];
+      queryClient.setQueryData<Profile>(key, { ...now, settings: { ...now.settings, ...back } });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   });

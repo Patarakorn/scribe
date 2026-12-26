@@ -8,6 +8,7 @@ import { callCapture } from '@/lib/capture-api';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import { queryClient } from '@/lib/query';
+import { inheritAreas } from '@/lib/reminder-areas';
 import {
   addActionable,
   editActionable,
@@ -230,7 +231,7 @@ const withReminders = (list: (rows: SaveReminder[]) => SaveReminder[]) => (detai
 
 /**
  * "Remind me" on one item: a reminder at the time Scribe suggested for the save, in the item's own
- * words. Tapping a set pill takes the reminder away again. Lists and alerts arrive with Reminders (M4).
+ * words. Tapping a set pill takes the reminder away again. It shows in Reminders, under the save's Areas.
  */
 export async function toggleActionableReminder(itemId: string, actionableId: string): Promise<{ ok: boolean; set: boolean }> {
   const detail = read(itemId);
@@ -260,6 +261,7 @@ export async function toggleActionableReminder(itemId: string, actionableId: str
     async () => {
       const made = await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId });
       if (made.error) return false;
+      void inheritAreas(reminder.id);
       return fine(await supabase.from('actionables').update({ reminder_id: reminder.id }).eq('id', actionableId));
     },
   );
@@ -272,7 +274,11 @@ export function setSuggestion(itemId: string, reminderId: string, set: boolean):
   return attempt(
     itemId,
     withReminders((rows) => rows.map((entry) => (entry.id === reminderId ? { ...entry, status } : entry))),
-    async () => fine(await supabase.from('reminders').update({ status }).eq('id', reminderId)),
+    async () => {
+      const sent = await supabase.from('reminders').update({ status }).eq('id', reminderId);
+      if (!sent.error && set) void inheritAreas(reminderId);
+      return !sent.error;
+    },
   );
 }
 
@@ -289,7 +295,11 @@ export async function setEventReminder(itemId: string, event: EventData): Promis
     const ok = await attempt(
       itemId,
       withReminders((rows) => rows.map((entry) => (entry.id === existing.id ? { ...entry, ...next } : entry))),
-      async () => fine(await supabase.from('reminders').update(next).eq('id', existing.id)),
+      async () => {
+        const sent = await supabase.from('reminders').update(next).eq('id', existing.id);
+        if (!sent.error) void inheritAreas(existing.id);
+        return !sent.error;
+      },
     );
     const back = { due_date: existing.due_date, due_time: existing.due_time, status: existing.status };
     const undo = () =>
@@ -302,9 +312,11 @@ export async function setEventReminder(itemId: string, event: EventData): Promis
   }
 
   const reminder: SaveReminder = { id: Crypto.randomUUID(), title: event.title, ...time, status: 'open', created_via: 'suggestion' };
-  const ok = await attempt(itemId, withReminders((rows) => [...rows, reminder]), async () =>
-    fine(await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId })),
-  );
+  const ok = await attempt(itemId, withReminders((rows) => [...rows, reminder]), async () => {
+    const made = await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId });
+    if (!made.error) void inheritAreas(reminder.id);
+    return !made.error;
+  });
   const undo = () =>
     attempt(
       itemId,

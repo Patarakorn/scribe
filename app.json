@@ -63,6 +63,12 @@
         }
       ],
       [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "expo-speech-recognition",
         {
           "microphonePermission": "Scribe uses the microphone when you dictate a question.",

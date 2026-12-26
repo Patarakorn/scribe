@@ -1,0 +1,43 @@
+appId: com.percemato.scribe
+name: 46-actionable-to-reminder
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-b75eca86-0386-4d02-a9cd-6bf368dbded2
+- assertVisible:
+    id: list-view
+
+# One tap on an item's "Remind me" sets a reminder. View opens the list it is on.
+- scrollUntilVisible:
+    element:
+      id: remind-2
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: remind-2
+- assertVisible: 'Reminder set · .*'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+    text: 'Scheduled'
+
+# It is there under the item's own words, in the save's Area, with a chip for the save.
+- scrollUntilVisible:
+    element: 'Tampopo, .*'
+    direction: DOWN
+    centerElement: true
+- assertVisible: '.*Fun'
+- assertVisible: 'Screenshot: Films Ana recommended'
+
+# The chip opens the save, and Back returns to the list.
+- tapOn: 'Screenshot: Films Ana recommended'
+- assertVisible:
+    id: list-view
+- assertVisible: 'Past Lives'
+- tapOn:
+    id: save-back
+- assertVisible: 'Tampopo, .*'
+- assertVisible:
+    id: reminders-back

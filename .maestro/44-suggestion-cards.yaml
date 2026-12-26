@@ -1,0 +1,59 @@
+appId: com.percemato.scribe
+name: 44-suggestion-cards
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+
+# What Scribe suggested from saves waits at the top, soonest first. (Which card is first depends on
+# the flows before this one, so its words are read from the screen.)
+- extendedWaitUntil:
+    visible:
+      text: 'Dismiss'
+      index: 0
+    timeout: 15000
+- copyTextFrom:
+    text: '.* from your .*'
+    index: 0
+- evalScript: ${output.card = maestro.copiedText.replace('?', '.')}
+- evalScript: ${output.row = maestro.copiedText.split(' from your ')[0] + ', .*'}
+
+# Add makes it a reminder in one tap. Undo makes it a suggestion again.
+- tapOn:
+    text: 'Add'
+    index: 0
+- assertVisible: 'Added for .*'
+- assertNotVisible: ${output.card}
+- tapOn: 'Undo'
+- assertVisible: ${output.card}
+
+# Added for good: View opens the list it is on.
+- tapOn:
+    text: 'Add'
+    index: 0
+- assertVisible: 'Added for .*'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+- scrollUntilVisible:
+    element: ${output.row}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: reminders-back
+
+# Dismiss puts the next one away without adding anything.
+- copyTextFrom:
+    id: tile-all
+- evalScript: ${output.all = maestro.copiedText}
+- copyTextFrom:
+    text: '.* from your .*'
+    index: 0
+- evalScript: ${output.card = maestro.copiedText.replace('?', '.')}
+- tapOn:
+    text: 'Dismiss'
+    index: 0
+- assertNotVisible: ${output.card}
+- assertVisible:
+    id: tile-all
+    text: ${output.all}

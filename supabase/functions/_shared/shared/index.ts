@@ -12,5 +12,6 @@ export * from './jobs.ts';
 export * from './models.ts';
 export * from './refile.ts';
 export * from './reminder-labels.ts';
+export * from './reminders.ts';
 export * from './triage.ts';
 export * from './understand.ts';

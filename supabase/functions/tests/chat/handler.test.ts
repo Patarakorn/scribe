@@ -281,6 +281,58 @@ Deno.test('chat: a reminder can only attach a save the caller can see', async ()
   assertEquals(b.tables.reminders[0].source_item_id, null);
 });
 
+Deno.test('chat: a repeating reminder is stored as a rule, starting on a day it falls on', async () => {
+  const b = backend({
+    steps: [
+      // Saturday Dec 26 is not a Monday or a Thursday: the reminder starts on the first day it falls on.
+      { calls: [{ tool: 'create_reminder', input: { title: 'Push day', due_date: '2026-12-26', due_time: '07:00', when_phrase: 'every Monday and Thursday at 7', repeat: { every: 'week', weekdays: ['TH', 'MO'] } } }] },
+      { text: 'Done.' },
+    ],
+  });
+  await read(await handleChat(post(ask('remind me every Monday and Thursday at 7am to do push day')), b.deps));
+  assertEquals(b.tables.reminders.length, 1);
+  const reminder = b.tables.reminders[0];
+  assertEquals([reminder.title, reminder.due_date, reminder.due_time, reminder.repeat_rule], ['Push day', '2026-12-28', '07:00', 'FREQ=WEEKLY;BYDAY=MO,TH']);
+});
+
+Deno.test('chat: daily and monthly repeats, and a repeat with no first day is refused', async () => {
+  const b = backend({
+    steps: [
+      { calls: [{ tool: 'create_reminder', input: { title: 'Stretch', due_date: '2026-12-27', due_time: null, repeat: { every: 'day' } } }] },
+      { calls: [{ tool: 'create_reminder', input: { title: 'Pay rent', due_date: '2027-01-31', due_time: '09:00', repeat: { every: 'month' } } }] },
+      { calls: [{ tool: 'create_reminder', input: { title: 'Water the plants', due_date: null, due_time: null, repeat: { every: 'week' } } }] },
+      { text: 'Done.' },
+    ],
+  });
+  await read(await handleChat(post(ask('set these up')), b.deps));
+  assertEquals(b.tables.reminders.map((row) => [row.title, row.due_date, row.repeat_rule]), [
+    ['Stretch', '2026-12-27', 'FREQ=DAILY'],
+    ['Pay rent', '2027-01-31', 'FREQ=MONTHLY;BYMONTHDAY=31'],
+  ]);
+});
+
+Deno.test('chat: update_reminder can set a repeat and take it away', async () => {
+  const b = backend({
+    steps: [
+      { calls: [{ tool: 'create_reminder', input: { title: 'Laundry', due_date: '2026-12-27', due_time: null } }] },
+      { text: 'Done.' },
+    ],
+  });
+  await read(await handleChat(post(ask('remind me Sunday to do laundry')), b.deps));
+  const id = b.tables.reminders[0].id as string;
+  assertEquals(b.tables.reminders[0].repeat_rule ?? null, null);
+
+  const weekly = backend({ steps: [{ calls: [{ tool: 'update_reminder', input: { reminder_id: id, repeat: { every: 'week' } } }] }, { text: 'Weekly now.' }] });
+  weekly.tables.reminders.push({ ...b.tables.reminders[0] });
+  await read(await handleChat(post(ask('make that weekly')), weekly.deps));
+  assertEquals(weekly.tables.reminders[0].repeat_rule, 'FREQ=WEEKLY;BYDAY=SU');
+
+  const never = backend({ steps: [{ calls: [{ tool: 'update_reminder', input: { reminder_id: id, repeat: null } }] }, { text: 'Once only.' }] });
+  never.tables.reminders.push({ ...weekly.tables.reminders[0] });
+  await read(await handleChat(post(ask('actually just once')), never.deps));
+  assertEquals(never.tables.reminders[0].repeat_rule, null);
+});
+
 Deno.test('chat: answers a video question with a media card at a moment', async () => {
   const b = backend();
   const answer = await read(await handleChat(post(ask('that YouTube video on agent harnesses')), b.deps));

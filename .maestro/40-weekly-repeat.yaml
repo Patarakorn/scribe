@@ -1,0 +1,53 @@
+appId: com.percemato.scribe
+name: 40-weekly-repeat
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+
+# A reminder for today that repeats weekly. Weekly shows the days of the week, with today's chosen.
+- tapOn:
+    id: new-reminder
+- tapOn:
+    id: reminder-title
+- inputText: 'Stretch'
+- pressKey: Enter
+- tapOn:
+    id: reminder-repeat-weekly
+- assertVisible:
+    id: reminder-weekday-mon
+- assertVisible:
+    id: reminder-weekday-sun
+- tapOn:
+    id: reminder-save
+- assertVisible: 'Added · Today'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+    text: 'Today'
+- assertVisible: 'Stretch, .* · Weekly on .*'
+
+# Completing it moves it on to next week, so it leaves Today. Undo brings today's back.
+- tapOn: 'Complete Stretch'
+- assertVisible: 'Completed'
+- assertNotVisible: 'Stretch, .*'
+- tapOn: 'Undo'
+- assertVisible: 'Stretch, .* · Weekly on .*'
+
+# Completed for good: the next one is on Scheduled, and the finished one is in Completed.
+- tapOn: 'Complete Stretch'
+- assertVisible: 'Completed'
+- assertNotVisible: 'Stretch, .*'
+- tapOn:
+    id: reminders-back
+- tapOn:
+    id: tile-scheduled
+- scrollUntilVisible:
+    element: 'Stretch, .* · Weekly on .*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: reminders-back
+- tapOn:
+    id: tile-completed
+- assertVisible: 'Stretch, [0-9/]+'

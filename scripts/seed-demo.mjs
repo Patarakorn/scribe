@@ -415,7 +415,8 @@ if (!userId) throw new Error(`${demo.email} does not exist yet. Run scripts/seed
 
 for (const table of ['conversations', 'items', 'reminders', 'areas', 'goals', 'memory_facts']) await rest('DELETE', `${table}?user_id=eq.${userId}`);
 // Dates below are this machine's midday, so the account lives in this machine's time zone.
-await rest('PATCH', `profiles?id=eq.${userId}`, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
+// The switches on Profile go back to how a new account has them (flow 48 turns them off and on).
+await rest('PATCH', `profiles?id=eq.${userId}`, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', settings: { alerts_on: true, suggestions_on: true, increased_contrast: false } });
 
 const areaId = (key) => uuid(`area:${key}`);
 const itemId = (key) => uuid(`item:${key}`);
@@ -574,6 +575,42 @@ await rest('POST', 'reminders', [groceryReminder]);
 await rest('POST', 'reminder_areas', [{ reminder_id: groceryReminder.id, area_id: areaId('fun'), user_id: userId }]);
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${saturday}T12:00:00Z`));
 
+// The design's Reminders tab ("Reminders · smart tiles", "Reminders · Today"): one overdue, three
+// today, three later, two finished. The board's own "today" is Dec 20; here every day is counted from
+// the day the seed runs.
+const BOARD_REMINDERS = [
+  ['r1', 'Return library books', ['school'], -3, null, {}],
+  ['r2', 'Review the PM interview guide', ['career'], 0, '10:00', { src: 'pm' }],
+  ['r3', 'Push day, 25 minutes', ['sports'], 0, '16:30', { src: 'workout' }],
+  ['r4', 'Finish the agent harness talk', ['building'], 0, '20:00', { src: 'harness' }],
+  ['r5', 'Submit problem set 9', ['school'], 1, '23:59', { src: 'margin', flagged: true }],
+  ['r6', 'Book the yakitori counter for Jan 4', ['travel', 'fun'], 3, null, { src: 'tokyo1', flagged: true }],
+  ['r7', 'Renew passport photos', ['travel'], 8, null, {}],
+  ['r8', 'Pick up basketball shoes', ['sports'], -2, null, { done: true }],
+  ['r9', 'Reply to the recruiter', ['career'], -1, null, { done: true }],
+];
+const boardReminders = BOARD_REMINDERS.map(([key, title, , days, due_time, more], index) => ({
+  id: uuid(`reminder:board:${key}`),
+  user_id: userId,
+  title,
+  due_date: inDays(days),
+  due_time,
+  flagged: more.flagged === true,
+  status: more.done ? 'done' : 'open',
+  completed_at: more.done ? new Date(Date.now() - (9 - index) * 3600_000).toISOString() : null,
+  created_via: 'manual',
+  source_item_id: more.src ? itemId(more.src) : null,
+  // Made in the board's order, so rows of one day keep that order.
+  created_at: new Date(Date.now() - (20 - index) * 60_000).toISOString(),
+}));
+await rest('POST', 'reminders', boardReminders);
+await rest(
+  'POST',
+  'reminder_areas',
+  BOARD_REMINDERS.flatMap(([key, , areas]) => areas.map((area) => ({ reminder_id: uuid(`reminder:board:${key}`), area_id: areaId(area), user_id: userId }))),
+);
+
+
 const startOfToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
 const today = (minutesAgo) => new Date(Math.max(startOfToday, Date.now() - minutesAgo * 60_000));
 const daysAgo = (count) => new Date(new Date().setHours(12, 0, 0, 0) - count * 86_400_000);
@@ -682,6 +719,6 @@ for (const conversation of CONVERSATIONS) {
 }
 await rest('POST', 'conversations', conversations);
 await rest('POST', 'messages', messages);
-console.log(`seeded the demo library for ${demo.email}: ${areaRows.length} Areas, ${items.length} saves, ${actionables.length} actionables, ${reminders.length} suggested reminders`);
+console.log(`seeded the demo library for ${demo.email}: ${areaRows.length} Areas, ${items.length} saves, ${actionables.length} actionables, ${reminders.length} suggested reminders, ${boardReminders.length + 1} reminders`);
 console.log(`for Ask: ${chunks.length} search passages, ${conversations.length} conversations, ${GOALS.length} goals, ${FACTS.length} facts`);
 console.log(existsSync(new URL('fixtures/design', root)) ? 'pictures: the design file’s own (fixtures/design)' : 'pictures: stand-ins (fixtures/design is not on this machine)');

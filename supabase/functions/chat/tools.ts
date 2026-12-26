@@ -31,14 +31,37 @@ import {
   WEB_SEARCHES_PER_DAY,
   type WebSource,
 } from '../_shared/shared/ask.ts';
-import { dayStart, shortDate } from '../_shared/shared/dates.ts';
+import { addDays, dayStart, shortDate } from '../_shared/shared/dates.ts';
 import { type FakeToolResult, fakeWebSources } from '../_shared/shared/fake-ai.ts';
 import { type ItemType, typeLabel } from '../_shared/shared/items.ts';
+import { buildRule, weekdayOf } from '../_shared/shared/reminders.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Uuid = z.string().regex(UUID);
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+const BYDAY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+const RepeatInput = z
+  .object({
+    every: z.enum(['day', 'week', 'month']),
+    weekdays: z.array(z.enum(BYDAY)).max(7).nullable().optional().describe('For a weekly repeat on particular days: ["MO", "TH"]. Leave out to repeat on the day of due_date.'),
+  })
+  .describe('How it repeats. Only when the person asked for something every day, week or month.');
+
+/**
+ * The stored rule for a repeat, and the day it starts on: a weekly reminder starts on the first of
+ * its days on or after the day given, a monthly one repeats on that day of the month.
+ */
+function repeatFrom(repeat: z.infer<typeof RepeatInput>, day: string): { rule: string | null; day: string } {
+  if (repeat.every === 'day') return { rule: buildRule({ freq: 'daily' }), day };
+  if (repeat.every === 'month') return { rule: buildRule({ freq: 'monthly', monthDay: Number(day.slice(8, 10)) }), day };
+  const chosen = [...new Set((repeat.weekdays ?? []).map((name) => BYDAY.indexOf(name)))].sort((a, b) => a - b);
+  const weekdays = chosen.length > 0 ? chosen : [weekdayOf(day)];
+  let start = day;
+  while (!weekdays.includes(weekdayOf(start))) start = addDays(start, 1);
+  return { rule: buildRule({ freq: 'weekly', weekdays }), day: start };
+}
 
 const SEARCH_HITS = 8;
 const READ_AT_ONCE = 6;
@@ -380,25 +403,29 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     ),
 
     list_reminders: define('list_reminders', 'The reminders the person has open, soonest first.', z.object({}), async (input) => {
-      const found = await user.select('reminders?status=eq.open&deleted_at=is.null&select=id,title,due_date,due_time,source_item_id&order=due_date.asc&limit=20');
-      const output = { reminders: found.rows.map((row) => ({ id: row.id, title: row.title, due_date: row.due_date, due_time: text(row.due_time)?.slice(0, 5) ?? null })) };
+      const found = await user.select('reminders?status=eq.open&deleted_at=is.null&select=id,title,due_date,due_time,repeat_rule,source_item_id&order=due_date.asc&limit=20');
+      const output = { reminders: found.rows.map((row) => ({ id: row.id, title: row.title, due_date: row.due_date, due_time: text(row.due_time)?.slice(0, 5) ?? null, repeat_rule: text(row.repeat_rule) ?? null })) };
       return { output, outcome: { steps: stepsFor('list_reminders', input, output), found: found.rows.length > 0 } };
     }),
 
     create_reminder: define(
       'create_reminder',
-      'Set a reminder for the person. Work the date and time out from today.',
+      'Set a reminder for the person. Work the date and time out from today. For "every Monday" and the like, give the first day it is due and how it repeats.',
       z.object({
         title: z.string().trim().min(1).max(120).describe('What to do, as a short instruction: "Buy hot pot groceries".'),
-        due_date: Day.nullable().describe('YYYY-MM-DD, or null when no day was given.'),
+        due_date: Day.nullable().describe('YYYY-MM-DD, or null when no day was given. A repeating reminder needs the first day it is due.'),
         due_time: Time.nullable().describe('HH:MM in 24 hours, or null when no time was given.'),
         when_phrase: z.string().max(80).nullable().optional().describe('The person’s own words for the time: "Saturday morning".'),
         item_id: Uuid.nullable().optional().describe('The save this is about, when there is one.'),
+        repeat: RepeatInput.nullable().optional(),
       }),
       async (input) => {
+        if (input.repeat && !input.due_date) return { output: { error: 'A repeating reminder needs the first day it is due. Work it out from today and call again.' }, outcome: {} };
         const [about] = input.item_id ? await saves([input.item_id]) : [];
         const id = context.uuid();
-        const row = { id, user_id: context.userId, title: input.title, due_date: input.due_date, due_time: input.due_date ? input.due_time : null, status: 'open', created_via: 'chat', source_item_id: about?.id ?? null };
+        const repeat = input.repeat && input.due_date ? repeatFrom(input.repeat, input.due_date) : null;
+        const due_date = repeat?.day ?? input.due_date;
+        const row = { id, user_id: context.userId, title: input.title, due_date, due_time: due_date ? input.due_time : null, repeat_rule: repeat?.rule ?? null, status: 'open', created_via: 'chat', source_item_id: about?.id ?? null };
         const saved = await user.insert('reminders', row);
         if (!saved.ok) return { output: { error: 'The reminder could not be saved. Say so, and suggest trying again.' }, outcome: {} };
         // A reminder about a save belongs to that save's Areas.
@@ -413,26 +440,40 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
           item_id: about?.id ?? null,
           item_title: about?.title ?? null,
         };
-        const output = { reminder: { id, title: row.title, due_date: row.due_date, due_time: row.due_time }, item_title: about?.title ?? null, item_view: about?.view ?? null };
+        const output = { reminder: { id, title: row.title, due_date: row.due_date, due_time: row.due_time, repeat_rule: row.repeat_rule }, item_title: about?.title ?? null, item_view: about?.view ?? null };
         return { output, outcome: { steps: stepsFor('create_reminder', input, output), cards: [shown], found: true } };
       },
     ),
 
     update_reminder: define(
       'update_reminder',
-      'Change a reminder: its title, day or time. Use the id from create_reminder or list_reminders.',
+      'Change a reminder: its title, day, time or how it repeats. Use the id from create_reminder or list_reminders.',
       z.object({
         reminder_id: Uuid,
         title: z.string().trim().min(1).max(120).nullable().optional(),
         due_date: Day.nullable().optional(),
         due_time: Time.nullable().optional(),
         when_phrase: z.string().max(80).nullable().optional(),
+        repeat: RepeatInput.nullable().optional().describe('How it repeats from now on; null to make it happen once. Leave out to keep it as it is.'),
       }),
       async (input) => {
         const patch: Row = {};
         if (input.title) patch.title = input.title;
         if (input.due_date !== undefined) patch.due_date = input.due_date;
         if (input.due_time !== undefined) patch.due_time = input.due_time;
+        if (input.repeat === null) patch.repeat_rule = null;
+        else if (input.repeat) {
+          // The repeat starts from the day given here, or from the day the reminder already has.
+          let day = input.due_date ?? null;
+          if (!day) {
+            const now = await user.select(`reminders?id=eq.${input.reminder_id}&deleted_at=is.null&select=due_date`);
+            day = text(now.rows[0]?.due_date) ?? null;
+          }
+          if (!day) return { output: { error: 'A repeating reminder needs the first day it is due. Give due_date as well.' }, outcome: {} };
+          const repeat = repeatFrom(input.repeat, day);
+          patch.repeat_rule = repeat.rule;
+          patch.due_date = repeat.day;
+        }
         if (Object.keys(patch).length === 0) return { output: { error: 'Nothing to change.' }, outcome: {} };
         const changed = await user.update(`reminders?id=eq.${input.reminder_id}&deleted_at=is.null`, patch, true);
         if (!changed.ok || changed.rows.length === 0) return { output: { error: 'There is no such reminder.' }, outcome: {} };

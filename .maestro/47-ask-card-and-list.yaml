@@ -1,0 +1,62 @@
+appId: com.percemato.scribe
+name: 47-ask-card-and-list
+---
+- runFlow: common/open-ask-demo.yaml
+- tapOn: 'explore your memory'
+
+# The conversation in which Scribe set a reminder, and its card.
+- tapOn:
+    id: past-conversations
+- scrollUntilVisible:
+    element:
+      id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+- assertVisible:
+    id: card-reminder
+- assertVisible: 'Saved to Reminders'
+
+# A new time on the card is the time in Reminders.
+- tapOn:
+    id: reminder-time
+- assertVisible: '.* · 5:00 PM'
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- scrollUntilVisible:
+    element:
+      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+    text: 'Buy hot pot groceries, .*, 5:00 PM'
+
+# Deleted in Reminders, it is gone from the card too.
+- swipe:
+    from:
+      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+    direction: LEFT
+- tapOn:
+    id: reminder-swipe-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2-action
+- assertVisible: 'Deleted'
+- tapOn:
+    id: tab-ask
+- assertVisible: 'Reminder removed.'
+
+# Restored on the card, it is back in the list, which was left open.
+- tapOn:
+    id: reminder-restore
+- assertVisible: 'Saved to Reminders'
+- tapOn:
+    id: tab-reminders
+- assertVisible:
+    id: reminders-back
+- scrollUntilVisible:
+    element:
+      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+    direction: DOWN
+    centerElement: true
