@@ -23,7 +23,7 @@ const HEADLINE = { fontFamily: serif.medium, fontSize: 35, lineHeight: 37.8, let
 export function Kicker({ detail, areas }: { detail: SaveDetail; areas: readonly AreaRow[] }) {
   const { colors } = useTheme();
   return (
-    <Text style={{ fontSize: 12.5, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase', color: colors.t3 }} testID="kicker">
+    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.t3 }} testID="kicker">
       {kickerLine(areas.map((area) => area.name), detail.item.type, detail.item.captured_at, zone())}
     </Text>
   );

@@ -1,0 +1,75 @@
+appId: com.percemato.scribe
+name: 36-swipe-to-close
+---
+- runFlow: common/sign-in-demo.yaml
+
+# The + sheet closes on a swipe down anywhere on it, not only on its grabber.
+- tapOn:
+    id: capture-button
+- assertVisible:
+    id: capture-sheet
+# From the gap between the two rows of sources, well past the distance that closes it.
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+
+# A toast swipes away.
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- tapOn:
+    id: save-fa713a7c-2280-4f92-a92d-b6c5f1181bbb
+- scrollUntilVisible:
+    element: 'Show more'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Show more'
+- scrollUntilVisible:
+    element:
+      id: copy-code
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: copy-code
+- assertVisible:
+    id: toast
+- swipe:
+    from:
+      id: toast
+    direction: DOWN
+- assertNotVisible:
+    id: toast
+
+# The original viewer closes on a swipe down.
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: files-images
+- tapOn:
+    id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+- assertVisible:
+    id: viewer
+- swipe:
+    start: 50%, 40%
+    end: 50%, 85%
+- assertNotVisible:
+    id: viewer
+
+# Add context closes on a swipe down too.
+- tapOn:
+    id: tab-ask
+- tapOn:
+    id: add-context
+- assertVisible:
+    id: context-sheet
+- swipe:
+    start: 50%, 70%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: context-sheet

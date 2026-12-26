@@ -301,6 +301,16 @@ describe('stand-in chat model', () => {
     expect(fakeChatStep({ ...base, question, results: [tool('plain_reply', {}, {})] }).text).toContain('location');
   });
 
+  it('names the closest saved place when nothing is within reach, with its save and no map', () => {
+    const question = 'which of my saved places is closest to me';
+    const nearest = [{ item_id: sid(1), name: 'Sushi Nami', neighborhood: 'Yurakucho', distance: '10,834 km' }];
+    const far = [tool('nearby_places', {}, { rows: [], total: 0, nearest, within_km: 50 })];
+    expect(fakeChatStep({ ...base, question, hasLocation: true, results: far })).toEqual({ calls: [{ tool: 'show_cards', input: { cards: [{ kind: 'save', item_id: sid(1) }] } }] });
+    expect(fakeChatStep({ ...base, question, hasLocation: true, results: [...far, tool('show_cards', {}, { shown: 1 })] }).text).toBe(
+      'Nothing you saved is near you. The closest is Sushi Nami in Yurakucho, about 10,834 km away.',
+    );
+  });
+
   it('describes a photo sent with the question, as general knowledge', () => {
     const question = 'what is this?';
     expect(fakeChatStep({ ...base, question, hasPhoto: true })).toEqual({ calls: [{ tool: 'beyond_saves', input: { source: 'general' } }] });

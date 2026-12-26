@@ -1,13 +1,15 @@
 import type { StarterChip } from '@scribe/shared/ask';
 import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Composer } from '@/components/ask/composer';
 import { ContextSheet } from '@/components/ask/context-sheet';
-import { Drawer } from '@/components/ask/drawer';
+import { Drawer, DRAWER_WIDTH } from '@/components/ask/drawer';
 import { Thread, type Original, type ThreadHandle } from '@/components/ask/thread';
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
@@ -21,6 +23,7 @@ import { useStarters } from '@/lib/ask';
 import { needsLocation, startersKey } from '@/lib/ask-logic';
 import { firstName } from '@/lib/auth-logic';
 import { isOnline, isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
+import { shouldOpenDrawer } from '@/lib/drag-logic';
 import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
@@ -73,6 +76,34 @@ export function AskScreen() {
 
   const [contextOpen, setContextOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // A swipe right anywhere on Ask pulls the drawer out under the finger.
+  const reveal = useSharedValue(0);
+  const [pulling, setPulling] = useState(false);
+  const openFromPull = () => {
+    setPulling(false);
+    dismissKeyboard();
+    setDrawerOpen(true);
+  };
+  const pullDrawer = Gesture.Pan()
+    .enabled(!drawerOpen)
+    .maxPointers(1)
+    .activeOffsetX(16)
+    .failOffsetY([-12, 12])
+    .onStart(() => {
+      scheduleOnRN(setPulling, true);
+    })
+    .onUpdate((event) => {
+      reveal.set(Math.min(1, Math.max(0, event.translationX / DRAWER_WIDTH)));
+    })
+    .onEnd((event) => {
+      if (shouldOpenDrawer(event.translationX, event.velocityX, DRAWER_WIDTH)) scheduleOnRN(openFromPull);
+      else
+        reveal.set(
+          withSpring(0, { duration: 300, dampingRatio: 1 }, () => {
+            scheduleOnRN(setPulling, false);
+          }),
+        );
+    });
   /** The question waiting while Scribe says why it wants the location. */
   const [locationFor, setLocationFor] = useState<string | null>(null);
   const [original, setOriginal] = useState<Original | null>(null);
@@ -109,9 +140,14 @@ export function AskScreen() {
     if (!text || busy) return;
     dismissKeyboard();
     // A question about what is nearby needs the location; Scribe says why before iOS asks.
-    if (needsLocation(text) && (await locationAccess()) === 'ask') {
-      setLocationFor(text);
-      return;
+    if (needsLocation(text)) {
+      const access = await locationAccess();
+      if (access === 'ask') {
+        setLocationFor(text);
+        return;
+      }
+      // Turned off before: the question is still answered, without distances, and the way back is one tap.
+      if (access === 'denied') toast.show({ text: 'Location is off for Scribe', actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
     }
     store.send(text);
   };
@@ -144,137 +180,130 @@ export function AskScreen() {
   const threadBottom = (keyboard > 0 ? keyboard + KEYBOARD_GAP : composerBottom) + composerHeight + THREAD_CLEAR;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      {hasThread ? (
-        <>
-          <Thread
-            key={state.conversationId}
-            ref={thread}
-            turns={turns}
-            opening={state.opening}
-            top={frame.top(118)}
-            bottom={threadBottom}
-            notRight={state.notRight}
-            onAway={setAway}
-            onOpenSave={openSave}
-            onNotRight={(id) => void notRight(id)}
-            onRetry={retry}
-            onOriginal={setOriginal}
+    <GestureDetector gesture={pullDrawer}>
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {hasThread ? (
+          <>
+            <Thread
+              key={state.conversationId}
+              ref={thread}
+              turns={turns}
+              opening={state.opening}
+              top={frame.top(118)}
+              bottom={threadBottom}
+              notRight={state.notRight}
+              onAway={setAway}
+              onOpenSave={openSave}
+              onNotRight={(id) => void notRight(id)}
+              onRetry={retry}
+              onOriginal={setOriginal}
+            />
+            <EdgeFade edge="top" height={frame.top(layout.edge.top)} />
+            <EdgeFade edge="bottom" height={composerBottom + composerHeight + 24} />
+          </>
+        ) : (
+          <Pressable accessible={false} onPress={dismissKeyboard} style={{ flex: 1 }}>
+            <Animated.View
+              style={[
+                { position: 'absolute', left: 0, right: 0, top: frame.top(110), bottom: composerBottom + composerHeight + KEYBOARD_GAP, alignItems: 'center', justifyContent: 'center', gap: 4 },
+                greetingStyle,
+              ]}>
+              <View style={{ borderRadius: 18, borderCurve: 'continuous', boxShadow: '0 8px 24px rgba(0,0,0,0.35)', marginBottom: 14 }}>
+                <Image source={LOGO} accessibilityLabel="Scribe" style={{ width: 72, height: 72, borderRadius: 18, borderCurve: 'continuous' }} />
+              </View>
+              {greetingReady ? (
+                <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ alignItems: 'center', gap: 4, alignSelf: 'stretch' }}>
+                  <LargeTitle testID="greeting">Hi, {name}</LargeTitle>
+                  <Text style={{ fontSize: 17, color: colors.t3 }}>explore your memory</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 24, paddingHorizontal: 14, minHeight: layout.chip.height }}>
+                    {starterChips.map((chip, index) => (
+                      <StarterButton key={chip.label} label={chip.label} onPress={chip.onPress} testID={`starter-${index}`} />
+                    ))}
+                  </View>
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          </Pressable>
+        )}
+
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: frame.top(54), left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <CircleButton
+            icon="menu"
+            label="Past conversations"
+            testID="past-conversations"
+            onPress={() => {
+              dismissKeyboard();
+              setDrawerOpen(true);
+            }}
           />
-          <EdgeFade edge="top" height={frame.top(layout.edge.top)} />
-          <EdgeFade edge="bottom" height={composerBottom + composerHeight + 24} />
-        </>
-      ) : (
-        <Pressable accessible={false} onPress={dismissKeyboard} style={{ flex: 1 }}>
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: frame.top(110),
-                bottom: composerBottom + composerHeight + KEYBOARD_GAP,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 4,
-              },
-              greetingStyle,
-            ]}>
-            <View style={{ borderRadius: 18, borderCurve: 'continuous', boxShadow: '0 8px 24px rgba(0,0,0,0.35)', marginBottom: 14 }}>
-              <Image source={LOGO} accessibilityLabel="Scribe" style={{ width: 72, height: 72, borderRadius: 18, borderCurve: 'continuous' }} />
-            </View>
-            {greetingReady ? (
-              <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ alignItems: 'center', gap: 4, alignSelf: 'stretch' }}>
-                <LargeTitle testID="greeting">Hi, {name}</LargeTitle>
-                <Text style={{ fontSize: 17, color: colors.t3 }}>explore your memory</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 24, paddingHorizontal: 14, minHeight: layout.chip.height }}>
-                  {starterChips.map((chip, index) => (
-                    <StarterButton key={chip.label} label={chip.label} onPress={chip.onPress} testID={`starter-${index}`} />
-                  ))}
-                </View>
-              </Animated.View>
+          <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+            {title && hasThread ? (
+              <Glass radius={22} testID="title-pill" style={{ height: 44, maxWidth: '100%', paddingHorizontal: 18, justifyContent: 'center' }}>
+                <Text accessibilityRole="header" numberOfLines={1} style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>
+                  {title}
+                </Text>
+              </Glass>
             ) : null}
-          </Animated.View>
-        </Pressable>
-      )}
-
-      <View pointerEvents="box-none" style={{ position: 'absolute', top: frame.top(54), left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <CircleButton
-          icon="menu"
-          label="Past conversations"
-          testID="past-conversations"
-          onPress={() => {
-            dismissKeyboard();
-            setDrawerOpen(true);
-          }}
-        />
-        <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
-          {title && hasThread ? (
-            <Glass radius={22} testID="title-pill" style={{ height: 44, maxWidth: '100%', paddingHorizontal: 18, justifyContent: 'center' }}>
-              <Text accessibilityRole="header" numberOfLines={1} style={{ fontSize: 15, fontWeight: '600', color: colors.t1 }}>
-                {title}
-              </Text>
-            </Glass>
-          ) : null}
+          </View>
+          <CircleButton icon="x" label="Clear conversation" color={hasThread ? colors.t1 : colors.t3} testID="clear-conversation" onPress={() => store.clear()} />
         </View>
-        <CircleButton icon="x" label="Clear conversation" color={hasThread ? colors.t1 : colors.t3} testID="clear-conversation" onPress={() => store.clear()} />
-      </View>
 
-      {E2E ? (
-        // Test builds only: a switch that stands in for losing the connection.
-        <Press
-          onPress={() => {
-            setPretendOffline(!offline);
-            setOffline(!offline);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={offline ? 'Offline' : 'Online'}
-          testID="e2e-offline"
-          style={{ position: 'absolute', top: frame.top(102), right: 16, minHeight: layout.minTouch, paddingHorizontal: 8, justifyContent: 'center' }}>
-          <Text style={{ fontSize: 11, color: colors.t3 }}>{offline ? 'offline' : 'online'}</Text>
-        </Press>
-      ) : null}
-
-      <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: layout.composer.side, right: layout.composer.side, bottom: composerBottom }, composerStyle]}>
-        {away && hasThread ? (
-          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ position: 'absolute', top: -(layout.circleButton + 12), alignSelf: 'center' }}>
-            <CircleButton icon="down" label="Jump to latest" testID="jump-to-latest" onPress={() => thread.current?.toLatest()} />
-          </Animated.View>
+        {E2E ? (
+          // Test builds only: a switch that stands in for losing the connection.
+          <Press
+            onPress={() => {
+              setPretendOffline(!offline);
+              setOffline(!offline);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={offline ? 'Offline' : 'Online'}
+            testID="e2e-offline"
+            style={{ position: 'absolute', top: frame.top(102), right: 16, minHeight: layout.minTouch, paddingHorizontal: 8, justifyContent: 'center' }}>
+            <Text style={{ fontSize: 11, color: colors.t3 }}>{offline ? 'offline' : 'online'}</Text>
+          </Press>
         ) : null}
-        <Composer
-          onSend={(text) => void ask(text)}
-          onAddContext={() => {
-            dismissKeyboard();
-            setContextOpen(true);
-          }}
-          onHeight={setComposerHeight}
-        />
-      </Animated.View>
 
-      <Portal>
-        <ContextSheet open={contextOpen} onClose={() => setContextOpen(false)} />
-        <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
-        <PermissionSheet
-          open={locationFor !== null}
-          icon="loc"
-          title="Location"
-          line="To answer with places near you."
-          onClose={() => {
-            // "Not now": the question is still asked, without the location.
-            const text = locationFor;
-            setLocationFor(null);
-            if (text) store.send(text);
-          }}
-          onContinue={() => {
-            const text = locationFor;
-            setLocationFor(null);
-            void requestLocation().then(() => {
+        <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: layout.composer.side, right: layout.composer.side, bottom: composerBottom }, composerStyle]}>
+          {away && hasThread ? (
+            <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ position: 'absolute', top: -(layout.circleButton + 12), alignSelf: 'center' }}>
+              <CircleButton icon="down" label="Jump to latest" testID="jump-to-latest" onPress={() => thread.current?.toLatest()} />
+            </Animated.View>
+          ) : null}
+          <Composer
+            onSend={(text) => void ask(text)}
+            onAddContext={() => {
+              dismissKeyboard();
+              setContextOpen(true);
+            }}
+            onHeight={setComposerHeight}
+          />
+        </Animated.View>
+
+        <Portal>
+          <ContextSheet open={contextOpen} onClose={() => setContextOpen(false)} />
+          <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} reveal={reveal} pulling={pulling} />
+          <PermissionSheet
+            open={locationFor !== null}
+            icon="loc"
+            title="Location"
+            line="To answer with places near you."
+            onClose={() => {
+              // "Not now": the question is still asked, without the location.
+              const text = locationFor;
+              setLocationFor(null);
               if (text) store.send(text);
-            });
-          }}
-        />
-        {original ? <Viewer itemId={original.itemId} title={original.title} meta={original.meta} onClose={() => setOriginal(null)} /> : null}
-      </Portal>
-    </View>
+            }}
+            onContinue={() => {
+              const text = locationFor;
+              setLocationFor(null);
+              void requestLocation().then(() => {
+                if (text) store.send(text);
+              });
+            }}
+          />
+          {original ? <Viewer itemId={original.itemId} title={original.title} meta={original.meta} onClose={() => setOriginal(null)} /> : null}
+        </Portal>
+      </View>
+    </GestureDetector>
   );
 }

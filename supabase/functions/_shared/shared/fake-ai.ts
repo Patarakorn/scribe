@@ -386,12 +386,18 @@ export function fakeChatStep(input: FakeChatInput): FakeChatStep {
   if (NEAR.test(question)) {
     if (!input.hasLocation) {
       if (!last('plain_reply')) return call('plain_reply', { kind: 'chat' });
-      return { text: 'I need your location for that. Allow it when Scribe asks, or turn it on in Settings, then ask again.' };
+      return { text: 'I couldn’t tell where you are right now, so I can’t say what is close. Turn on location for Scribe in Settings to see distances.' };
     }
     const near = last('nearby_places');
     if (!near) return call('nearby_places', { query: question.replace(NEAR, '').replace(/\s+/g, ' ').trim() });
     const places = (near.rows ?? []) as { item_id: string; name: string; note?: string | null; distance_m: number }[];
     if (places.length === 0) {
+      const nearest = ((near as { nearest?: unknown }).nearest ?? []) as { item_id: string; name: string; neighborhood?: string | null; distance: string }[];
+      if (nearest.length > 0) {
+        if (!last('show_cards')) return call('show_cards', { cards: [{ kind: 'save', item_id: nearest[0].item_id }] });
+        const where = nearest[0].neighborhood ? ` in ${nearest[0].neighborhood}` : '';
+        return { text: `Nothing you saved is near you. The closest is ${nearest[0].name}${where}, about ${nearest[0].distance} away.` };
+      }
       if (!last('plain_reply')) return call('plain_reply', { kind: 'chat' });
       return { text: 'None of the places you saved are near where you are now.' };
     }

@@ -43,16 +43,19 @@ export function PlacesCard({ card, onOpen }: { card: PlacesCardData; onOpen: (it
           </View>
         </Press>
       ))}
-      <Press
-        onPress={open}
-        flashRadius={0}
-        accessibilityRole="button"
-        accessibilityLabel={card.more}
-        testID="places-more"
-        style={{ paddingHorizontal: 16, minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ fontSize: 15, fontWeight: '500', color: colors.t2 }}>{card.more}</Text>
-        <Icon name="chevRight" small color={colors.t2} />
-      </Press>
+      {/* "All 6, as an article" only when some places are not listed; otherwise no footer at all. */}
+      {card.more ? (
+        <Press
+          onPress={open}
+          flashRadius={0}
+          accessibilityRole="button"
+          accessibilityLabel={card.more}
+          testID="places-more"
+          style={{ paddingHorizontal: 16, minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontSize: 15, fontWeight: '500', color: colors.t2 }}>{card.more}</Text>
+          <Icon name="chevRight" small color={colors.t2} />
+        </Press>
+      ) : null}
     </CardShell>
   );
 }

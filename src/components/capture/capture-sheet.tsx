@@ -3,10 +3,9 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import Animated, { Easing, useAnimatedStyle } from 'react-native-reanimated';
 
 import { CameraStep } from '@/components/capture/camera-step';
 import { TextStep } from '@/components/capture/text-step';
@@ -15,8 +14,9 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton } from '@/components/sheet';
-import { SOURCES, shouldCloseSheet, type Source } from '@/lib/capture-logic';
+import { SOURCES, type Source } from '@/lib/capture-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
+import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
@@ -27,7 +27,6 @@ import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 const GROW_EASING = Easing.bezier(0.2, 0.9, 0.25, 1.06);
-const SNAP_BACK = { duration: 220, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 const START_SCALE = 0.14;
 /** As many as iOS lets one pick comfortably in one go; each becomes its own save. */
 const PICK_LIMIT = 20;
@@ -138,27 +137,12 @@ export function CaptureSheet() {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
 
   const { mounted, progress } = usePresence(open, { in: motion.sheet.in, out: motion.sheet.out, easingIn: GROW_EASING });
-  const drag = useSharedValue(0);
   const { height: keyboard } = useReanimatedKeyboardAnimation();
+  // A swipe down anywhere on the sheet closes it, not only on the grabber.
+  const dismiss = useDragToDismiss({ direction: 'down', open, onClose: closeSheet, enabled: open });
 
-  useEffect(() => {
-    if (open) drag.set(0);
-  }, [open, drag]);
-
-  const position = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() + keyboard.get() }] }));
-  const grow = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, progress.get())),
-    transform: [{ scale: reduceMotion ? 1 : START_SCALE + (1 - START_SCALE) * progress.get() }],
-  }));
-
-  const pan = Gesture.Pan()
-    .onUpdate((event) => {
-      drag.set(Math.max(0, event.translationY));
-    })
-    .onEnd((event) => {
-      if (shouldCloseSheet(event.translationY, event.velocityY)) scheduleOnRN(closeSheet);
-      else drag.set(withTiming(0, SNAP_BACK));
-    });
+  const position = useAnimatedStyle(() => ({ transform: [{ translateY: dismiss.drag.get() + keyboard.get() }] }));
+  const grow = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())), transform: [{ scale: reduceMotion ? 1 : START_SCALE + (1 - START_SCALE) * progress.get() }] }));
 
   const openCamera = () => {
     if (permission?.granted) setStep('camera');
@@ -219,42 +203,42 @@ export function CaptureSheet() {
   return (
     <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={closeSheet} style={StyleSheet.absoluteFill}>
       <Backdrop progress={progress} dim={0.42} onPress={closeSheet} />
-      <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, position]}>
-        <Animated.View onLayout={(event: LayoutChangeEvent) => setSize(event.nativeEvent.layout)} style={[{ transformOrigin: origin }, grow]}>
-          <Glass variant="dark" radius={SHEET_RADIUS} testID="capture-sheet" style={{ paddingHorizontal: 16, paddingBottom: 22 }}>
-            <GestureDetector gesture={pan}>
+      <GestureDetector gesture={dismiss.gesture}>
+        <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, position]}>
+          <Animated.View onLayout={(event: LayoutChangeEvent) => setSize(event.nativeEvent.layout)} style={[{ transformOrigin: origin }, grow]}>
+            <Glass variant="dark" radius={SHEET_RADIUS} testID="capture-sheet" style={{ paddingHorizontal: 16, paddingBottom: 22 }}>
               <View accessible accessibilityRole="button" accessibilityLabel="Close capture" onAccessibilityTap={closeSheet} style={{ height: 30, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{ width: 38, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.32)' }} />
               </View>
-            </GestureDetector>
-            {step === 'home' ? (
-              <View style={{ gap: 16 }}>
-                {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
-                  <View key={row[0].key} style={{ flexDirection: 'row', gap: 4 }}>
-                    {row.map((source) => (
-                      <SourceTile key={source.key} source={source} onPress={() => choose(source)} />
-                    ))}
-                  </View>
-                ))}
-                {E2E ? <TestStrip /> : null}
-              </View>
-            ) : step === 'camera' ? (
-              <CameraStep />
-            ) : (
-              <TextStep
-                key={step}
-                type={step}
-                text={drafts[step]}
-                onChangeText={(text) => {
-                  typed.current = { ...typed.current, [step]: text };
-                  setDrafts(typed.current);
-                }}
-                onSave={() => capture.saveText(step, typed.current[step])}
-              />
-            )}
-          </Glass>
+              {step === 'home' ? (
+                <View style={{ gap: 16 }}>
+                  {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
+                    <View key={row[0].key} style={{ flexDirection: 'row', gap: 4 }}>
+                      {row.map((source) => (
+                        <SourceTile key={source.key} source={source} onPress={() => choose(source)} />
+                      ))}
+                    </View>
+                  ))}
+                  {E2E ? <TestStrip /> : null}
+                </View>
+              ) : step === 'camera' ? (
+                <CameraStep />
+              ) : (
+                <TextStep
+                  key={step}
+                  type={step}
+                  text={drafts[step]}
+                  onChangeText={(text) => {
+                    typed.current = { ...typed.current, [step]: text };
+                    setDrafts(typed.current);
+                  }}
+                  onSave={() => capture.saveText(step, typed.current[step])}
+                />
+              )}
+            </Glass>
+          </Animated.View>
         </Animated.View>
-      </Animated.View>
+      </GestureDetector>
       <CameraPrompt open={asking} onNo={() => setAsking(false)} onYes={() => void allowCamera()} />
     </View>
   );

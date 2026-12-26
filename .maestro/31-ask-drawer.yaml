@@ -35,13 +35,10 @@ name: 31-ask-drawer
     centerElement: true
 - assertVisible: 'PM interview prep, .*'
 
-# Swipe to delete, with Undo.
-- swipe:
-    from:
-      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
-    direction: LEFT
-- tapOn:
-    id: swipe-conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee-action
+# Holding a conversation opens the iOS menu with Delete, then Undo.
+- longPressOn:
+    id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+- tapOn: 'Delete'
 - assertNotVisible:
     id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
 - assertVisible: 'Deleted'
@@ -85,3 +82,20 @@ name: 31-ask-drawer
     id: drawer-new
 - assertNotVisible: 'Conversations'
 - assertVisible: 'explore your memory'
+
+# A swipe left anywhere on the drawer closes it; a swipe right on Ask pulls it out again.
+- tapOn:
+    id: past-conversations
+- assertVisible: 'Conversations'
+- swipe:
+    start: 60%, 55%
+    end: 4%, 55%
+- assertNotVisible: 'Conversations'
+- swipe:
+    start: 12%, 55%
+    end: 85%, 55%
+- assertVisible: 'Conversations'
+- swipe:
+    start: 60%, 30%
+    end: 4%, 30%
+- assertNotVisible: 'Conversations'

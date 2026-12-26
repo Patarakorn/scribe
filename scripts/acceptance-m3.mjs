@@ -26,6 +26,8 @@ const NOT_FROM_YOUR_SAVES = 'Not from your saves';
 const FROM_THE_WEB = 'From the web';
 /** A point in Yurakucho, Tokyo. It must never be found in anything the server keeps. */
 const HERE = { lat: 35.673812, lng: 139.759512, accuracy: 18, place: 'Yurakucho, Tokyo' };
+/** Far from every save, on hosted and locally: Reykjavik. */
+const FAR = { lat: 64.146582, lng: -21.942635, accuracy: 25, place: 'Reykjavik' };
 
 function envFile(name) {
   const path = root + name;
@@ -104,7 +106,10 @@ const newConversation = () => {
  * One question, read as the app reads it. `stopAfterText` hangs up once the first words arrive,
  * as the stop button does.
  */
-async function ask(conversation, text, { chips = [], location, stopAfterText = false } = {}) {
+/** Every answer read, so the end can check that none of them carries a link in its words. */
+const answers = [];
+
+async function ask(conversation, text, { chips = [], location, locationWanted = false, stopAfterText = false } = {}) {
   const started = performance.now();
   const controller = new AbortController();
   const result = { status: 0, text: '', cards: [], steps: [], firstTextMs: null, ms: 0, finished: false, error: null, messageId: null, stopped: false };
@@ -114,7 +119,15 @@ async function ask(conversation, text, { chips = [], location, stopAfterText = f
       method: 'POST',
       headers: { ...fnHeaders, Accept: 'text/event-stream' },
       signal: controller.signal,
-      body: JSON.stringify({ action: 'send', conversation_id: conversation, message: { id: randomUUID(), text }, chips, timezone, ...(location ? { location } : {}) }),
+      body: JSON.stringify({
+        action: 'send',
+        conversation_id: conversation,
+        message: { id: randomUUID(), text },
+        chips,
+        timezone,
+        ...(location ? { location } : {}),
+        ...(locationWanted ? { location_wanted: true } : {}),
+      }),
     });
   } catch (error) {
     result.error = String(error);
@@ -164,6 +177,7 @@ async function ask(conversation, text, { chips = [], location, stopAfterText = f
     if (!result.stopped) result.error = String(error);
   }
   result.ms = Math.round(performance.now() - started);
+  answers.push(result);
   return result;
 }
 
@@ -406,6 +420,24 @@ try {
   check(!stored.includes('35.6738') && !stored.includes('139.7595'), 'the location is not in the stored conversation');
   console.log('');
 
+  console.log('Nothing saved near where the phone is');
+  const far = await ask(newConversation(), 'which of my saved places is closest to me', { location: FAR, locationWanted: true });
+  check(far.status === 200 && far.finished && !far.error, `answered (${said(far)})`);
+  check(!kinds(far).includes('near'), 'no near card for places thousands of kilometres away');
+  check(!/look ?up|\btool\b|didn.t return|no results/i.test(far.text), `the answer does not talk about its own lookup (“${far.text.slice(0, 120)}”)`);
+  if (local) {
+    check(far.steps.some((step) => step.detail === 'Nothing within 50 km'), 'the timeline says nothing is within 50 km');
+    check(/closest/i.test(far.text) && kinds(far).includes('save'), 'it names the closest save and shows its card');
+  }
+  console.log('');
+
+  console.log('A nearby question without the location');
+  const blind = await ask(newConversation(), 'which of my saved places is closest to me', { locationWanted: true });
+  check(blind.status === 200 && blind.finished && !blind.error, `answered (${said(blind)})`);
+  check(!/address|starting point/i.test(blind.text), `it does not ask for an address (“${blind.text.slice(0, 120)}”)`);
+  check(!blind.steps.some((step) => /where you are/i.test(step.label ?? '')), 'there is no location step');
+  console.log('');
+
   // ---------------------------------------------------------------- what is kept
   console.log('The conversation list');
   let listed = [];
@@ -418,6 +450,8 @@ try {
   const starters = await fetch(`${url}/functions/v1/chat`, { method: 'POST', headers: fnHeaders, body: JSON.stringify({ action: 'suggest' }) });
   const chips = (await starters.json().catch(() => ({}))).chips ?? [];
   check(starters.status === 200 && chips.length >= 1 && chips.every((chip) => chip.label && chip.question), `starter questions come from the saves (${chips.length})`);
+  const linked = answers.filter((answer) => /https?:\/\/|\]\(/.test(answer.text));
+  check(linked.length === 0, `no answer carries a link or citation in its words (${answers.length} answers${linked[0] ? `; “${linked[0].text.slice(0, 100)}”` : ''})`);
   console.log('');
 } finally {
   // Leave the account as it was found.

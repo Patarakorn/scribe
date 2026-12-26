@@ -17,6 +17,10 @@ import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 const BARS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
+const LINE = 22;
+const FIELD_PAD = 11;
+/** Six lines of the question, then the field scrolls. */
+const FIELD_MAX = LINE * 6 + FIELD_PAD * 2;
 const PULSE = { '50%': { transform: [{ scaleY: 0.25 }] } };
 
 /** Seven bars that rise and fall while Scribe listens. Still with Reduce Motion. */
@@ -149,7 +153,8 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
           ))}
         </View>
       ) : null}
-      <Glass radius={layout.composer.radius} style={{ minHeight: layout.composer.minHeight, flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingLeft: 2, paddingRight: 8 }}>
+      {/* The buttons stay on the last line while a long question wraps above them. */}
+      <Glass radius={layout.composer.radius} style={{ minHeight: layout.composer.minHeight, flexDirection: 'row', alignItems: 'flex-end', paddingVertical: 6, paddingLeft: 2, paddingRight: 8 }}>
         <Press
           onPress={onAddContext}
           flashRadius={16}
@@ -161,7 +166,7 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
             <Icon name="plus" small color={hasChips ? colors.accent : colors.t2} />
           </View>
         </Press>
-        <View style={{ flex: 1, height: layout.minTouch, justifyContent: 'center' }}>
+        <View style={{ flex: 1, minHeight: layout.minTouch, justifyContent: 'center' }}>
           <TextInput
             ref={input}
             value={state.draft}
@@ -178,7 +183,12 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
             testID="composer-input"
             returnKeyType="send"
             submitBehavior="submit"
-            style={{ height: layout.minTouch, fontSize: 17, color: colors.t1, paddingVertical: 0 }}
+            // A long question wraps, up to six lines, then scrolls. Return still sends.
+            multiline
+            scrollEnabled
+            // While Scribe listens the words keep arriving at the end, so the end stays in view.
+            selection={listening ? { start: state.draft.length, end: state.draft.length } : undefined}
+            style={{ minHeight: layout.minTouch, maxHeight: FIELD_MAX, fontSize: 17, lineHeight: LINE, color: colors.t1, paddingTop: FIELD_PAD, paddingBottom: FIELD_PAD }}
           />
           {listening && !state.draft ? (
             <View pointerEvents="none" accessible accessibilityLabel="Listening" style={{ position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>

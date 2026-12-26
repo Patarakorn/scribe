@@ -52,7 +52,8 @@ export function ShimmerText({ children, style }: { children: string; style?: Sty
   const { colors, reduceMotion } = useTheme();
   if (reduceMotion) return <Text style={[style, { color: colors.t2 }]}>{children}</Text>;
   return (
-    <MaskedView accessible accessibilityLabel={children} style={{ alignSelf: 'flex-start' }} maskElement={<Text style={[style, { color: '#000' }]}>{children}</Text>}>
+    // Sized by its text and nothing else; the row it sits in decides how it lines up.
+    <MaskedView accessible accessibilityLabel={children} maskElement={<Text style={[style, { color: '#000' }]}>{children}</Text>}>
       {/* Sizes the box; the colour comes from the gradient behind the mask. */}
       <Text style={[style, { opacity: 0 }]}>{children}</Text>
       <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>

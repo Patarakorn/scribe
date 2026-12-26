@@ -25,8 +25,12 @@ export async function requestLocation(): Promise<boolean> {
   }
 }
 
+/** A position this recent answers any question. */
 const RECENT_MS = 2 * 60_000;
-const FIX_MS = 6_000;
+/** For "near me" an older one still does, rather than no answer: the phone rarely moves far in ten minutes. */
+const RECENT_FOR_NEARBY_MS = 10 * 60_000;
+/** How long a nearby question waits for a fresh fix. Indoors the first one can be slow. */
+const FIX_MS = 10_000;
 
 const within = <T>(work: Promise<T>, ms: number): Promise<T | null> =>
   Promise.race([work.catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
@@ -42,11 +46,12 @@ async function placeName(latitude: number, longitude: number): Promise<string | 
 
 /**
  * The phone's position, or null when Scribe may not know it or it cannot be had in time.
- * `fresh` waits for a new fix (a question about what is nearby); otherwise a recent one will do.
+ * `fresh` is a question about what is nearby: a position up to ten minutes old will do, else it waits
+ * for a new fix. Otherwise only a recent one is used.
  */
 export async function whereAmI(fresh: boolean): Promise<Here | null> {
   if ((await locationAccess()) !== 'granted') return null;
-  const recent = await within(Location.getLastKnownPositionAsync({ maxAge: RECENT_MS }), 1_500);
+  const recent = await within(Location.getLastKnownPositionAsync({ maxAge: fresh ? RECENT_FOR_NEARBY_MS : RECENT_MS }), 1_500);
   const position = recent ?? (fresh ? await within(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), FIX_MS) : null);
   if (!position) return null;
   const { latitude, longitude, accuracy } = position.coords;

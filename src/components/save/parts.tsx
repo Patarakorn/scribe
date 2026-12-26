@@ -7,7 +7,7 @@ import { useSignedUrl, type Bucket } from '@/lib/signed-url';
 import { typography } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
-/** The small uppercase line above a section or a headline. */
+/** The small line above a section or a headline, in sentence case. */
 export function Label({ style, ...rest }: TextProps) {
   const { colors } = useTheme();
   return <Text accessibilityRole="header" style={[typography.label, { color: colors.t3, marginBottom: 12 }, style]} {...rest} />;

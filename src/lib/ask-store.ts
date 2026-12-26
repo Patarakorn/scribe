@@ -110,6 +110,7 @@ export function createAskStore(deps: AskDeps) {
             chips: request.chips,
             timezone: deps.timeZone(),
             ...(here ? { location: here } : {}),
+            ...(near ? { location_wanted: true } : {}),
             ...(request.photo ? { photo: request.photo } : {}),
           },
           {

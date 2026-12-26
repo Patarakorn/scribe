@@ -2,7 +2,7 @@ import { AREA_EMOJI, AREA_NAME_MAX } from '@scribe/shared/areas';
 import { COVER_STYLES, coverStyleInfo, type CoverStyle } from '@scribe/shared/covers';
 import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
+import { DismissScrollView } from '@/lib/drag-dismiss';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { layout, motion, typography } from '@/lib/tokens';
 import { useCapture, type AreaFormState } from '@/providers/capture';
@@ -200,14 +201,14 @@ export function NewAreaSheet() {
 
   return (
     <Sheet open={Boolean(areaForm)} onClose={closeAreaForm} testID="new-area-sheet">
-      <ScrollView
+      <DismissScrollView
         bounces={false}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         style={{ maxHeight: window.height - insets.top - keyboard - SHEET_INSET * 2 }}
         contentContainerStyle={{ paddingTop: 22, paddingHorizontal: 16, paddingBottom: 18 }}>
         {shown ? <AreaForm key={shown.seq} initial={shown.form} /> : null}
-      </ScrollView>
+      </DismissScrollView>
     </Sheet>
   );
 }

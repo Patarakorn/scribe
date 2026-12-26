@@ -7,7 +7,9 @@ import { Press } from '@/components/press';
 import { rowTap, type SwipeState } from '@/lib/swipe-logic';
 import { useTheme } from '@/providers/theme';
 
-const BUTTON_WIDTH = 84;
+const BUTTON_WIDTH = 90;
+const BUTTON_GAP = 6;
+const BUTTON_RADIUS = 14;
 
 /** Only one row is open at a time: opening another, or scrolling, closes it. */
 let openRow: SwipeableMethods | null = null;
@@ -72,7 +74,7 @@ export function SwipeRow({ children, label, onAction, enabled = true, surface, t
     <Swipeable
       ref={row}
       friction={1}
-      rightThreshold={BUTTON_WIDTH / 2}
+      rightThreshold={(BUTTON_WIDTH + BUTTON_GAP) / 2}
       overshootRight
       overshootFriction={8}
       onSwipeableOpenStartDrag={dragBegan}
@@ -89,16 +91,19 @@ export function SwipeRow({ children, label, onAction, enabled = true, surface, t
         setOpen(false);
       }}
       renderRightActions={() => (
-        <Press
-          onPress={act}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityElementsHidden={!open}
-          importantForAccessibility={open ? 'yes' : 'no-hide-descendants'}
-          testID={testID ? `${testID}-action` : undefined}
-          style={{ width: BUTTON_WIDTH, backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 14.5, fontWeight: '600', color: '#fff' }}>{label}</Text>
-        </Press>
+        // Its own rounded shape a little apart from the row and from the screen's edge, so no corner is cut.
+        <View style={{ width: BUTTON_WIDTH + BUTTON_GAP, paddingHorizontal: BUTTON_GAP, paddingVertical: 3 }}>
+          <Press
+            onPress={act}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityElementsHidden={!open}
+            importantForAccessibility={open ? 'yes' : 'no-hide-descendants'}
+            testID={testID ? `${testID}-action` : undefined}
+            style={{ flex: 1, borderRadius: BUTTON_RADIUS, borderCurve: 'continuous', backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 14.5, fontWeight: '600', color: '#fff' }}>{label}</Text>
+          </Press>
+        </View>
       )}>
       <View
         accessibilityActions={[{ name: 'delete', label }]}

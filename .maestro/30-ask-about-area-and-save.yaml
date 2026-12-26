@@ -11,7 +11,8 @@ name: 30-ask-about-area-and-save
 - assertVisible:
     id: composer-input
 - assertVisible: '✈️ Travel'
-- assertVisible: 'Ask within this context'
+# The question field wraps, so iOS reads its placeholder after its name.
+- assertVisible: '(Ask Scribe )?Ask within this context'
 - runFlow:
     file: common/ask.yaml
     env:
