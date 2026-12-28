@@ -109,7 +109,8 @@ export function readPage(html: string, pageUrl: string): Page {
   const head = { title: meta('og:title') ?? clean(document.querySelector('title')?.textContent), author: meta('author', 'article:author', 'og:site_name') };
 
   // Readability changes the document it is given, so everything above is read first.
-  const article = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
+  // The workers are built without the browser's types, so the document's type is taken from Readability itself.
+  const article = new Readability(document as unknown as ConstructorParameters<typeof Readability>[0], { charThreshold: 200 }).parse();
   const paragraphs: string[] = [];
   if (article?.content) {
     const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, figcaption';
