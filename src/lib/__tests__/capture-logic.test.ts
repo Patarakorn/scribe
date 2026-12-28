@@ -36,8 +36,8 @@ describe('the eight capture tiles', () => {
     ]);
   });
 
-  it('everything works but the two recorders, which wait for M6', () => {
-    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'link', 'note', 'chat']);
+  it('every one of them works', () => {
+    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'link', 'note', 'voice', 'record', 'chat']);
   });
 });
 

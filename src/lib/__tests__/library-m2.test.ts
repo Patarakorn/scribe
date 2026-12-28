@@ -20,6 +20,7 @@ const item = (id: string, over: Partial<ItemRow> = {}): ItemRow => ({
   id,
   type: 'screenshot',
   status: 'ready',
+  duration_seconds: null,
   error: null,
   title: id,
   dek: null,

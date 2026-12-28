@@ -1,0 +1,58 @@
+appId: com.percemato.scribe
+name: 60-recording-interruption
+tags:
+  - recording
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+
+# Its own title, so the row found afterwards is this recording and not one an earlier flow left.
+- tapOn:
+    id: recorder-title
+- inputText: 'Interrupted class'
+- pressKey: Enter
+# The box follows the newest line, so wait for whichever one is there.
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+
+# A call takes the microphone (test builds have a button that stands in for one). The recorder waits,
+# goes on by itself and says when it stopped.
+- tapOn:
+    id: e2e-interrupt
+- extendedWaitUntil:
+    visible: 'Paused for a call at 0:\d\d\. Recording again\.'
+    timeout: 15000
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- tapOn: 'Paused for a call at 0:\d\d\. Recording again\.'
+
+# The gap is marked in the transcript.
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+    timeout: 15000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Interrupted class, A short recording, transcribed\..*'
+    timeout: 40000
+- tapOn: 'Interrupted class, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+- scrollUntilVisible:
+    element: 'Recording was interrupted here for .*'
+    direction: DOWN
+    timeout: 90000
+    speed: 60

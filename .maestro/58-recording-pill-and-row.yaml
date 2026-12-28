@@ -1,0 +1,93 @@
+appId: com.percemato.scribe
+name: 58-recording-pill-and-row
+tags:
+  - recording
+  - areas
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+
+# A title typed here is the save's title: a tap selects the default, so typing replaces it.
+- tapOn:
+    id: recorder-title
+- inputText: 'CS 124 lecture'
+- pressKey: Enter
+
+# Minimize leaves a pill above the tab bar, on every tab.
+- tapOn:
+    id: recorder-minimize
+- assertNotVisible:
+    id: recorder
+- assertVisible:
+    id: recording-pill
+- tapOn:
+    id: tab-ask
+- assertVisible:
+    id: recording-pill
+- tapOn:
+    id: tab-reminders
+- assertVisible:
+    id: recording-pill
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: recording-pill
+
+# After the first segment Scribe picks an Area, and the recording has a row there and in Files.
+- tapOn:
+    id: files-recordings
+- extendedWaitUntil:
+    visible: 'CS 124 lecture, Recording….*'
+    timeout: 40000
+- tapOn:
+    id: files-back
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- assertVisible:
+    id: recording-row
+    text: 'Recording, CS 124 lecture, \d+:\d\d'
+
+# The row opens the recorder again; pausing shows on the row and the pill.
+- tapOn:
+    id: recording-row
+- assertVisible:
+    id: recorder
+- tapOn:
+    id: recorder-pause
+- tapOn:
+    id: recorder-minimize
+- assertVisible:
+    id: recording-pill
+    text: 'Paused .*'
+- assertVisible:
+    id: recording-row
+    text: 'Recording, CS 124 lecture, Paused · \d+:\d\d'
+
+# The pill opens the recorder too. Stop and save ends it: no pill, and the row reads like any save.
+- tapOn:
+    id: recording-pill
+- assertVisible:
+    id: recorder-status
+    text: 'Paused'
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- tapOn:
+    id: review-done
+- assertNotVisible:
+    id: recording-pill
+- extendedWaitUntil:
+    visible: 'CS 124 lecture, .*Recording · Today'
+    timeout: 40000
+- assertNotVisible:
+    id: recording-row

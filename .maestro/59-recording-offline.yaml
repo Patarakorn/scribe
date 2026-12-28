@@ -1,0 +1,63 @@
+appId: com.percemato.scribe
+name: 59-recording-offline
+tags:
+  - recording
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+
+# Its own title, so the row found afterwards is this recording and not one an earlier flow left.
+- tapOn:
+    id: recorder-title
+- inputText: 'Offline class'
+- pressKey: Enter
+
+# No connection (test builds have a switch for it): the recorder says so once and keeps the audio on the phone.
+- tapOn:
+    id: e2e-offline
+- assertVisible: 'No signal. Saving on this iPhone, will catch up.'
+- tapOn: 'No signal. Saving on this iPhone, will catch up.'
+- assertNotVisible: 'No signal. Saving on this iPhone, will catch up.'
+- extendedWaitUntil:
+    visible: 'Catching up…'
+    timeout: 20000
+# Four more segments close with nothing sent: their words are not there yet.
+- extendedWaitUntil:
+    visible:
+      id: recorder-clock
+      text: 'Recorded 0:(2[5-9]|[3-5]\d)'
+    timeout: 40000
+- assertNotVisible: 'That closes minute ([3-9]|\d\d) of the lecture\.'
+
+# Back online: the waiting segments go up in order and the words appear.
+- tapOn:
+    id: e2e-offline
+- extendedWaitUntil:
+    visible: 'That closes minute ([3-9]|\d\d) of the lecture\.'
+    timeout: 40000
+
+# Stopping with no connection keeps the whole recording on the phone until there is one.
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: recorder-stop
+- assertVisible: 'Saved on this iPhone'
+- assertVisible: 'Will send when you’re back online'
+- tapOn:
+    id: review-done
+# (The switch in the sheet puts the sheet away when it turns the connection back on.)
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Offline class, A short recording, transcribed\..*'
+    timeout: 60000

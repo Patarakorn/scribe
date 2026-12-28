@@ -9,19 +9,19 @@ import type { IconName } from '@/components/icon';
 export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'chat';
 export type Source = { key: SourceKey; label: string; hint: string; icon: IconName; available: boolean };
 
-/** The eight tiles, in the board's order. Recording arrives in M6; until then its two tiles are drawn but do nothing. */
+/** The eight tiles, in the board's order. */
 export const SOURCES: readonly Source[] = [
   { key: 'camera', label: 'Camera', hint: '', icon: 'camera', available: true },
   { key: 'photos', label: 'Photos', hint: 'Screenshots', icon: 'photo', available: true },
   { key: 'files', label: 'Files', hint: 'PDFs, slides', icon: 'file', available: true },
   { key: 'link', label: 'Paste link', hint: 'YouTube, web', icon: 'link', available: true },
   { key: 'note', label: 'Note', hint: 'Type it in', icon: 'pencil', available: true },
-  { key: 'voice', label: 'Voice note', hint: '', icon: 'mic', available: false },
-  { key: 'record', label: 'Record', hint: 'Lecture, meeting', icon: 'rec', available: false },
+  { key: 'voice', label: 'Voice note', hint: '', icon: 'mic', available: true },
+  { key: 'record', label: 'Record', hint: 'Lecture, meeting', icon: 'rec', available: true },
   { key: 'chat', label: 'AI chat', hint: 'Link, transcript', icon: 'chat', available: true },
 ];
 
-export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link';
+export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link' | 'record';
 
 /**
  * The row above the tiles when a link is on the clipboard. It does not show the address: reading

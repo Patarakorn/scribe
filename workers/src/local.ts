@@ -1,6 +1,7 @@
 // The pipeline on this machine, for development and screen tests. There is no queue and no
 // Lambda here: `capture` (in local queue mode) leaves a queued row in job_log (ingest, cover or
-// rewrite), and this loop picks it up and runs the same code the durable function runs.
+// rewrite, and for a recording segment or retranscribe), and this loop picks it up and runs the
+// same code the functions run.
 //
 // It refuses any address that is not this machine. By default it uses the stand-in model; set
 // SCRIBE_AI=openai and OPENAI_API_KEY in your shell to try the real models against local data.
@@ -13,13 +14,32 @@ import { createFakeAi } from './pipeline/ai-fake';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { regenerateCover } from './pipeline/cover';
 import { createRestDb } from './pipeline/rest-db';
+import { sweep, type SweepResult } from './sweeper-core';
+import { loadSegments } from './pipeline/recording';
+import { runRetranscribe } from './pipeline/retranscribe';
 import { runRewrite } from './pipeline/rewrite';
 import { runPipeline } from './pipeline/run';
+import { transcribeSegment } from './pipeline/segment';
 import type { PipelineDeps } from './pipeline/types';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 type QueuedJob = { id: string; stage: string; item_id: string | null; area_id: string | null; user_id: string | null };
-const STAGES = ['ingest', 'cover', 'rewrite'] as const;
+const STAGES = ['ingest', 'cover', 'rewrite', 'segment', 'retranscribe'] as const;
+
+/**
+ * A queued `segment` row here does not say which segment (the queue message does, and there is
+ * no queue on this machine), so it transcribes every segment of that recording that is waiting.
+ */
+async function localSegments(job: { job_id: string; item_id: string; user_id: string }, deps: PipelineDeps): Promise<{ status: string }> {
+  let done = 0;
+  for (const segment of (await loadSegments(job, deps)).filter((entry) => entry.status === 'queued')) {
+    const result = await transcribeSegment({ ...job, ord: Number(segment.ord) }, deps).catch(() => ({ status: 'failed' as const }));
+    if (result.status === 'done') done += 1;
+  }
+  // Another row's turn may have taken them all: this one is finished either way.
+  await deps.db.update('job_log', { id: job.job_id, status: 'running' }, { status: 'done', finished_at: deps.now() });
+  return { status: `done (${done})` };
+}
 
 export async function runLocalWorker(
   options: SupabaseConfig & { pollMs?: number; once?: boolean; log?: (line: string) => void; samplePicture?: (prompt: string, index: number) => Promise<Uint8Array>; sampleThumb?: (platform: string) => Promise<Uint8Array | null> },
@@ -54,7 +74,11 @@ export async function runLocalWorker(
           ? regenerateCover({ job_id: row.id, area_id: subject, user_id: row.user_id }, deps)
           : row.stage === 'rewrite'
             ? runRewrite({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
-            : runPipeline({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps);
+            : row.stage === 'retranscribe'
+              ? runRetranscribe({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
+              : row.stage === 'segment'
+                ? localSegments({ job_id: row.id, item_id: subject, user_id: row.user_id }, deps)
+                : runPipeline({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps);
       const job = work
         .then((result) => log(`local worker: ${row.stage} ${subject} ${result.status} in ${Date.now() - started} ms`))
         .catch((error: Error) => log(`local worker: ${row.stage} ${subject} crashed (${error.message})`));
@@ -75,4 +99,13 @@ export async function runLocalWorker(
     }
     await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 400));
   }
+}
+
+/**
+ * One pass of the daily sweeper against the local stack (see sweeper-core.ts). `now` can be moved
+ * forward to see what happens to a recording once its seven days are over. A recording it closes
+ * is read by the local worker, which watches the job log.
+ */
+export async function runLocalSweep(options: { supabaseUrl: string; serviceKey: string; now?: string }): Promise<SweepResult> {
+  return sweep({ db: createRestDb(options), now: () => options.now ?? new Date().toISOString() });
 }

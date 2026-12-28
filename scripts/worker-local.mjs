@@ -2,6 +2,8 @@
 //
 //   npm run worker:local            keep watching for queued saves
 //   npm run worker:local -- --once  run what is queued now, then exit
+//   npm run worker:local -- --sweep [--now 2027-01-10T00:00:00Z]
+//                                   one pass of the daily sweeper, as if it were that time, then exit
 //
 // The worker is TypeScript, so it is bundled first, the same way SAM bundles the Lambda.
 import { build } from 'esbuild';
@@ -24,7 +26,14 @@ await build({
 
 const { url, secretKey } = localStack();
 assertLocal(url);
-const { runLocalWorker } = await import(pathToFileURL(outfile).href);
+const { runLocalWorker, runLocalSweep } = await import(pathToFileURL(outfile).href);
+
+if (process.argv.includes('--sweep')) {
+  const at = process.argv.indexOf('--now');
+  const result = await runLocalSweep({ supabaseUrl: url, serviceKey: secretKey, now: at >= 0 ? new Date(process.argv[at + 1]).toISOString() : undefined });
+  console.log(`local sweeper: audio deleted for ${result.audio_deleted}, closed ${result.closed}, removed ${result.removed}`);
+  process.exit(0);
+}
 
 // Local runs paint nothing: covers come from the stand-in pictures in fixtures/m2/covers, by style.
 const styleOf = (prompt) => (/sketch/i.test(prompt) ? 'sketch' : /poster|print/i.test(prompt) ? 'print' : 'painting');

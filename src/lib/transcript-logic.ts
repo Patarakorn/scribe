@@ -1,6 +1,7 @@
-// The transcript view (PRD 7.5): the timed lines of a video, searching them, and following the
-// player through them. Pure, so it is tested without a phone.
+// The transcript view (PRD 7.5): the timed lines of a video or a recording, searching them, and
+// following the player through them. Pure, so it is tested without a phone.
 import { readLinkRawText, type Segment } from '@scribe/shared/links';
+import { isMarkerLine } from '@scribe/shared/recording';
 
 export type Line = Segment;
 export type Hit = { line: number; start: number; end: number };
@@ -62,4 +63,26 @@ export function activeChapter(chapters: readonly { t_start: number }[], seconds:
   let found = -1;
   for (let index = 0; index < chapters.length && chapters[index].t_start <= seconds; index++) found = index;
   return found;
+}
+
+export type TranscriptNote = { id: string; t_seconds: number; text: string };
+/** `line` is the row's place among the spoken lines, which is what search and the player count in; -1 for a typed note. */
+export type TranscriptRow = { key: string; kind: 'said' | 'note' | 'gap'; t: number; text: string; line: number };
+
+/**
+ * A recording's lines with the notes typed during it in place (PRD 8.2): each note comes after
+ * what was being said when it was typed. A line that marks an interruption or a lost minute is
+ * its own kind, drawn quietly.
+ */
+export function transcriptRows(lines: readonly Line[], notes: readonly TranscriptNote[]): TranscriptRow[] {
+  const rows: TranscriptRow[] = lines.map((line, index) => ({ key: `line-${index}`, kind: isMarkerLine(line.text) ? 'gap' : 'said', t: line.t, text: line.text, line: index }));
+  for (const note of [...notes].sort((a, b) => a.t_seconds - b.t_seconds)) {
+    let at = rows.length;
+    for (let index = rows.length - 1; index >= 0; index--) {
+      if (rows[index].t <= note.t_seconds) break;
+      at = index;
+    }
+    rows.splice(at, 0, { key: `note-${note.id}`, kind: 'note', t: note.t_seconds, text: note.text, line: -1 });
+  }
+  return rows;
 }

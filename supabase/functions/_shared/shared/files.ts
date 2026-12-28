@@ -3,6 +3,7 @@
 // chips in an Area (PRD 6.4), the name a save is stored under and the caption under a row.
 import { shortDate } from './dates.ts';
 import { type ItemType, typeLabel } from './items.ts';
+import { lengthLabel } from './recording.ts';
 
 export const FILE_KINDS = ['images', 'links', 'documents', 'recordings', 'chats', 'notes'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
@@ -55,7 +56,7 @@ export function storedName(item: Named, timeZone: string): string {
   return item.title?.trim() || `${typeLabel(item.type)}, ${date}`;
 }
 
-type Dated = { type: ItemType; captured_at: string };
+type Dated = { type: ItemType; captured_at: string; duration_seconds?: number | null };
 
 /** "Screenshot · Dec 18": the caption under a row in an Area. */
 export function rowMetaLine(item: Dated, timeZone: string): string {
@@ -72,7 +73,9 @@ export function originalLabel(item: Dated & { source_url?: string | null }, time
 /** "Screenshot · Dec 18 · in Fun": the caption under a row in Files. */
 export function fileMeta(item: Dated, areaNames: readonly string[], timeZone: string): string {
   const base = rowMetaLine(item, timeZone);
-  return areaNames.length > 0 ? `${base} · in ${areaNames.join(', ')}` : base;
+  // A recording also says how long it runs: "Recording · Dec 20 · 48 min · in School".
+  const timed = item.type === 'recording' && item.duration_seconds ? `${base} · ${lengthLabel(item.duration_seconds)}` : base;
+  return areaNames.length > 0 ? `${timed} · in ${areaNames.join(', ')}` : timed;
 }
 
 export const filesCount = (count: number): string => (count === 1 ? '1 file' : `${count} files`);

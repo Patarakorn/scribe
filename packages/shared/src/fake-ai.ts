@@ -7,6 +7,7 @@ import { comingWeekday } from './dates';
 import { FAKE_HARNESS, FAKE_LINK_AREAS, FAKE_MOBILITY, FAKE_PAGE, FAKE_TOKYO } from './fake-links';
 import { isLinkType, type ItemType } from './items';
 import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links';
+import { isMarkerLine, lengthLabel } from './recording';
 import type { AreaRef } from './triage';
 
 type Target = { name: string; emoji: string; confidence: number };
@@ -108,6 +109,8 @@ export function fakeTriageRaw(input: FakeTriageInput): unknown {
     return { kind: link.type, areas: [{ key: first, confidence: 0.86 }, ...(second ? [{ key: second, confidence: 0.41 }] : [])], new_area: null, reminder: null };
   }
   if (input.type === 'note' || input.type === 'chat') return { kind: input.type, ...noteAnswer(input.text ?? '', input.areas, input.today) };
+  // A recording is filed by its title and what was said in its first minute.
+  if (input.type === 'recording') return { kind: null, ...noteAnswer(input.text ?? '', input.areas, input.today), reminder: null };
   const match = fixture(input.type, input.width, input.height);
   const groceries = match === FIXTURES['900x1948'];
   return {
@@ -139,6 +142,9 @@ export type FakeUnderstandInput = {
   today: string;
   /** "Your context". The stand-in opens the article with it, so a rewrite shows. */
   contextNote?: string | null;
+  /** A recording: the title from the recorder, and the notes typed while it ran. */
+  title?: string | null;
+  notes?: readonly { t: number; text: string }[];
 };
 
 const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, kicker: null, dek: null };
@@ -153,6 +159,7 @@ export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
 
 function understandAnswer(input: FakeUnderstandInput): unknown {
   if (isLinkType(input.type)) return linkAnswer(input);
+  if (input.type === 'recording') return recordingAnswer(input);
   if (input.type === 'note' || input.type === 'chat') {
     const answer = noteAnswer(input.rawText, input.areas, input.today);
     const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area, reminder: answer.reminder };
@@ -327,6 +334,66 @@ function linkAnswer(input: FakeUnderstandInput): unknown {
     view: long ? 'transcript' : 'article',
     blocks: heads.map((line) => timed(clockLabel(line.t), firstClause(line.text).slice(0, 48), line.text)),
     transcript: long ? { summary: [spoken[0].text], key_points: heads.slice(0, 3).map((line) => line.text), chapters: heads.map((line) => ({ at: clockLabel(line.t), title: firstClause(line.text).slice(0, 48), summary: null })) } : null,
+  };
+}
+
+// ------------------------------------------------------------------ recordings (M6)
+
+const LECTURE = [
+  'This lecture looks at how a table of answers is filled one row at a time.',
+  'Every cell holds the best answer for a smaller question, and the next row reads from the one above it.',
+  'The order matters, because a cell may only use cells that are already filled.',
+  'A good way to check the idea is to fill a small table by hand before writing anything down.',
+  'The cost is the number of cells times the work done in each one.',
+  'Most mistakes come from the first row and the first column, so those are worth a second look.',
+  'When the table is full, the answer sits in the last cell, and the path back to the start explains it.',
+  'Keep the notes from this part of the class, since the exam asks for the same steps.',
+];
+const OVERLAP_WORDS = 3;
+
+/**
+ * What the stand-in hears in one segment of a recording: the same words every time, different for
+ * every segment. A segment that overlaps the one before starts with that one's last words, as a
+ * real transcription does, so the stitching has something to remove.
+ */
+export function fakeTranscript(ord: number, overlapSeconds = 0): string {
+  const turn = ord % LECTURE.length;
+  const body = `Part ${ord + 1}. ${[...LECTURE.slice(turn), ...LECTURE.slice(0, turn)].join(' ')} That closes minute ${ord + 1} of the lecture.`;
+  if (overlapSeconds <= 0 || ord === 0) return body;
+  return `${fakeTranscript(ord - 1).split(' ').slice(-OVERLAP_WORDS).join(' ')} ${body}`;
+}
+
+/** Chapters for one part of a long transcript: where it starts and, when it is long enough, its middle. */
+export function fakeChaptersRaw(input: { text: string; max: number }): unknown {
+  const lines = parseTimedText(input.text).filter((line) => !isMarkerLine(line.text));
+  const heads = lines.length > 4 && input.max > 1 ? [lines[0], lines[Math.floor(lines.length / 2)]] : lines.slice(0, 1);
+  return { chapters: heads.map((line) => ({ at: clockLabel(line.t), title: firstClause(line.text).slice(0, 48), summary: line.text.split(/(?<=[.!?])\s/).slice(0, 2).join(' ').slice(0, 200), points: [] })) };
+}
+
+/** A recording's page: the title from the recorder, the typed notes first, then the moments worth jumping to. */
+function recordingAnswer(input: FakeUnderstandInput): unknown {
+  const spoken = parseTimedText(input.rawText).filter((line) => !isMarkerLine(line.text));
+  const answer = noteAnswer(`${input.title ?? ''} ${spoken.map((line) => line.text).join(' ').slice(0, 4000)}`, input.areas, input.today);
+  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area };
+  const every = Math.max(1, Math.ceil(spoken.length / 6));
+  const heads = spoken.filter((_, index) => index % every === 0);
+  const length = spoken.at(-1)?.t ?? 0;
+  return {
+    ...empty,
+    ...filed,
+    title: (input.title?.trim() || firstClause(spoken[0]?.text ?? 'Recording')).slice(0, 120),
+    dek: length >= 300 ? `A recording of ${lengthLabel(length)}, as timestamped notes.` : 'A short recording, transcribed.',
+    kicker: 'Recording',
+    view: 'transcript',
+    blocks: [
+      ...(input.notes ?? []).map((note) => block('p', `You noted at ${clockLabel(note.t)}: ${note.text}`)),
+      ...heads.map((line) => timed(clockLabel(line.t), firstClause(line.text).slice(0, 48), line.text)),
+    ],
+    transcript: {
+      summary: spoken.slice(0, 1).map((line) => line.text),
+      key_points: heads.slice(0, 3).map((line) => line.text),
+      chapters: heads.map((line) => ({ at: clockLabel(line.t), title: firstClause(line.text).slice(0, 48), summary: null })),
+    },
   };
 }
 

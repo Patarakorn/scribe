@@ -6,6 +6,8 @@ import { reminderLabels } from '@scribe/shared/reminder-labels';
 import { type Article, EventData, ThreadData, TranscriptData } from '@scribe/shared/understand';
 
 import type { MapPlace } from '@/lib/map-logic';
+import type { Clip } from '@/lib/replay-logic';
+import type { TranscriptNote } from '@/lib/transcript-logic';
 
 export type Actionable = {
   id: string;
@@ -45,9 +47,15 @@ export type SaveItem = {
   raw_text: string | null;
   captured_at: string;
   calendar_added_at: string | null;
+  /** A recording's audio is kept until this day (PRD 8.4), and this says when it was deleted. */
+  audio_delete_after: string | null;
+  audio_deleted_at: string | null;
+  /** Set on a recording that was cut short and saved up to here. */
+  recovered_seconds: number | null;
 };
 
-export type SaveDetail = { item: SaveItem; actionables: Actionable[]; reminders: SaveReminder[]; places: MapPlace[] };
+/** `segments` and `notes` are a recording's audio and what was typed during it; empty for every other save. */
+export type SaveDetail = { item: SaveItem; actionables: Actionable[]; reminders: SaveReminder[]; places: MapPlace[]; segments: Clip[]; notes: TranscriptNote[] };
 
 // ---------------------------------------------------------------- views
 

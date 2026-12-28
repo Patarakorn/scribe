@@ -1,7 +1,7 @@
 // Runs the Maestro screen tests against the local Supabase stack, on simulators of their own.
 //
 //   npm run e2e                         every flow
-//   npm run e2e -- --smoke              the eight flows tagged `smoke`: one per part of the app
+//   npm run e2e -- --smoke              the nine flows tagged `smoke`: one per part of the app
 //   npm run e2e -- --tags ask,reminders the flows with any of these tags (each flow's `tags:` names its part of the app)
 //   npm run e2e -- 37 38                flows by number, or by file: .maestro/37-reminders-home.yaml
 //   npm run e2e -- --failed             only the flows that failed last time

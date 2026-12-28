@@ -35,3 +35,17 @@ export type RewriteJob = { v: typeof JOB_VERSION; kind: 'rewrite'; job_id: strin
 export function rewriteJob(jobId: string, itemId: string, userId: string): RewriteJob {
   return { v: JOB_VERSION, kind: 'rewrite', job_id: jobId, item_id: itemId, user_id: userId };
 }
+
+export type SegmentJob = { v: typeof JOB_VERSION; kind: 'segment'; job_id: string; item_id: string; user_id: string; ord: number };
+
+/** Transcribes one segment of a recording that is still being made. */
+export function segmentJob(jobId: string, itemId: string, userId: string, ord: number): SegmentJob {
+  return { v: JOB_VERSION, kind: 'segment', job_id: jobId, item_id: itemId, user_id: userId, ord };
+}
+
+export type RetranscribeJob = { v: typeof JOB_VERSION; kind: 'retranscribe'; job_id: string; item_id: string; user_id: string };
+
+/** "Transcribe again": every segment of a finished recording, then its page. */
+export function retranscribeJob(jobId: string, itemId: string, userId: string): RetranscribeJob {
+  return { v: JOB_VERSION, kind: 'retranscribe', job_id: jobId, item_id: itemId, user_id: userId };
+}

@@ -7,6 +7,10 @@
 //   cover     Regenerate cover: paint new pictures for an Area, up to the daily limit (M2)
 //   refile    an Area was deleted: file the saves it left with no Area (M2)
 //   share_settle  the share card's two seconds ran out: its Areas and note (M5)
+//   record_start  the recorder opened: the save exists, as a recording in progress (M6)
+//   segment       one minute of audio is in Storage: note it and queue its transcription (M6)
+//   record_stop   Stop and save: close the recording, file it and queue the whole read (M6)
+//   retranscribe  "Transcribe again", while the audio is kept (M6)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -21,17 +25,28 @@
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
-import { coverJob, ingestJob, rewriteJob } from '../_shared/job-message.ts';
-import { CaptureRequest, type CaptureCreate, type CaptureReminder, type CaptureShareSettle, storagePaths } from '../_shared/shared/capture.ts';
+import { coverJob, ingestJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
+import {
+  CaptureRequest,
+  type CaptureCreate,
+  type CaptureRecordSegment,
+  type CaptureRecordStart,
+  type CaptureRecordStop,
+  type CaptureReminder,
+  type CaptureShareSettle,
+  storagePaths,
+} from '../_shared/shared/capture.ts';
 import { bareUrl } from '../_shared/shared/chat.ts';
 import { COVER_CLAIM_STALE_MS, COVER_DAILY_LIMIT, COVER_LIMIT_MESSAGE } from '../_shared/shared/covers.ts';
 import { localDate } from '../_shared/shared/dates.ts';
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
+import type { ItemType } from '../_shared/shared/items.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
+import { audioDeleteAfter, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
@@ -294,6 +309,14 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await cover(context, parsed.data.area_id);
       case 'refile':
         return await refile(context, parsed.data.area_id, parsed.data.item_ids);
+      case 'record_start':
+        return await recordStart(context, parsed.data);
+      case 'segment':
+        return await recordSegment(context, parsed.data);
+      case 'record_stop':
+        return await recordStop(context, parsed.data);
+      case 'retranscribe':
+        return await retranscribe(context, parsed.data.id);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -508,9 +531,12 @@ async function linkPreview(context: Context, link: Link): Promise<{ title: strin
   }
 }
 
+/** What triage reads of a save: a capture as it was sent, or a recording by its title and first words. */
+type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_image'> & { type: ItemType };
+
 async function triage(
   context: Context,
-  input: CaptureCreate,
+  input: TriageSubject,
   known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; today: string; link: KnownLink | null },
 ): Promise<TriageOutcome> {
   const { settings, deps } = context;
@@ -626,7 +652,7 @@ async function retry(context: Context, id: string): Promise<Response> {
 // ------------------------------------------------------------------ M2 jobs: rewrite and cover
 
 /** Records a job and sends it. Returns false when it could not be queued; the caller undoes its claim. */
-async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover', subject: { item_id?: string; area_id?: string }, message: unknown): Promise<boolean> {
+async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover' | 'segment' | 'retranscribe', subject: { item_id?: string; area_id?: string }, message: unknown): Promise<boolean> {
   const { settings, deps, server, userId } = context;
   const recorded = await server.insert('job_log', { id: jobId, user_id: userId, ...subject, stage, status: 'queued' });
   let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
@@ -863,4 +889,204 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   // An Area made here already holds saves: its first cover is painted now. Never this call's problem.
   if (created) await cover(context, created.id).catch(() => null);
   return json({ moves, created });
+}
+
+// ------------------------------------------------------------------ recording (M6)
+
+/** How much of a recording's start triage reads to file it. */
+const TRIAGE_TRANSCRIPT_CHARS = 6000;
+
+async function recordStart(context: Context, input: CaptureRecordStart): Promise<Response> {
+  const { user, userId, deps } = context;
+  const [inserted, profileResult] = await Promise.all([
+    user.insert(
+      'items',
+      { id: input.id, user_id: userId, type: 'recording', status: 'recording', title: input.title, title_edited: input.title_edited ?? false, captured_at: input.captured_at },
+      { ignoreDuplicates: 'id', returning: true },
+    ),
+    user.select(`profiles?select=timezone&id=eq.${userId}`),
+  ]);
+  if (!inserted.ok) {
+    console.error('could not open the recording', { item_id: input.id, status: inserted.status });
+    return json({ error: 'could not save' }, 500);
+  }
+  if (inserted.rows.length === 0) {
+    // Sent again after a dropped connection. An id the caller cannot see belongs to someone else.
+    const found = await user.select(`items?select=id,type,status&id=eq.${input.id}`);
+    const item = found.rows[0];
+    if (!item || item.type !== 'recording') return json({ error: 'conflict' }, 409);
+    return json({ id: input.id, status: item.status, duplicate: true });
+  }
+  const profile = profileResult.rows[0] as { timezone?: string } | undefined;
+  const zone = knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
+  const [moved] = await Promise.all([
+    profile && profile.timezone !== zone ? user.update(`profiles?id=eq.${userId}`, { timezone: zone }) : null,
+    context.server.rpc('bump_usage', { p_user_id: userId, p_day: localDate(deps.now(), zone), p_captures: 1 }),
+  ]);
+  if (moved && !moved.ok) console.error('could not keep the time zone', { status: moved.status });
+  return json({ id: input.id, status: 'recording' });
+}
+
+async function recordSegment(context: Context, input: CaptureRecordSegment): Promise<Response> {
+  const { user, server, userId, settings, deps, token } = context;
+  const { id, ord } = input;
+  // Read as the caller: a recording that is not theirs is simply not there.
+  const [found, known, profileResult] = await Promise.all([
+    user.select(`items?select=id,type,status&id=eq.${id}&deleted_at=is.null`),
+    user.select(`recording_segments?select=status&item_id=eq.${id}&ord=eq.${ord}&limit=1`),
+    user.select(`profiles?select=timezone&id=eq.${userId}`),
+  ]);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.type !== 'recording') return json({ error: 'not_a_recording' }, 409);
+  // Sent again after a dropped connection: the first call already took it.
+  if (known.rows[0]) return json({ id, ord, status: known.rows[0].status === 'failed' ? 'failed' : 'queued', duplicate: true });
+  if (item.status !== 'recording') return json({ error: 'closed' }, 409);
+
+  // Where the audio must be is worked out here from who is calling; the phone never names a path.
+  // Asked as the caller, so Storage's own policies decide whether this file is theirs to see.
+  const path = audioPath(userId, id, ord);
+  const check = await deps.fetch(`${settings.supabaseUrl}/storage/v1/object/authenticated/${BUCKET_AUDIO}/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    method: 'HEAD',
+    headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
+  });
+  await check.body?.cancel();
+  if (!check.ok) return json({ error: 'audio_missing' }, 409);
+
+  // The app may read its segments but not write them, so the row is written with the server key,
+  // for the caller and for the recording that was just read as the caller.
+  const stored = await server.insert(
+    'recording_segments',
+    { item_id: id, user_id: userId, ord, t_start_seconds: input.t_start, t_end_seconds: input.t_end, overlap_seconds: input.overlap, gap_seconds: input.gap, audio_path: path, status: 'queued' },
+    { ignoreDuplicates: 'item_id,ord', returning: true },
+  );
+  if (!stored.ok) {
+    console.error('could not note the segment', { item_id: id, ord, status: stored.status });
+    return json({ error: 'try again' }, 503);
+  }
+  if (stored.rows.length === 0) return json({ id, ord, status: 'queued', duplicate: true });
+
+  const jobId = deps.uuid();
+  const zone = (profileResult.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC';
+  const seconds = Math.max(0, Math.round(input.t_end - input.t_start - input.overlap));
+  const [queued, counted] = await Promise.all([
+    queueJob(context, jobId, 'segment', { item_id: id }, segmentJob(jobId, id, userId, ord)),
+    server.rpc('bump_recording', { p_user_id: userId, p_day: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'), p_seconds: seconds }),
+  ]);
+  if (!counted.ok) console.error('could not count the recorded seconds', { item_id: id, status: counted.status });
+  if (!queued) {
+    // The audio is safe. The read at Stop transcribes whatever is still missing.
+    await server.update(`recording_segments?item_id=eq.${id}&user_id=eq.${userId}&ord=eq.${ord}`, { status: 'failed', error: 'could not be queued' });
+    return json({ id, ord, status: 'failed' });
+  }
+  return json({ id, ord, status: 'queued' });
+}
+
+async function recordStop(context: Context, input: CaptureRecordStop): Promise<Response> {
+  const { user, userId, deps } = context;
+  const { id } = input;
+  const duration = Math.round(input.duration_seconds);
+  // One statement closes it, so Stop sent twice queues one read.
+  const closed = await user.update(
+    `items?id=eq.${id}&type=eq.recording&status=eq.recording&deleted_at=is.null`,
+    {
+      status: 'queued',
+      error: null,
+      duration_seconds: duration,
+      title: input.title,
+      title_edited: input.title_edited,
+      audio_delete_after: audioDeleteAfter(deps.now()),
+      ...(input.recovered ? { recovered_seconds: duration } : {}),
+    },
+    true,
+  );
+  if (!closed.ok) {
+    console.error('could not close the recording', { item_id: id, status: closed.status });
+    return json({ error: 'try again' }, 503);
+  }
+  if (closed.rows.length === 0) {
+    const found = await user.select(`items?select=id,type&id=eq.${id}&deleted_at=is.null`);
+    if (!found.rows[0]) return json({ error: 'not found' }, 404);
+    if (found.rows[0].type !== 'recording') return json({ error: 'not_a_recording' }, 409);
+    return await existing(context, id);
+  }
+
+  const [areasResult, profileResult, goalsResult, correctionsResult, heard, links] = await Promise.all([
+    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`profiles?select=timezone&id=eq.${userId}`),
+    user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
+    user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
+    user.select(`recording_segments?select=ord,text&item_id=eq.${id}&status=eq.done&order=ord.asc&limit=8`),
+    user.select(`item_areas?select=area_id,assigned_by&item_id=eq.${id}`),
+  ]);
+  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const zone = (profileResult.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC';
+  const said = heard.rows.map((row) => String(row.text ?? '').trim()).filter(Boolean).join(' ').slice(0, TRIAGE_TRANSCRIPT_CHARS);
+
+  const started = deps.now().getTime();
+  const outcome = await triage(context, { id, type: 'recording', text: said ? `${input.title}\n${said}` : input.title }, {
+    areas,
+    goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
+    corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
+    today: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'),
+    link: null,
+  });
+  // A recording's reminder comes from the full read, which hears all of it.
+  const result: TriageResult | null = outcome.result ? { ...outcome.result, reminder: null } : null;
+
+  // Where it was filed after its first minute stays unless the person chose, or Scribe is now sure of somewhere else.
+  const current = links.rows.map((row) => ({ area_id: String(row.area_id), user: row.assigned_by === 'user' }));
+  const confident = result ? confidentAreaIds(result) : [];
+  const replace = confident.length > 0 && !current.some((link) => link.user);
+  const filed = replace ? confident : current.map((link) => link.area_id);
+  const stale = replace ? current.filter((link) => !confident.includes(link.area_id)).map((link) => link.area_id) : [];
+
+  const [areasWrite, , , , queued] = await Promise.all([
+    replace ? user.insert('item_areas', confident.map((area_id) => ({ item_id: id, area_id, user_id: userId, assigned_by: 'ai' })), { ignoreDuplicates: 'item_id,area_id' }) : null,
+    stale.length > 0 ? user.remove(`item_areas?item_id=eq.${id}&area_id=in.(${stale.map((area) => `"${area}"`).join(',')})`) : null,
+    result ? user.update(`items?id=eq.${id}`, { triage: result }) : null,
+    context.server.insert('job_log', {
+      id: deps.uuid(),
+      user_id: userId,
+      item_id: id,
+      stage: 'triage',
+      status: result ? 'done' : 'failed',
+      model: context.settings.ai.mode === 'fake' ? 'stand-in' : MODELS.triage,
+      input_tokens: outcome.usage?.input_tokens ?? null,
+      output_tokens: outcome.usage?.output_tokens ?? null,
+      duration_ms: Math.max(0, deps.now().getTime() - started),
+      error: outcome.error,
+      finished_at: deps.now().toISOString(),
+    }),
+    enqueue(context, id),
+  ]);
+  if (areasWrite && !areasWrite.ok) console.error('could not file the recording', { item_id: id, status: areasWrite.status });
+
+  return json({ id, status: queued ? 'queued' : 'failed', area_ids: areasWrite && !areasWrite.ok ? current.map((link) => link.area_id) : filed, triage: result, reminder: null });
+}
+
+async function retranscribe(context: Context, id: string): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const found = await user.select(`items?select=id,type,status,rewriting,audio_delete_after,audio_deleted_at&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.type !== 'recording') return json({ error: 'not_a_recording' }, 409);
+  // A second tap while it runs starts nothing new.
+  if (item.rewriting === true) return json({ id, status: 'transcribing' });
+  if (item.status !== 'ready') return json({ error: 'not_ready' }, 409);
+  const kept = typeof item.audio_delete_after === 'string' && !item.audio_deleted_at && Date.parse(item.audio_delete_after) > deps.now().getTime();
+  if (!kept) return json({ error: 'audio_gone' }, 409);
+
+  // One statement marks the save, so two taps cannot queue two passes. The save stays readable meanwhile.
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
+  if (claimed.rows.length === 0) return json({ id, status: 'transcribing' });
+
+  const jobId = deps.uuid();
+  // Each segment keeps its text until the new one is in.
+  const reset = await server.update(`recording_segments?item_id=eq.${id}&user_id=eq.${userId}&audio_path=not.is.null`, { status: 'queued', attempts: 0, error: null });
+  if (!reset.ok || !(await queueJob(context, jobId, 'retranscribe', { item_id: id }, retranscribeJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { rewriting: false });
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'transcribing' });
 }

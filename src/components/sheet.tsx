@@ -19,12 +19,12 @@ export const SHEET_RADIUS = 38;
 const RISE_EASING = Easing.bezier(...motion.rise.bezier);
 
 /** The dimmed layer behind a sheet. A tap on it closes the sheet. */
-export function Backdrop({ progress, dim, onPress }: { progress: SharedValue<number>; dim: number; onPress: () => void }) {
+export function Backdrop({ progress, dim, onPress, testID }: { progress: SharedValue<number>; dim: number; onPress: () => void; testID?: string }) {
   const style = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())) }));
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${dim})` }, style]}>
       {/* Not a control for VoiceOver: the sheet has its own way out, and the escape gesture. */}
-      <Pressable accessible={false} onPress={onPress} style={StyleSheet.absoluteFill} />
+      <Pressable accessible={false} onPress={onPress} testID={testID} style={StyleSheet.absoluteFill} />
     </Animated.View>
   );
 }

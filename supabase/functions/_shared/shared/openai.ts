@@ -130,6 +130,46 @@ export async function paint(call: AiCall, request: PaintRequest): Promise<{ imag
   return { images };
 }
 
+export type TranscribeRequest = {
+  model: string;
+  bytes: Uint8Array;
+  /** The file's name with its extension: the provider reads the format from it. */
+  name: string;
+  mime: string;
+  /** Words that came just before this audio, so names and terms are spelled the same way. */
+  prompt?: string | null;
+};
+
+/**
+ * Speech to text for one audio file. The answer is the words only: this model gives no times.
+ * Silence comes back as an empty text, which is an answer and not an error.
+ */
+export async function transcribe(call: AiCall, request: TranscribeRequest): Promise<{ text: string; usage: Usage }> {
+  const form = new FormData();
+  form.append('file', new Blob([request.bytes as Uint8Array<ArrayBuffer>], { type: request.mime }), request.name);
+  form.append('model', request.model);
+  if (request.prompt?.trim()) form.append('prompt', request.prompt.trim());
+  const response = await call.fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${call.apiKey}` },
+    body: form,
+    signal: call.signal,
+  });
+  let parsed: unknown = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    // Not JSON: the status is all there is to report.
+  }
+  if (!response.ok) {
+    const retryable = response.status === 408 || response.status === 409 || response.status === 429 || response.status >= 500;
+    throw new AiError(`transcription failed with ${response.status}${code(parsed)}`, response.status, retryable);
+  }
+  const answer = parsed as { text?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown } } | null;
+  if (typeof answer?.text !== 'string') throw new AiError('transcription answer had no text', null, true);
+  return { text: answer.text.trim(), usage: { input_tokens: Number(answer.usage?.input_tokens ?? 0), output_tokens: Number(answer.usage?.output_tokens ?? 0) } };
+}
+
 export function fromBase64(text: string): Uint8Array {
   const binary = atob(text);
   const bytes = new Uint8Array(binary.length);

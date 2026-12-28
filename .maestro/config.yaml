@@ -1,6 +1,6 @@
 # Screen tests: the M0 shell (01–04), M1 capture (05–13), M2 Areas, save pages and Files (14–24), M3 Ask (25–35),
-# the swipes added after M3 (36), M4 Reminders (37–48) and M5 links, the transcript and map views and the share
-# outbox (49–56).
+# the swipes added after M3 (36), M4 Reminders (37–48), M5 links, the transcript and map views and the share
+# outbox (49–56), and the M6 recorder, its pill and rows, replay and "Transcribe again" (57–63).
 #
 # Run them with `npm run e2e` (scripts/e2e.mjs), not with `maestro test` directly: the runner seeds the accounts,
 # hands each flow its account and the ids of the seeded rows, runs the flows in number order (side by side on up
@@ -8,7 +8,7 @@
 # It builds nothing: the test app comes from `npm run e2e:build`.
 #
 # Every flow stands alone: it starts from a clean install and names its account at launch. Give a new flow a
-# `tags:` entry for its part of the app (auth, capture, areas, saves, ask, reminders, links, profile).
+# `tags:` entry for its part of the app (auth, capture, areas, saves, ask, reminders, links, recording, profile).
 flows:
   - '*.yaml'
 executionOrder:

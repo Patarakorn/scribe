@@ -15,10 +15,11 @@ import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate } from '@scribe/shared/dates';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
-import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
+import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
 import { normalizeUnderstand } from '@scribe/shared/understand';
 
+import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
@@ -55,6 +56,8 @@ type Item = {
   source_platform: string | null;
   source_author: string | null;
   duration_seconds: number | null;
+  /** A recording whose audio the sweeper has deleted. */
+  audio_deleted_at: string | null;
   thumb_path: string | null;
   triage: { areas?: { area_id?: string }[]; new_area?: unknown } | null;
   captured_at: string;
@@ -62,7 +65,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,thumb_path,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -150,10 +153,18 @@ export function extractPoll(job: Job, deps: PipelineDeps, pending: LinkPending):
     const started = Date.parse(deps.now());
     // Already finished by an earlier try of this step.
     if (item.raw_text !== null && !item.raw_text.endsWith(READING_MARK)) return { ok: true, chars: item.raw_text.length };
+    if (item.type === 'recording') return keepRecording(job, deps, pending.polls + 1, started);
     const link = linkOf(item);
     if (!link) throw new PermanentError(LINK_UNREADABLE);
     return keepLink(job, deps, item, await deps.links.resume(link, pending, knownLink(item)), started);
   });
+}
+
+/** One look at a recording's segments: still waiting for some, or stitched into its transcript. */
+async function keepRecording(job: Job, deps: PipelineDeps, round: number, started: number): Promise<StageResult<Extracted>> {
+  const read = await readRecording(job, deps, round);
+  if (!read.pending) await logStage(job, deps, 'extract', started, null);
+  return read;
 }
 
 export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extracted>> {
@@ -188,6 +199,8 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
       await logStage(job, deps, 'extract', started, null);
       return { ok: true, chars: item.raw_text.length };
     }
+    // A recording is read from its segments, most of them transcribed while it was being made.
+    if (item.type === 'recording') return keepRecording(job, deps, 0, started);
     if (!item.original_path) throw new PermanentError(isLinkType(item.type) ? LINK_UNREADABLE : 'The file for this save is missing.');
     let bytes: Uint8Array;
     try {
@@ -231,11 +244,20 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const turns = item.type === 'chat' ? parseChatTurns(rawText) : [];
     const link = isLinkType(item.type) ? readLinkRawText(rawText) : null;
     // Times are only trusted when the text has them: a transcript, not a caption.
-    const timed = isVideoType(item.type) && Boolean(link?.segments?.length);
+    const recording = item.type === 'recording';
+    const timed = recording || (isVideoType(item.type) && Boolean(link?.segments?.length));
+
+    // A recording is written up with the notes typed while it ran. A long one is chaptered in
+    // parts first, and its page is written from the chapters: two hours of words do not fit one call.
+    const spoken = recording ? parseTimedText(rawText) : [];
+    const notes: Note[] = recording ? await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps) : [];
+    const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title) : null;
+    if (long) await logStage(job, deps, 'chapter', started, long.usage);
 
     const answer = await deps.ai.understand({
       type: item.type,
-      rawText,
+      rawText: long ? long.digest : rawText,
+      ...(recording ? { title: item.title, notes, digest: long !== null } : {}),
       contextNote: item.context_note,
       areas,
       goals,
@@ -264,8 +286,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     await deps.db.update('items', owned(job), {
       title,
       dek: result.dek,
-      view: result.view,
-      view_data: result.view_data,
+      // A recording always opens on its transcript, with chapters.
+      view: recording ? 'transcript' : result.view,
+      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : result.view_data,
       article: result.article ? { ...result.article, headline: title, source_line: source } : null,
       source_line: source,
     });
@@ -306,8 +329,14 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
     // A photo with nothing to read is still findable by what Scribe called it.
     const text = item.raw_text?.trim() || [item.title, item.dek].filter(Boolean).join('. ');
     // A transcript is split by its lines and never overlaps, so a search hit points at one moment.
-    const spoken = isVideoType(item.type) ? readLinkRawText(item.raw_text ?? '').segments : null;
-    const chunks = spoken ? chunkTranscript(spoken, linkPreamble(item.raw_text ?? '')) : chunkText(text);
+    // A recording is found by its title and its typed notes too, each note where it was typed.
+    const recording = item.type === 'recording';
+    const spoken = recording
+      ? searchLines(parseTimedText(item.raw_text ?? ''), await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps))
+      : isVideoType(item.type)
+        ? readLinkRawText(item.raw_text ?? '').segments
+        : null;
+    const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
     const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];

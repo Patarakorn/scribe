@@ -1,6 +1,6 @@
 import { Asset } from 'expo-asset';
 
-// Stored pictures for automated screen tests. A simulator has no camera, and a test cannot drive the
+// Stored pictures (and one sound) for automated screen tests. A simulator has no camera, and a test cannot drive the
 // system's photo and file pickers, so test builds feed these through the same capture code instead.
 // The condition is written out here (not imported) so other builds leave the files out of the bundle.
 const FILES =
@@ -18,10 +18,12 @@ const FILES =
         pdf: [{ module: require('../../fixtures/m1/lecture-14.pdf') as number, name: 'lecture-14.pdf' }],
         frame: [{ module: require('../../fixtures/m1/photo.jpg') as number, name: 'photo.jpg' }],
         flyer: [{ module: require('../../fixtures/m2/flyer.jpg') as number, name: 'flyer.jpg' }],
+        // What the stand-in microphone writes for every segment of a recording.
+        segment: [{ module: require('../../fixtures/m6/segment.m4a') as number, name: 'segment.m4a' }],
       }
     : null;
 
-export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame' | 'flyer';
+export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame' | 'flyer' | 'segment';
 
 /** The stored files of one set, as local files. Empty outside test builds. */
 export async function fixtureFiles(set: FixtureSet): Promise<{ uri: string; name: string }[]> {

@@ -20,6 +20,7 @@ import { Thumb } from '@/components/thumb';
 import { useFrame } from '@/lib/frame';
 import { fileRows, type FileFilter, type FileRow } from '@/lib/library-logic';
 import { useCapture } from '@/providers/capture';
+import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
 
 const SIDE = 20;
@@ -30,8 +31,9 @@ const isFilter = (value: unknown): value is FileFilter => FILTERS.includes(value
 function Row({ row, onOpen }: { row: FileRow; onOpen?: () => void }) {
   const { colors } = useTheme();
   const { item } = row;
-  const name = storedName(item, zone());
-  const meta = fileMeta(item, row.areaNames, zone());
+  // A recording goes by the title the person gave it, and says so while it is still being made.
+  const name = item.type === 'recording' && item.title?.trim() ? item.title.trim() : storedName(item, zone());
+  const meta = row.kind === 'recording' ? 'Recording…' : fileMeta(item, row.areaNames, zone());
   return (
     <Press
       onPress={onOpen}
@@ -59,7 +61,8 @@ export default function Files() {
   const params = useLocalSearchParams<{ kind?: string }>();
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
-  const { library, libraryReady } = useCapture();
+  const { library, libraryReady, openRecorder } = useCapture();
+  const recordingId = useRecordingId();
   const deleteSave = useDeleteSave();
   const [filter, setFilter] = useState<FileFilter>(isFilter(params.kind) ? params.kind : 'all');
   const [viewing, setViewing] = useState<string | null>(null);
@@ -94,8 +97,8 @@ export default function Files() {
         }
         ListEmptyComponent={libraryReady ? <Text style={{ fontSize: 14.5, color: colors.t3, paddingVertical: 26, paddingHorizontal: SIDE }}>Nothing of this kind yet.</Text> : undefined}
         renderItem={({ item: row }) => (
-          <SwipeRow label="Delete" enabled={row.kind !== 'reading'} onAction={() => deleteSave(row.item.id)} testID={`file-swipe-${row.item.id}`}>
-            <Row row={row} onOpen={row.kind === 'ready' ? rowPress(() => setViewing(row.item.id)) : undefined} />
+          <SwipeRow label="Delete" enabled={row.kind !== 'reading' && row.kind !== 'recording'} onAction={() => deleteSave(row.item.id)} testID={`file-swipe-${row.item.id}`}>
+            <Row row={row} onOpen={row.kind === 'ready' ? rowPress(() => setViewing(row.item.id)) : row.item.id === recordingId ? rowPress(openRecorder) : undefined} />
           </SwipeRow>
         )}
       />

@@ -2,21 +2,77 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { RecordingDot } from '@/components/capture/waveform';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
 import { Thumb } from '@/components/thumb';
 import { rawName } from '@/lib/capture-logic';
-import { rowMeta, type SaveRow as Row } from '@/lib/library-logic';
+import { rowMeta, type ItemRow, type SaveRow as Row } from '@/lib/library-logic';
+import { rowClock } from '@/lib/recorder/recorder-logic';
+import { useCapture } from '@/providers/capture';
+import { useRecorder } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
 
 const THUMB = { size: 64, radius: 14 };
 // A save that has just been read comes into focus. (The board also blurs it; iOS has no blur filter for views.)
 const SETTLE = { from: { opacity: 0.2 }, to: { opacity: 1 } } as const;
 
+const FRAME = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 14, minHeight: 84, paddingVertical: 10 };
+
+function ReadingRow({ item }: { item: ItemRow }) {
+  const { colors } = useTheme();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return (
+    <View style={FRAME}>
+      <Shimmer style={{ width: THUMB.size, height: THUMB.size, borderRadius: THUMB.radius }} />
+      <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
+        <ShimmerText style={{ fontSize: 16, fontWeight: '600' }}>Reading…</ShimmerText>
+        <Shimmer style={{ height: 10, borderRadius: 5, width: '82%' }} />
+        <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.t3 }}>
+          {rowMeta(item, 'reading', new Date(), zone)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /**
- * One save in an Area's list, in one of four states: being read, could not be read, still on this
- * phone, or ready (PRD 6.4). A ready row opens its save.
+ * The recording being made, in the Area picked for it after the first minute (PRD 8.1): a red dot,
+ * "Recording…", its title and the clock. A tap opens the recorder. A recording this phone is not
+ * making (one being recovered, or made elsewhere) reads like any save being read.
+ */
+function RecordingRow({ item }: { item: ItemRow }) {
+  const { colors, reduceMotion } = useTheme();
+  const { view } = useRecorder();
+  const { openRecorder } = useCapture();
+  if (!view || view.id !== item.id) return <ReadingRow item={item} />;
+  const still = view.paused || view.interrupted;
+  const clock = rowClock(still, view.clock);
+  return (
+    <Press onPress={openRecorder} accessibilityRole="button" accessibilityLabel={`Recording, ${view.title}, ${clock}`} accessibilityHint="Opens the recorder" testID="recording-row" style={FRAME}>
+      <View style={{ width: THUMB.size, height: THUMB.size, borderRadius: THUMB.radius, borderCurve: 'continuous', backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+        <RecordingDot size={16} color={colors.red} pulsing={!still && !reduceMotion} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
+          Recording…
+        </Text>
+        <Text numberOfLines={1} style={{ fontSize: 14, color: colors.t2 }}>
+          {view.title}
+        </Text>
+        <Text numberOfLines={1} style={{ fontSize: 12.5, fontVariant: ['tabular-nums'], color: colors.t3 }}>
+          {clock}
+        </Text>
+      </View>
+      <Icon name="chevRight" small color={colors.t3} />
+    </Press>
+  );
+}
+
+/**
+ * One save in an Area's list, in one of five states: being recorded, being read, could not be read,
+ * still on this phone, or ready (PRD 6.4). A ready row opens its save.
  */
 export function SaveRow({ row, onRetry, onOpen }: { row: Row; onRetry: () => void; onOpen?: () => void }) {
   const { colors, reduceMotion } = useTheme();
@@ -33,22 +89,10 @@ export function SaveRow({ row, onRetry, onOpen }: { row: Row; onRetry: () => voi
     if (kind === 'ready' && seen === 'reading') setSettles(true);
   }
 
-  const frame = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 14, minHeight: 84, paddingVertical: 10 };
+  const frame = FRAME;
 
-  if (kind === 'reading') {
-    return (
-      <View style={frame}>
-        <Shimmer style={{ width: THUMB.size, height: THUMB.size, borderRadius: THUMB.radius }} />
-        <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
-          <ShimmerText style={{ fontSize: 16, fontWeight: '600' }}>Reading…</ShimmerText>
-          <Shimmer style={{ height: 10, borderRadius: 5, width: '82%' }} />
-          <Text numberOfLines={1} style={meta}>
-            {rowMeta(item, kind, new Date(), zone)}
-          </Text>
-        </View>
-      </View>
-    );
-  }
+  if (kind === 'recording') return <RecordingRow item={item} />;
+  if (kind === 'reading') return <ReadingRow item={item} />;
 
   if (kind === 'failed') {
     return (

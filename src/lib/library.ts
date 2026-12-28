@@ -225,14 +225,14 @@ export async function retrySave(userId: string, item: ItemRow): Promise<boolean>
 }
 
 /** A capture Scribe has accepted, as the row it will be. The server's own row replaces it when it arrives. */
-export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string }): ItemRow {
+export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string; title?: string }): ItemRow {
   const url = entry.url ? entry.url : entry.type === 'chat' && entry.text && /^https?:\/\/\S+$/i.test(entry.text.trim()) ? entry.text.trim() : null;
   return {
     id: entry.id,
     type: entry.type,
     status: 'queued',
     error: null,
-    title: null,
+    title: entry.title ?? null,
     dek: null,
     view: null,
     thumb_path: null,
@@ -243,6 +243,7 @@ export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capt
     import_batch_id: entry.batchId ?? null,
     hidden_in_areas: false,
     rewriting: false,
+    duration_seconds: null,
     captured_at: entry.capturedAt,
   };
 }

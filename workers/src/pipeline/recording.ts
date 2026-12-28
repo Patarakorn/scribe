@@ -1,0 +1,228 @@
+// What every part of reading a recording shares (PRD 7.3, 8.3): loading its segments, hearing
+// one, stitching them into one timed transcript, and chaptering a long one in parts.
+//
+// The same rules as stages.ts: the owner is named in every read and write, and everything can
+// run twice and leave the same rows.
+import { clockLabel, clockSeconds, formatTimedText, type Segment } from '@scribe/shared/links';
+import { BUCKET_AUDIO, isMarkerLine, lastSentence, NO_SPEECH, NOTHING_RECORDED, recordingRawText, stitchSegments, transcriptWindows } from '@scribe/shared/recording';
+import type { TranscriptData } from '@scribe/shared/understand';
+
+import { type LinkPending, type PipelineDeps, PermanentError, type Usage } from './types';
+
+type Ids = { item_id: string; user_id: string };
+
+export type SegmentRow = {
+  id: string;
+  item_id: string;
+  user_id: string;
+  ord: number;
+  t_start_seconds: number | null;
+  t_end_seconds: number | null;
+  overlap_seconds: number | null;
+  gap_seconds: number | null;
+  audio_path: string | null;
+  status: 'queued' | 'transcribing' | 'done' | 'failed';
+  attempts: number | null;
+  text: string | null;
+  error: string | null;
+};
+export const SEGMENT_COLUMNS = 'id,item_id,user_id,ord,t_start_seconds,t_end_seconds,overlap_seconds,gap_seconds,audio_path,status,attempts,text,error';
+
+/** Set on a segment the final read tried itself and could not transcribe: it is not tried again. */
+export const GAVE_UP = 'gave up';
+/** How long the final read waits for segments that are still being transcribed, and how often it looks. */
+const WAIT_SECONDS = 15;
+const MAX_WAITS = 8;
+/** Segments the final read transcribes itself in one step, and how many at a time. */
+const BATCH = 24;
+export const SIDE_BY_SIDE = 6;
+/** After this many looks the transcript is made from what there is. */
+const MAX_ROUNDS = 60;
+
+export async function loadSegments(ids: Ids, deps: PipelineDeps): Promise<SegmentRow[]> {
+  const rows = await deps.db.select<SegmentRow>('recording_segments', { item_id: ids.item_id, user_id: ids.user_id }, { columns: SEGMENT_COLUMNS });
+  return rows.sort((a, b) => Number(a.ord) - Number(b.ord));
+}
+
+/** Runs `work` over the list, a few at a time, and keeps the order of the answers. */
+export async function sideBySide<T, R>(list: readonly T[], width: number, work: (entry: T, index: number) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(list.length);
+  let next = 0;
+  const lane = async () => {
+    for (let index = next++; index < list.length; index = next++) results[index] = await work(list[index], index);
+  };
+  await Promise.all(Array.from({ length: Math.min(width, list.length) }, lane));
+  return results;
+}
+
+/** Sends one segment's audio to the model. `prompt` is the end of the segment before, when there is one. */
+export async function hear(segment: SegmentRow, deps: PipelineDeps, prompt: string | null): Promise<{ text: string; usage: Usage }> {
+  if (!segment.audio_path) throw new PermanentError('The audio for this part is gone.');
+  let bytes: Uint8Array;
+  try {
+    bytes = await deps.db.download(BUCKET_AUDIO, segment.audio_path);
+  } catch (error) {
+    // Storage answers 400 or 404 for a file that is not there. Anything else may pass.
+    if (/failed with 40[04]$/.test((error as Error).message)) throw new PermanentError('The audio for this part never arrived.');
+    throw error;
+  }
+  return deps.ai.transcribe({ bytes, name: segment.audio_path.split('/').at(-1) ?? 'segment.m4a', prompt, ord: Number(segment.ord), overlap: Number(segment.overlap_seconds) || 0 });
+}
+
+/** The context for a segment's transcription: how the one before it ended. */
+export const promptFrom = (previous: Pick<SegmentRow, 'text'> | undefined): string | null => (previous?.text ? lastSentence(previous.text) || null : null);
+
+/** One try and, when the model only hiccuped, one more. */
+async function hearTwice(segment: SegmentRow, deps: PipelineDeps, prompt: string | null): Promise<{ text: string; usage: Usage } | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await hear(segment, deps, prompt);
+    } catch (error) {
+      if (error instanceof PermanentError) return null;
+    }
+  }
+  return null;
+}
+
+const ended = (segment: SegmentRow) => segment.status === 'done' || segment.error === GAVE_UP || !segment.audio_path;
+
+/**
+ * The extract stage of a recording. Segments are transcribed while the recording runs, so most
+ * are done by now. It waits a while for the ones still on their way, then transcribes what is
+ * missing itself, a batch a step, and stitches everything into `items.raw_text`.
+ */
+export async function readRecording(ids: Ids & { job_id: string }, deps: PipelineDeps, round: number): Promise<{ ok: true; chars: number; pending?: LinkPending }> {
+  let segments = await loadSegments(ids, deps);
+  if (segments.length === 0) throw new PermanentError(NOTHING_RECORDED);
+  const again = (seconds: number) => ({ ok: true as const, chars: 0, pending: { kind: 'segments' as const, job_id: ids.job_id, polls: round, wait_seconds: seconds } });
+
+  const onTheirWay = segments.filter((segment) => segment.status === 'queued' || segment.status === 'transcribing');
+  if (onTheirWay.length > 0 && round < MAX_WAITS) return again(WAIT_SECONDS);
+
+  if (round < MAX_ROUNDS) {
+    const missing = segments.filter((segment) => !ended(segment)).slice(0, BATCH);
+    await sideBySide(missing, SIDE_BY_SIDE, async (segment) => {
+      // Taken over from whoever had it. If it changed hands in between, the next look sees how it ended.
+      const mine = { id: segment.id, user_id: ids.user_id };
+      if ((await deps.db.update('recording_segments', { ...mine, status: segment.status }, { status: 'transcribing', attempts: (Number(segment.attempts) || 0) + 1 })) !== 1) return;
+      const heard = await hearTwice(segment, deps, promptFrom(segments.find((other) => Number(other.ord) === Number(segment.ord) - 1)));
+      await deps.db.update('recording_segments', mine, heard ? { status: 'done', text: heard.text, error: null } : { status: 'failed', error: GAVE_UP });
+    });
+    if (missing.length > 0) {
+      segments = await loadSegments(ids, deps);
+      if (segments.some((segment) => !ended(segment))) return again(1);
+    }
+  }
+  return { ok: true, chars: await stitch(ids, deps, segments) };
+}
+
+/** Writes the transcript from the segments as they are. A segment without text is marked in it. */
+export async function stitch(ids: Ids, deps: PipelineDeps, known?: SegmentRow[]): Promise<number> {
+  const segments = known ?? (await loadSegments(ids, deps));
+  if (segments.length === 0) throw new PermanentError(NOTHING_RECORDED);
+  // Nothing was transcribed at all: that is the model being away, not a silent room.
+  if (!segments.some((segment) => segment.status === 'done')) throw new Error('no segment of the recording could be transcribed');
+  const lines = stitchSegments(
+    segments.map((segment) => ({
+      ord: Number(segment.ord),
+      t_start: Number(segment.t_start_seconds) || 0,
+      t_end: Number(segment.t_end_seconds) || 0,
+      overlap: Number(segment.overlap_seconds) || 0,
+      gap: Number(segment.gap_seconds) || 0,
+      text: segment.status === 'done' || segment.text ? (segment.text ?? '') : null,
+    })),
+  );
+  if (!lines.some((line) => !isMarkerLine(line.text))) throw new PermanentError(NO_SPEECH);
+  const raw = recordingRawText(lines);
+  await deps.db.update('items', { id: ids.item_id, user_id: ids.user_id }, { raw_text: raw });
+  return raw.length;
+}
+
+// ------------------------------------------------------------------ typed notes
+
+export type Note = { t: number; text: string };
+
+export async function loadNotes(ids: Ids, deps: PipelineDeps): Promise<Note[]> {
+  const rows = await deps.db.select<{ t_seconds: number; text: string }>('recording_notes', { item_id: ids.item_id, user_id: ids.user_id }, { columns: 't_seconds,text' });
+  return rows.map((row) => ({ t: Number(row.t_seconds) || 0, text: String(row.text).trim() })).filter((note) => note.text).sort((a, b) => a.t - b.t);
+}
+
+/** What search reads of a recording: what was said, with each typed note where it was typed. */
+export function searchLines(spoken: readonly Segment[], notes: readonly Note[]): Segment[] {
+  const lines: Segment[] = [];
+  let next = 0;
+  for (const line of spoken.filter((entry) => !isMarkerLine(entry.text))) {
+    for (; next < notes.length && notes[next].t < line.t; next++) lines.push({ t: Math.floor(notes[next].t), text: `(Typed note: ${notes[next].text})` });
+    lines.push(line);
+  }
+  for (; next < notes.length; next++) lines.push({ t: Math.floor(notes[next].t), text: `(Typed note: ${notes[next].text})` });
+  return lines;
+}
+
+// ------------------------------------------------------------------ chapters of a long recording
+
+/** From here on a transcript is chaptered in parts and its page written from the chapters (about an hour of speech). */
+export const LONG_TRANSCRIPT_CHARS = 48_000;
+const WINDOW_CHARS = 24_000;
+export const MAX_CHAPTERS = 40;
+
+type Chapter = TranscriptData['chapters'][number];
+type Drafted = Chapter & { points: string[] };
+
+const str = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+
+/** The line at or before a time, so a chapter always opens on a line that exists. */
+function snap(seconds: number, lines: readonly Segment[]): number {
+  let found = lines[0]?.t ?? 0;
+  for (const line of lines) if (line.t <= seconds) found = line.t;
+  return found;
+}
+
+/** The chapters a model gave for one part, each moved onto a line of that part. Never empty. */
+export function readChapters(raw: unknown, lines: readonly Segment[], max: number): Drafted[] {
+  const found: Drafted[] = [];
+  const list = (raw as { chapters?: unknown } | null)?.chapters;
+  for (const entry of Array.isArray(list) ? list : []) {
+    const at = clockSeconds(str((entry as { at?: unknown })?.at));
+    const title = str((entry as { title?: unknown })?.title);
+    if (at === null || !title) continue;
+    const t_start = snap(at, lines);
+    if (found.some((chapter) => chapter.t_start === t_start)) continue;
+    const points = (entry as { points?: unknown }).points;
+    found.push({ t_start, title: title.slice(0, 80), summary: str((entry as { summary?: unknown }).summary) || null, points: (Array.isArray(points) ? points : []).map(str).filter(Boolean).slice(0, 4) });
+  }
+  found.sort((a, b) => a.t_start - b.t_start);
+  if (found.length === 0) return [{ t_start: lines[0]?.t ?? 0, title: (lines[0]?.text ?? '').split(/[.:?!]/)[0].trim().slice(0, 48) || 'Recording', summary: null, points: [] }];
+  // A part is covered from its first line on.
+  found[0].t_start = lines[0]?.t ?? found[0].t_start;
+  return found.slice(0, max);
+}
+
+/**
+ * Chapters a long transcript part by part, the parts side by side, and returns the chapters and
+ * a digest of them: what the page of a two-hour recording is written from.
+ */
+export async function chapterLong(deps: PipelineDeps, lines: readonly Segment[], title: string | null): Promise<{ chapters: Chapter[]; digest: string; usage: Usage | null }> {
+  const windows = transcriptWindows(lines.filter((line) => !isMarkerLine(line.text)), WINDOW_CHARS);
+  const max = Math.max(1, Math.min(5, Math.floor(MAX_CHAPTERS / Math.max(1, windows.length))));
+  const answers = await sideBySide(windows, 4, (window, index) => deps.ai.chapter({ text: formatTimedText(window), title, part: index + 1, parts: windows.length, max }));
+  const drafted = windows.flatMap((window, index) => readChapters(answers[index].raw, window, max)).slice(0, MAX_CHAPTERS);
+  const digest = drafted
+    .map((chapter) => [`[${clockLabel(chapter.t_start)}] ${chapter.title}${chapter.summary ? `: ${chapter.summary}` : ''}`, ...chapter.points.map((point) => `- ${point}`)].join('\n'))
+    .join('\n');
+  const usage = answers.reduce<Usage | null>((sum, answer) => ({ model: answer.usage.model, input_tokens: (sum?.input_tokens ?? 0) + answer.usage.input_tokens, output_tokens: (sum?.output_tokens ?? 0) + answer.usage.output_tokens }), null);
+  return { chapters: drafted.map(({ t_start, title: name, summary }) => ({ t_start, title: name, summary })), digest, usage };
+}
+
+/** What the transcript view shows above the lines of a recording. A recording always has chapters. */
+export function recordingView(read: unknown, made: Chapter[] | null, lines: readonly Segment[], title: string, dek: string | null): TranscriptData {
+  const base = read && typeof read === 'object' && 'chapters' in read ? (read as TranscriptData) : { summary: dek ? [dek] : [], key_points: [], chapters: [] };
+  const spoken = lines.filter((line) => !isMarkerLine(line.text));
+  const chapters: Chapter[] = [];
+  for (const chapter of made ?? base.chapters) {
+    const t_start = snap(chapter.t_start, spoken);
+    if (!chapters.some((kept) => kept.t_start === t_start)) chapters.push({ ...chapter, t_start });
+  }
+  if (chapters.length === 0) chapters.push({ t_start: spoken[0]?.t ?? 0, title, summary: null });
+  return { summary: base.summary, key_points: base.key_points, chapters: chapters.sort((a, b) => a.t_start - b.t_start).slice(0, MAX_CHAPTERS) };
+}

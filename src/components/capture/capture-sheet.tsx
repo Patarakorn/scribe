@@ -1,4 +1,5 @@
 import { useCameraPermissions } from 'expo-camera';
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
@@ -9,11 +10,13 @@ import Animated, { Easing, useAnimatedStyle } from 'react-native-reanimated';
 
 import { CameraStep } from '@/components/capture/camera-step';
 import { ClipboardRow, LinkStep } from '@/components/capture/link-step';
+import { RecorderStep } from '@/components/capture/recorder-step';
 import { TextStep } from '@/components/capture/text-step';
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
+import { PermissionSheet } from '@/components/save/permission-sheet';
 import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton } from '@/components/sheet';
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
@@ -22,10 +25,12 @@ import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { usePresence } from '@/lib/presence';
+import { MIC_OFF, MIC_REASON } from '@/lib/recorder/recorder-logic';
 import { keepSharedLinkForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
+import { useRecorder, useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -139,6 +144,10 @@ export function CaptureSheet() {
   const frame = useFrame();
   const [permission, requestPermission] = useCameraPermissions();
   const [asking, setAsking] = useState(false);
+  const recorder = useRecorder();
+  const recordingId = useRecordingId();
+  /** Which recorder the microphone question is for, while it shows. */
+  const [micFor, setMicFor] = useState<'voice' | 'record' | null>(null);
   // What has been typed survives Back, and is cleared each time the sheet opens.
   const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
@@ -235,8 +244,32 @@ export function CaptureSheet() {
     }
   };
 
+  const micOff = () => toast.show({ text: MIC_OFF.title, actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
+
+  // One recording at a time: while one runs, both tiles open it.
+  const openRecorder = async (kind: 'voice' | 'record') => {
+    if (recordingId) {
+      setStep('record');
+      return;
+    }
+    const permission = await getRecordingPermissionsAsync().catch(() => null);
+    if (permission?.granted) recorder.start(kind);
+    else if (permission && !permission.canAskAgain) micOff();
+    else setMicFor(kind);
+  };
+
+  const allowMicrophone = async () => {
+    const kind = micFor;
+    setMicFor(null);
+    if (!kind) return;
+    const answer = await requestRecordingPermissionsAsync().catch(() => null);
+    if (answer?.granted) recorder.start(kind);
+    else micOff();
+  };
+
   const choose = (source: Source) => {
-    if (source.key === 'camera') openCamera();
+    if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
+    else if (source.key === 'camera') openCamera();
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
     else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
@@ -252,7 +285,7 @@ export function CaptureSheet() {
 
   return (
     <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={closeSheet} style={StyleSheet.absoluteFill}>
-      <Backdrop progress={progress} dim={0.42} onPress={closeSheet} />
+      <Backdrop progress={progress} dim={0.42} onPress={closeSheet} testID="sheet-scrim" />
       <GestureDetector gesture={dismiss.gesture}>
         <Animated.View style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, position]}>
           <Animated.View onLayout={(event: LayoutChangeEvent) => setSize(event.nativeEvent.layout)} style={[{ transformOrigin: origin }, grow]}>
@@ -260,7 +293,7 @@ export function CaptureSheet() {
               <View accessible accessibilityRole="button" accessibilityLabel="Close capture" onAccessibilityTap={closeSheet} style={{ height: 30, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{ width: 38, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.32)' }} />
               </View>
-              {step === 'home' ? (
+              {step === 'home' || (step === 'record' && !recordingId) ? (
                 <View style={{ gap: 16 }}>
                   {clipboard ? <ClipboardRow onPaste={pasteClipboard} /> : null}
                   {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
@@ -272,6 +305,8 @@ export function CaptureSheet() {
                   ))}
                   {E2E ? <TestStrip onClipboard={() => setClipboard(true)} /> : null}
                 </View>
+              ) : step === 'record' ? (
+                <RecorderStep />
               ) : step === 'camera' ? (
                 <CameraStep />
               ) : step === 'link' ? (
@@ -302,6 +337,7 @@ export function CaptureSheet() {
         </Animated.View>
       </GestureDetector>
       <CameraPrompt open={asking} onNo={() => setAsking(false)} onYes={() => void allowCamera()} />
+      <PermissionSheet open={micFor !== null} icon="mic" title="Microphone" line={MIC_REASON} onContinue={() => void allowMicrophone()} onClose={() => setMicFor(null)} />
     </View>
   );
 }

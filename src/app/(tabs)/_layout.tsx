@@ -9,14 +9,17 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { NewAreaSheet } from '@/components/areas/new-area-sheet';
 import { BatchCard } from '@/components/capture/batch-card';
 import { CaptureSheet } from '@/components/capture/capture-sheet';
+import { RecordingPill, PILL_LIFT } from '@/components/capture/recording-pill';
 import { CardSlot, ReviewCard } from '@/components/capture/review-card';
 import { PortalHost } from '@/components/portal';
 import { ReminderSheet } from '@/components/reminders/reminder-sheet';
 import { ToastHost } from '@/components/toast';
+import { useFootBarLift } from '@/lib/foot-bar';
 import { FrameProvider } from '@/lib/frame';
 import { layout } from '@/lib/tokens';
 import { AskProvider } from '@/providers/ask';
 import { CaptureProvider, useCapture } from '@/providers/capture';
+import { RecorderProvider, useRecordingId } from '@/providers/recorder';
 import { RemindersProvider } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 
@@ -36,9 +39,15 @@ function Overlays() {
   const onAsk = pathname === '/';
   // In an Area the "Ask about…" pill sits where the toast would, so the toast rises above it.
   const inArea = /^\/areas\/[^/]+$/.test(pathname);
-  const lift = onAsk ? layout.toast.liftAsk : inArea ? AREA_TOAST_LIFT : layout.toast.lift;
+  // A transcript's playback or audio bar floats where the toast would be; everything here rises above it.
+  const base = (onAsk ? layout.toast.liftAsk : inArea ? AREA_TOAST_LIFT : layout.toast.lift) + useFootBarLift();
+  // While a recording runs with the recorder put away, its pill sits where the toast would, and the toast above it.
+  const { sheetOpen, step } = useCapture();
+  const pill = useRecordingId() !== null && !(sheetOpen && step === 'record');
+  const lift = base + (pill ? PILL_LIFT : 0);
   return (
     <>
+      <RecordingPill lift={base} />
       <CardSlot lift={lift}>
         <ReviewCard />
         <BatchCard lift={lift} />
@@ -131,14 +140,16 @@ export default function TabsLayout() {
   return (
     <FrameProvider>
       <CaptureProvider>
-        <AskProvider>
-          <RemindersProvider>
-            <View style={{ flex: 1 }}>
-              <Bar />
-              <Overlays />
-            </View>
-          </RemindersProvider>
-        </AskProvider>
+        <RecorderProvider>
+          <AskProvider>
+            <RemindersProvider>
+              <View style={{ flex: 1 }}>
+                <Bar />
+                <Overlays />
+              </View>
+            </RemindersProvider>
+          </AskProvider>
+        </RecorderProvider>
       </CaptureProvider>
     </FrameProvider>
   );

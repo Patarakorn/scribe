@@ -8,6 +8,8 @@ import { callCapture } from '@/lib/capture-api';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
+import type { Clip } from '@/lib/replay-logic';
+import type { TranscriptNote } from '@/lib/transcript-logic';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
 import {
@@ -30,10 +32,26 @@ import { supabase } from '@/lib/supabase';
 // A change shows at once and goes back if the server refuses it.
 
 const SAVE_COLUMNS =
-  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at';
+  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
 const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
 const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds';
+
+type SegmentRow = { ord: number; t_start_seconds: number | null; t_end_seconds: number | null; overlap_seconds: number | null; audio_path: string | null };
+
+/** A recording's audio, segment by segment, and the notes typed while it was made. */
+async function fetchRecording(itemId: string): Promise<{ segments: Clip[]; notes: TranscriptNote[] }> {
+  const [segments, notes] = await Promise.all([
+    supabase.from('recording_segments').select('ord,t_start_seconds,t_end_seconds,overlap_seconds,audio_path').eq('item_id', itemId).order('ord'),
+    supabase.from('recording_notes').select('id,t_seconds,text').eq('item_id', itemId).order('t_seconds'),
+  ]);
+  if (segments.error) throw segments.error;
+  if (notes.error) throw notes.error;
+  return {
+    segments: (segments.data as SegmentRow[]).map((row) => ({ ord: row.ord, t_start: Number(row.t_start_seconds ?? 0), t_end: Number(row.t_end_seconds ?? 0), overlap: Number(row.overlap_seconds ?? 0), path: row.audio_path })),
+    notes: (notes.data as TranscriptNote[]).map((note) => ({ id: note.id, t_seconds: Number(note.t_seconds), text: note.text })),
+  };
+}
 
 /** Null when the save is gone (deleted here or on another phone). */
 async function fetchSave(itemId: string): Promise<SaveDetail | null> {
@@ -48,7 +66,9 @@ async function fetchSave(itemId: string): Promise<SaveDetail | null> {
   if (reminders.error) throw reminders.error;
   if (places.error) throw places.error;
   if (!item.data) return null;
-  return { item: item.data as unknown as SaveItem, actionables: actionables.data as Actionable[], reminders: reminders.data as SaveReminder[], places: places.data as MapPlace[] };
+  const read = item.data as unknown as SaveItem;
+  const recording = read.type === 'recording' ? await fetchRecording(itemId) : { segments: [], notes: [] };
+  return { item: read, actionables: actionables.data as Actionable[], reminders: reminders.data as SaveReminder[], places: places.data as MapPlace[], ...recording };
 }
 
 export function useSave(itemId: string | undefined) {
@@ -183,6 +203,14 @@ export async function rewriteContext(itemId: string, note: string): Promise<bool
     if (sent.data.status === 'saved') change(itemId, withItem({ rewriting: false }));
     return true;
   });
+}
+
+/**
+ * "Transcribe again" (PRD 8.4): the kept audio is heard once more and the transcript rewritten.
+ * The save stays readable; `rewriting` is on until the new text lands.
+ */
+export async function transcribeAgain(itemId: string): Promise<boolean> {
+  return attempt(itemId, withItem({ rewriting: true }), async () => (await callCapture<{ id: string; status: string }>({ action: 'retranscribe', id: itemId })).ok);
 }
 
 /** "Show as…": the view the save opens in from now on, remembered as a correction of Scribe's choice. */
