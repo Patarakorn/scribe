@@ -50,11 +50,16 @@ const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[
     raw_text: null,
     captured_at: '2026-12-18T17:00:00.000Z',
     calendar_added_at: null,
+    audio_delete_after: null,
+    audio_deleted_at: null,
+    recovered_seconds: null,
     ...over,
   },
   actionables,
   reminders,
   places,
+  segments: [],
+  notes: [],
 });
 const spot = (ord: number, over: Partial<MapPlace> = {}): MapPlace => ({ id: `p${ord}`, ord, name: `Place ${ord}`, neighborhood: null, address: null, note: null, lat: 35.6, lng: 139.7, geocode_status: 'found', t_seconds: null, ...over });
 const TRANSCRIPT = { summary: ['The talk is about the loop around the model.'], key_points: ['The harness decides what the model sees.'], chapters: [{ t_start: 42, title: 'The loop', summary: 'Propose, run, read.' }] };

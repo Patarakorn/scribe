@@ -14,7 +14,7 @@ export type ReviewPhase = 'saving' | 'filed' | 'low' | 'offline';
 
 export type ReviewState = {
   itemId: string;
-  type: CaptureType;
+  type: CaptureType | 'recording';
   thumbUri: string | null;
   phase: ReviewPhase;
   areaIds: string[];
@@ -30,7 +30,7 @@ export type ReviewState = {
   held: boolean;
 };
 
-export function startReview(input: { itemId: string; type: CaptureType; thumbUri: string | null; online: boolean }): ReviewState {
+export function startReview(input: { itemId: string; type: CaptureType | 'recording'; thumbUri: string | null; online: boolean }): ReviewState {
   return {
     itemId: input.itemId,
     type: input.type,

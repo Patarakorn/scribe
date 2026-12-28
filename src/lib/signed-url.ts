@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 // The link changes; the file does not, so pictures are cached on the phone under their path.
 
 const LINK_SECONDS = 60 * 60;
-export type Bucket = 'originals' | 'derived' | 'covers';
+export type Bucket = 'originals' | 'derived' | 'covers' | 'audio';
 export type Signed = { uri: string; cacheKey: string };
 
 const key = (bucket: Bucket, path: string | null | undefined) => ['signed', bucket, path] as const;

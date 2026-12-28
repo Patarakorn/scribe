@@ -1,9 +1,9 @@
-import type { CaptureReminder } from '@scribe/shared/capture';
+import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
 import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { usePathname } from 'expo-router';
-import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { batchDismissAfter, batchNoun, removedMessage, type BatchNoun } from '@/lib/batch-logic';
@@ -32,6 +32,9 @@ import {
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import { journals } from '@/lib/recorder/journal';
+import { shouldDiscard } from '@/lib/recorder/recorder-logic';
+import { uploader } from '@/lib/recorder/uploader';
 import { drainShareOutbox, ensureShareAccess } from '@/lib/share';
 import { entryFromShare, shareAreas, type ShareArea } from '@/lib/share-logic';
 import {
@@ -89,6 +92,13 @@ type CaptureApi = {
   openSheet: () => void;
   closeSheet: () => void;
   setStep: (step: CaptureStep) => void;
+  /** Opens the sheet on the recorder, for the pill and the "Recording…" row. */
+  openRecorder: () => void;
+
+  /** A recording was stopped: the usual card follows it. */
+  reviewRecording: (itemId: string) => void;
+  /** Scribe has the stopped recording and says where it filed it. */
+  recordingSaved: (itemId: string, response: CaptureResponse) => void;
 
   saveText: (type: 'note' | 'chat', text: string) => void;
   /** Saves the link in `text`. False when there is no link in it, and then nothing happens. */
@@ -234,9 +244,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     if (userId && libraryRead) void ensureShareAccess(userId, JSON.parse(cardAreas) as ShareArea[]);
   }, [userId, libraryRead, cardAreas]);
 
-  const waiting: WaitingItem[] = entries
-    .filter((entry) => entry.waiting)
-    .map((entry) => ({ ...itemFromCapture(entry), areaIds: entry.created ? itemAreaIds(library, entry.id) : (entry.areaIds ?? []) }));
+  // A recording stopped with no connection waits on the phone like any other capture.
+  const kept = useSyncExternalStore(journals.onChange, journals.all);
+  const waiting: WaitingItem[] = [
+    ...entries.filter((entry) => entry.waiting).map((entry) => ({ ...itemFromCapture(entry), areaIds: entry.created ? itemAreaIds(library, entry.id) : (entry.areaIds ?? []) })),
+    ...(online ? [] : kept)
+      .filter((journal) => journal.stopped && !journal.sync.stopped && !shouldDiscard(journal))
+      .map((journal) => ({ ...itemFromCapture({ id: journal.id, type: 'recording', capturedAt: journal.capturedAt, title: journal.title }), original_name: journal.title, areaIds: itemAreaIds(library, journal.id) })),
+  ];
 
   // ------------------------------------------------------------ closing the review card
 
@@ -466,6 +481,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const undoSaves = (itemIds: string[], message: string) => {
     if (!userId) return;
     const known = outbox.cancel(itemIds);
+    // A recording is not in the outbox: its audio and journal go, and the server's row with them.
+    itemIds.forEach((id) => uploader.cancel(id));
     void removeSaves(userId, known);
     toast.show({ text: message });
   };
@@ -524,6 +541,20 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     },
     closeSheet: () => setSheet((current) => ({ ...current, open: false })),
     setStep: (step) => setSheet((current) => ({ ...current, step })),
+    openRecorder: () => {
+      dismissKeyboard();
+      toast.dismiss();
+      setSheet({ open: true, step: 'record' });
+    },
+
+    reviewRecording: (itemId) => {
+      begin();
+      setReview(startReview({ itemId, type: 'recording', thumbUri: null, online: isOnline() }));
+    },
+    recordingSaved: (itemId, response) => {
+      if (userId && response.area_ids.length > 0) changeLibrary(userId, (current) => setItemAreas(current, itemId, response.area_ids));
+      setReview((current) => (current?.itemId === itemId ? applyCapture(current, response) : current));
+    },
 
     saveText,
     saveLink,

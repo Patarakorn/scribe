@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
 import { linkRawText, parseLink } from '../supabase/functions/_shared/shared/links.ts';
+import { AUDIO_KEEP_DAYS, audioPath, BUCKET_AUDIO, recordingRawText, SEGMENT_MIME, SEGMENT_SECONDS } from '../supabase/functions/_shared/shared/recording.ts';
 import { demoUuid, saveDemoIds } from './demo-ids.mjs';
 import { assertLocal, localStack } from './local-stack.mjs';
 
@@ -52,6 +53,8 @@ const file = (path) => readFileSync(new URL(path, root));
 const design = (name) => (existsSync(new URL(`fixtures/design/${name}.jpg`, root)) ? file(`fixtures/design/${name}.jpg`) : null);
 const picture = (name) => design(name) ?? file('fixtures/m1/photo.jpg');
 const PDF = file('fixtures/m1/lecture-14.pdf');
+/** One spoken minute, used for every minute of a demo recording whose audio is kept. */
+const MINUTE = file('fixtures/m6/minute.m4a');
 
 const MONTHS = { Oct: 10, Nov: 11, Dec: 12 };
 const pad = (value) => String(value).padStart(2, '0');
@@ -70,6 +73,8 @@ const inDays = (count) => {
 /** The next day of the week that is not today (0 is Sunday). */
 const coming = (weekday) => inDays(((weekday - new Date().getDay() + 7) % 7) || 7);
 const seconds = (clock) => clock.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+/** The day a recording's audio is deleted: seven days after it was made (PRD 8.4). */
+const keptUntil = (captured) => new Date(new Date(captured).getTime() + AUDIO_KEEP_DAYS * 86_400_000).toISOString();
 
 const p = (text) => ({ type: 'p', text });
 const h = (text) => ({ type: 'h', text });
@@ -267,11 +272,79 @@ sv('workout', 'sports', 'reel', 'Dec 9', 'A 25-minute push day with two dumbbell
   remind: { title: 'Push day with two dumbbells', due_date: inDays(1), due_time: '07:00' },
 });
 sv('hoop', 'sports', 'video', 'Dec 4', 'Fix a flat jump shot in three cues', 'Feet, elbow, follow-through.', { img: 'hoop', source: 'From a YouTube video, saved Dec 4', link: 'youtube.com/watch?v=jumpsh0t' });
-sv('halftime', 'sports', 'recording', 'Nov 18', 'Coach’s halftime notes', 'What to change on defense, in his words.', { img: 'wave', minutes: 12 });
+sv('halftime', 'sports', 'recording', 'Nov 18', 'Coach’s halftime notes', 'What to change on defense, in his words.', {
+  img: 'wave',
+  minutes: 12,
+  view: 'transcript',
+  // Older than seven days: the audio is gone and the transcript stays.
+  audio: 'gone',
+  transcript: {
+    summary: ['Coach spends most of halftime on the weak side of the defense.', 'He asks for three changes in the second half.'],
+    key_points: ['Front the post on the weak side.', 'Switch every screen above the arc.', 'Push the ball after every rebound.'],
+    chapters: [
+      ['0:00', 'What went wrong', 'Eighteen points in the paint.'],
+      ['4:10', 'Three changes', 'Post, screens, pace.'],
+      ['9:30', 'Who starts the half', 'Same five.'],
+    ],
+    lines: [
+      ['0:00', 'Sit down, get some water. We gave up eighteen in the paint and most of it came from one side.'],
+      ['1:20', 'Every time the ball swings, the weak side is a step late.'],
+      ['4:10', 'So three things. One, front the post on the weak side. Do not let him catch it.'],
+      ['5:35', 'Two, anything above the arc, we switch. No more fighting over the top.'],
+      ['7:00', 'Three, when we get a rebound, we run. They are tired. Make them guard ninety feet.'],
+      ['9:30', 'Same five to start the half. Let’s go.'],
+    ],
+  },
+});
 sv('mobility', 'sports', 'chat', 'Nov 11', 'A four-week mobility plan', 'Ten minutes a day, built in an AI chat.', { img: 'chat' });
 
 // School
-sv('lecrec', 'school', 'recording', 'Today', 'Lecture 15: Reserve design', 'Two hours and ten minutes, with chapters and the notes you typed.', { img: 'wave', source: 'Recorded in Scribe today', minutes: 130 });
+sv('lecrec', 'school', 'recording', 'Today', 'Lecture 15: Reserve design', 'Two hours and ten minutes, with chapters and the notes you typed.', {
+  img: 'wave',
+  source: 'Recorded in Scribe today',
+  minutes: 130,
+  view: 'transcript',
+  // The audio is kept for seven days, so it plays; every minute of it is the same sample clip.
+  audio: 'kept',
+  notes: [
+    ['41:02', 'Large or small will be on the exam. Compare with slide 31.'],
+    ['1:53:10', 'Final is Dec 28, closed book. Bring a calculator for the species–area problem.'],
+  ],
+  transcript: {
+    summary: [
+      'The lecture applies island biogeography to nature reserves: a reserve is an island in a sea of farmland.',
+      'The middle hour covers the debate over one large reserve against several small ones, and when each wins.',
+      'It ends with edge effects, corridors, a forest fragment case study and the details of the final exam.',
+    ],
+    key_points: ['One large reserve protects interior species; several small ones spread risk.', 'The answer depends on how nested the species lists are.', 'Small fragments are mostly edge.', 'The final is Dec 28, closed book.'],
+    chapters: [
+      ['0:00', 'Recap of Lecture 14', 'The two curves and the equilibrium.'],
+      ['12:40', 'Reserves as islands', 'What carries over and what does not.'],
+      ['38:15', 'One large or several small', 'The debate, and how nestedness settles it.'],
+      ['1:04:30', 'Edges and corridors', 'Why shape matters as much as size.'],
+      ['1:31:00', 'Case study: forest fragments', 'Forty years of counts from one experiment.'],
+      ['1:52:20', 'The final', 'Date, format and what to review.'],
+    ],
+    lines: [
+      ['0:00', 'All right, let’s get started. Last time we ended on the equilibrium diagram, so I’ll put it back up.'],
+      ['0:45', 'Immigration falls as the island fills. Extinction rises. Where they cross is the number of species the island holds.'],
+      ['12:40', 'Now, why does any of this matter if you don’t work on islands? Because a reserve is an island.'],
+      ['13:20', 'Draw a line around a forest, clear everything outside it, and you have made an island in a sea of farmland.'],
+      ['38:15', 'Which brings us to the question people argued about for twenty years. One large reserve, or several small ones of the same total area?'],
+      ['39:30', 'The species–area curve says one large. A single big patch keeps the species that need the interior.'],
+      ['41:40', 'But several small reserves spread the risk. One fire or one disease cannot take all of them.'],
+      ['44:10', 'The answer depends on nestedness. If the small patches all hold the same common species, they add nothing.'],
+      ['1:04:30', 'Let’s talk about edges. The outer hundred meters of a fragment is hotter, drier and windier than the middle.'],
+      ['1:06:15', 'So a long thin reserve can be all edge. Shape matters as much as size.'],
+      ['1:12:50', 'Corridors are the popular fix. Connect two patches with a strip of habitat and immigration goes up.'],
+      ['1:31:00', 'Here is the best evidence we have. Forest fragments of one, ten and a hundred hectares, counted for forty years.'],
+      ['1:33:40', 'The one-hectare fragments lost half their understory birds within fifteen years.'],
+      ['1:52:20', 'Before you go, the final. It is on December 28, closed book, two hours.'],
+      ['1:54:00', 'There will be one calculation with the species–area equation and one diagram to draw from memory.'],
+      ['2:08:30', 'That’s all for today. Good luck with the reading.'],
+    ],
+  },
+});
 sv('bio', 'school', 'document', 'Dec 19', 'Lecture 14: Island biogeography', 'Forty-two slides, with notes on each one.', { img: 'deck', source: 'From lecture slides in Files, saved Dec 19' });
 sv('slides', 'school', 'document', 'Dec 17', 'Lecture 14: dynamic programming, the short version', 'Forty slides, reduced to the four ideas that matter.', { img: 'slides', source: 'From lecture slides in Files, saved Dec 17', name: 'Lecture 14 slides.pdf', pdf: true });
 sv('section', 'school', 'recording', 'Dec 15', 'Section recap: greedy or DP?', 'A 48-minute recording, as notes.', { img: 'wave', minutes: 48 });
@@ -483,6 +556,8 @@ const actionables = [];
 const reminders = [];
 const places = [];
 const chunks = [];
+const segments = [];
+const notes = [];
 
 for (const save of SAVES) {
   const id = itemId(save.key);
@@ -547,7 +622,9 @@ for (const save of SAVES) {
     original_name: save.name ?? save.link ?? null,
     original_mime,
     thumb_path,
-    raw_text: save.transcript
+    raw_text: save.transcript && save.type === 'recording'
+      ? recordingRawText(save.transcript.lines.map(([clock, text]) => ({ t: seconds(clock), text })))
+      : save.transcript
       ? // The way the pipeline keeps a video: what it is, then what is said, line by line with times.
         linkRawText({ title: save.title, author: save.author ?? null, description: null, text: null, segments: save.transcript.lines.map(([clock, text]) => ({ t: seconds(clock), text })), basis: 'transcript' })
       : save.thread
@@ -561,7 +638,21 @@ for (const save of SAVES) {
     source_platform: save.platform ?? parseLink(save.link ? `https://${save.link}` : (chatLink ?? ''))?.platform ?? null,
     source_author: save.author ?? null,
     captured_at: at(save.day),
+    audio_delete_after: save.audio ? keptUntil(at(save.day)) : null,
+    audio_deleted_at: save.audio === 'gone' ? keptUntil(at(save.day)) : null,
   });
+  if (save.audio) {
+    // A recording is kept minute by minute, as the recorder cuts it. All the minutes share one file here.
+    const length = save.minutes * 60;
+    const stored = save.audio === 'kept' ? audioPath(userId, id, 0) : null;
+    if (stored) await upload(BUCKET_AUDIO, stored, MINUTE, SEGMENT_MIME);
+    for (let ord = 0; ord * SEGMENT_SECONDS < length; ord++) {
+      const [from, to] = [ord * SEGMENT_SECONDS, Math.min(length, (ord + 1) * SEGMENT_SECONDS)];
+      const said = save.transcript.lines.filter(([clock]) => seconds(clock) >= from && seconds(clock) < to).map(([, text]) => text);
+      segments.push({ item_id: id, user_id: userId, ord, t_start_seconds: from, t_end_seconds: to, audio_path: stored, status: 'done', text: said.join(' ') });
+    }
+    for (const [ord, [clock, text]] of (save.notes ?? []).entries()) notes.push({ id: uuid(`note:${save.key}:${ord}`), item_id: id, user_id: userId, t_seconds: seconds(clock), text });
+  }
   links.push({ item_id: id, area_id: areaId(save.area), user_id: userId, assigned_by: 'ai' });
   if (view !== 'media_only') {
     for (const [ord, passage] of passages(save, blocks).entries()) chunks.push({ item_id: id, user_id: userId, ord, ...passage, embedding: vector(passage.content) });
@@ -579,6 +670,8 @@ await rest('POST', 'actionables', actionables);
 await rest('POST', 'reminders', reminders);
 await rest('POST', 'places', places);
 await rest('POST', 'item_chunks', chunks);
+await rest('POST', 'recording_segments', segments);
+await rest('POST', 'recording_notes', notes);
 await rest('POST', 'goals', GOALS.map(([emoji, text], sort) => ({ user_id: userId, emoji, text, sort })));
 await rest('POST', 'memory_facts', FACTS.map(([emoji, text]) => ({ user_id: userId, emoji, text })));
 

@@ -6,6 +6,7 @@ const matches = (row: Row, filter: Filter) =>
   Object.entries(filter).every(([column, wanted]) => {
     const value = row[column] ?? null;
     if (Array.isArray(wanted)) return wanted.includes(value as string);
+    if (wanted !== null && typeof wanted === 'object') return value !== null && String(value) < (wanted as { lt: string }).lt;
     return value === wanted;
   });
 
@@ -53,6 +54,10 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
     async upload(bucket, path, bytes) {
       log.push({ op: 'upload', table: `${bucket}/${path}` });
       files[`${bucket}/${path}`] = bytes;
+    },
+    async discard(bucket, paths) {
+      log.push({ op: 'discard', table: bucket });
+      for (const path of paths) delete files[`${bucket}/${path}`];
     },
     async rpc(name, args) {
       log.push({ op: 'rpc', table: name });

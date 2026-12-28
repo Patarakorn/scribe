@@ -11,6 +11,7 @@ function query(filter: Filter): URLSearchParams {
   const params = new URLSearchParams();
   for (const [column, value] of Object.entries(filter)) {
     if (value === null) params.set(column, 'is.null');
+    else if (typeof value === 'object' && !Array.isArray(value)) params.set(column, `lt.${(value as { lt: string }).lt}`);
     else if (typeof value === 'object') params.set(column, `in.(${(value as readonly string[]).map((entry) => `"${entry.replace(/"/g, '')}"`).join(',')})`);
     else params.set(column, `eq.${value}`);
   }
@@ -94,6 +95,15 @@ export function createRestDb(config: SupabaseConfig, fetchImpl: typeof fetch = f
       });
       await response.body?.cancel();
       if (!response.ok) throw new Error(`upload to ${bucket} failed with ${response.status}`);
+    },
+
+    async discard(bucket, paths) {
+      // Storage deletes up to a thousand files a call. Asking for one that is gone is fine.
+      for (let at = 0; at < paths.length; at += 500) {
+        const response = await fetchImpl(`${config.supabaseUrl}/storage/v1/object/${bucket}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: paths.slice(at, at + 500) }) });
+        await response.body?.cancel();
+        if (!response.ok) throw new Error(`delete from ${bucket} failed with ${response.status}`);
+      }
     },
 
     async rpc(name, args) {

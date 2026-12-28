@@ -1,5 +1,5 @@
 // The stand-in model for local runs and tests. See packages/shared/src/fake-ai.ts.
-import { fakeCoverPick, fakeEmbedding, fakeExtract, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
+import { fakeChaptersRaw, fakeCoverPick, fakeEmbedding, fakeExtract, fakeTranscript, fakeTriageRaw, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
 import { EMBEDDING_DIMENSIONS } from '@scribe/shared/models';
 
 import { type Ai, PermanentError } from './types';
@@ -38,8 +38,17 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
       }
     },
     async understand(input) {
-      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote });
+      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote, title: input.title, notes: input.notes });
       return { raw, usage };
+    },
+    async transcribe(input) {
+      return { text: fakeTranscript(input.ord, input.overlap), usage };
+    },
+    async triage(input) {
+      return { raw: fakeTriageRaw({ type: input.type, text: input.text, areas: input.areas, today: input.today }), usage };
+    },
+    async chapter(input) {
+      return { raw: fakeChaptersRaw(input), usage };
     },
     async embed(texts) {
       return { vectors: texts.map((text) => fakeEmbedding(text, EMBEDDING_DIMENSIONS)), usage };

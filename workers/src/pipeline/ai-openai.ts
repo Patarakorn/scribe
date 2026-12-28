@@ -1,8 +1,10 @@
 // The real models (PRD 3.6). Model IDs come from packages/shared/src/models.ts and nowhere else.
 import { COVER_PICK_INSTRUCTIONS, COVER_PICK_JSON_SCHEMA, COVER_SIZE, coverPickInput } from '@scribe/shared/covers';
 import { MODELS } from '@scribe/shared/models';
-import { AiError, embed, paint, respond, respondJson, toBase64, type AiCall } from '@scribe/shared/openai';
-import { EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, understandPrompt, weekdayName } from '@scribe/shared/prompts';
+import { AiError, embed, paint, respond, respondJson, toBase64, transcribe, type AiCall } from '@scribe/shared/openai';
+import { chapterPrompt, CHAPTERS_JSON_SCHEMA, EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, triagePrompt, understandPrompt, weekdayName } from '@scribe/shared/prompts';
+import { SEGMENT_MIME } from '@scribe/shared/recording';
+import { TRIAGE_JSON_SCHEMA } from '@scribe/shared/triage';
 import { UNDERSTAND_JSON_SCHEMA } from '@scribe/shared/understand';
 
 import { type Ai, PermanentError } from './types';
@@ -46,6 +48,26 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
           effort: 'low',
         });
         return { raw: answer.json, usage: { model: MODELS.chat, ...answer.usage } };
+      }),
+
+    transcribe: (input) =>
+      settled(async () => {
+        const answer = await transcribe(call, { model: MODELS.transcription, bytes: input.bytes, name: input.name, mime: SEGMENT_MIME, prompt: input.prompt });
+        return { text: answer.text, usage: { model: MODELS.transcription, ...answer.usage } };
+      }),
+
+    triage: (input) =>
+      settled(async () => {
+        const prompt = triagePrompt({ type: input.type, text: input.text, fileName: null, image: null, areas: input.areas, goals: input.goals, corrections: [], today: input.today, weekday: weekdayName(input.today) });
+        const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'triage', schema: TRIAGE_JSON_SCHEMA }, effort: 'none', maxOutputTokens: 400 });
+        return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
+      }),
+
+    chapter: (input) =>
+      settled(async () => {
+        const prompt = chapterPrompt(input);
+        const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'chapters', schema: CHAPTERS_JSON_SCHEMA }, effort: 'low' });
+        return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
       }),
 
     embed: (texts) =>

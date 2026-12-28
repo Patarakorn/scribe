@@ -39,6 +39,8 @@ export type ItemRow = {
   hidden_in_areas: boolean;
   /** True while the article is written again around a changed context note. */
   rewriting: boolean;
+  /** A recording's length, once it has been stopped. */
+  duration_seconds: number | null;
   captured_at: string;
 };
 
@@ -50,18 +52,20 @@ export const EMPTY_LIBRARY: Library = { areas: [], items: [], links: [] };
 
 export const AREA_COLUMNS = 'id,name,emoji,cover_style,cover_path,cover_status,cover_focus,cover_alternates,created_by,sort,created_at';
 export const ITEM_COLUMNS =
-  'id,type,status,error,title,dek,view,thumb_path,original_path,original_mime,original_name,source_url,import_batch_id,hidden_in_areas,rewriting,captured_at';
+  'id,type,status,error,title,dek,view,thumb_path,original_path,original_mime,original_name,source_url,import_batch_id,hidden_in_areas,rewriting,duration_seconds,captured_at';
 
 /** A capture still on the phone: it has no server row yet, or the row is not to be trusted yet. */
 export type WaitingItem = ItemRow & { areaIds: string[] };
 
 // ---------------------------------------------------------------- rows
 
-export type RowKind = 'reading' | 'failed' | 'queued' | 'ready';
+export type RowKind = 'reading' | 'failed' | 'queued' | 'ready' | 'recording';
 
 export function rowKind(item: Pick<ItemRow, 'status'>, waiting: boolean): RowKind {
   if (waiting) return 'queued';
   if (item.status === 'ready') return 'ready';
+  // Still being recorded: its own row, which opens the recorder (PRD 8.2).
+  if (item.status === 'recording') return 'recording';
   return item.status === 'failed' ? 'failed' : 'reading';
 }
 
@@ -262,6 +266,7 @@ function toItem(row: Record<string, unknown>): ItemRow | null {
     import_batch_id: text(row.import_batch_id),
     hidden_in_areas: row.hidden_in_areas === true,
     rewriting: row.rewriting === true,
+    duration_seconds: typeof row.duration_seconds === 'number' ? row.duration_seconds : null,
     captured_at,
   };
 }

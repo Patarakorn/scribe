@@ -1,0 +1,168 @@
+import { NOTHING_RECORDED, type RecorderKind } from '@scribe/shared/recording';
+import * as Haptics from 'expo-haptics';
+import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import { useOnline } from '@/lib/connectivity';
+import { recorder, type RecorderView } from '@/lib/recorder/engine';
+import { journals } from '@/lib/recorder/journal';
+import { recordingFile } from '@/lib/recorder/mic';
+import { catchingUp, LIMIT_TOAST, liveLines, recover, shouldDiscard, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
+import { uploader } from '@/lib/recorder/uploader';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/providers/auth';
+import { useCapture } from '@/providers/capture';
+import { useToast } from '@/providers/toast';
+
+type RecorderApi = {
+  /** The recording being made, or null. Changes several times a second while it runs. */
+  view: RecorderView | null;
+  /** "Transcript so far": what has been transcribed, with the typed notes in place. */
+  lines: LiveLine[];
+  /** A finished minute has no words yet. */
+  catching: boolean;
+  start: (kind: RecorderKind) => void;
+  pause: () => void;
+  resume: () => void;
+  stop: () => void;
+  setTitle: (title: string) => void;
+  addNote: (text: string) => void;
+  dismissNotice: () => void;
+};
+
+const RecorderContext = createContext<RecorderApi | null>(null);
+
+const HEARD_COLUMNS = 'ord,t_start_seconds,t_end_seconds,overlap_seconds,gap_seconds,status,text';
+/** The live feed does the work; this catches whatever it missed. */
+const HEARD_EVERY_MS = 6000;
+
+type HeardRow = { ord: number; t_start_seconds: number | null; t_end_seconds: number | null; overlap_seconds: number; gap_seconds: number; status: Heard['status']; text: string | null };
+
+/** The segments the server has for a recording, kept current while it runs. */
+function useHeard(itemId: string | null, nudge: number): Heard[] {
+  const [heard, setHeard] = useState<{ id: string | null; rows: Heard[] }>({ id: null, rows: [] });
+  const online = useOnline();
+
+  useEffect(() => {
+    if (!itemId || !online) return;
+    let live = true;
+    const read = async () => {
+      const { data, error } = await supabase.from('recording_segments').select(HEARD_COLUMNS).eq('item_id', itemId).order('ord');
+      if (!live || error) return;
+      const rows = (data as HeardRow[]).map((row) => ({ ord: row.ord, t_start: Number(row.t_start_seconds ?? 0), t_end: Number(row.t_end_seconds ?? 0), overlap: Number(row.overlap_seconds), gap: Number(row.gap_seconds), status: row.status, text: row.text }));
+      setHeard({ id: itemId, rows });
+    };
+    void read();
+    const channel = supabase
+      .channel(`recording:${itemId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'recording_segments', filter: `item_id=eq.${itemId}` }, () => void read())
+      .subscribe();
+    const timer = setInterval(() => void read(), HEARD_EVERY_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [itemId, online, nudge]);
+
+  return heard.id === itemId ? heard.rows : [];
+}
+
+/**
+ * The recorder as the screens see it (PRD 8): the engine's state, the transcript so far, and what
+ * happens around a recording: sending it, the card after Stop, and picking up after a kill.
+ */
+export function RecorderProvider({ children }: { children: ReactNode }) {
+  const userId = useAuth().session?.user.id;
+  const capture = useCapture();
+  const toast = useToast();
+  const online = useOnline();
+  const view = useSyncExternalStore(recorder.subscribe, recorder.view);
+  const [told, setTold] = useState(0);
+
+  // The engine and the uploader are registered once and read the latest of these.
+  const latest = useRef({ capture, toast });
+  useEffect(() => {
+    latest.current = { capture, toast };
+  });
+
+  useEffect(() => {
+    if (!userId) return;
+    journals.open(userId);
+    // A recording the app did not get to stop: every closed segment is kept and sent (PRD 8.2).
+    for (const journal of journals.all()) {
+      if (!journal.stopped && journal.id !== recorder.activeId()) journals.put(recover(journal, (file) => recordingFile(file).exists));
+    }
+    uploader.listen({
+      onSaved: (journal, response) => latest.current.capture.recordingSaved(journal.id, response),
+      onTold: () => setTold((count) => count + 1),
+      onRejected: () => latest.current.toast.show({ text: 'Couldn’t save that recording.' }),
+    });
+    recorder.listen({
+      onStopped: (journal, reason) => {
+        if (shouldDiscard(journal)) {
+          latest.current.capture.closeSheet();
+          latest.current.toast.show({ text: NOTHING_RECORDED });
+          return;
+        }
+        if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        latest.current.capture.reviewRecording(journal.id);
+        if (reason === 'limit') latest.current.toast.show({ text: LIMIT_TOAST, durationMs: 8000 });
+      },
+      onFailed: () => {
+        latest.current.capture.closeSheet();
+        latest.current.toast.show({ text: 'Couldn’t start recording. Try again.' });
+      },
+    });
+    uploader.flush();
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') uploader.flush();
+    });
+    return () => {
+      app.remove();
+      uploader.listen(null);
+      recorder.listen(null);
+      // Signing out mid-recording ends it; what was recorded stays in that person's journal.
+      void recorder.stop().finally(() => {
+        if (journals.owner() === userId) journals.close();
+      });
+    };
+  }, [userId]);
+
+  // Back online: everything that waited goes up, in order.
+  useEffect(() => {
+    if (online) uploader.flush();
+  }, [online]);
+
+  const heard = useHeard(view?.id ?? null, told);
+  const lines = view ? liveLines(heard, view.notes) : [];
+
+  const api: RecorderApi = {
+    view,
+    lines,
+    catching: view ? !view.paused && catchingUp(view.parts, heard) : false,
+    start: (kind) => {
+      if (!recorder.view()) recorder.start(kind);
+      capture.setStep('record');
+    },
+    pause: () => recorder.pause(),
+    resume: () => recorder.resume(),
+    stop: () => void recorder.stop(),
+    setTitle: (title) => recorder.setTitle(title),
+    addNote: (text) => recorder.addNote(text),
+    dismissNotice: () => recorder.dismissNotice(),
+  };
+
+  return <RecorderContext value={api}>{children}</RecorderContext>;
+}
+
+/** The id of the recording being made, or null. Unlike `useRecorder().view` it changes only when a recording starts or ends. */
+export function useRecordingId(): string | null {
+  return useSyncExternalStore(recorder.subscribe, recorder.activeId);
+}
+
+export function useRecorder(): RecorderApi {
+  const api = use(RecorderContext);
+  if (!api) throw new Error('useRecorder must be used inside RecorderProvider');
+  return api;
+}

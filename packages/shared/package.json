@@ -15,6 +15,7 @@
     "./dates": "./src/dates.ts",
     "./items": "./src/items.ts",
     "./links": "./src/links.ts",
+    "./recording": "./src/recording.ts",
     "./fake-links": "./src/fake-links.ts",
     "./triage": "./src/triage.ts",
     "./understand": "./src/understand.ts",

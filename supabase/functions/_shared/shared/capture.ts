@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { CAPTURE_TYPES, isLinkType } from './items.ts';
 import { LINK_TYPES, MAX_URL_CHARS, parseLink } from './links.ts';
+import { MAX_OVERLAP_SECONDS, MAX_RECORDING_SECONDS, MAX_SEGMENT_SECONDS, RECORDING_SLACK_SECONDS } from './recording.ts';
 import type { TriageResult } from './triage.ts';
 
 /** PRD section 14: 25 MB per image or PDF. The storage bucket enforces the same limit. */
@@ -78,8 +79,61 @@ const Refile = z.object({ action: z.literal('refile'), area_id: z.uuid(), item_i
 /** Sent by the share card when its two seconds run out: the Areas left selected and the note typed. */
 const ShareSettle = z.object({ action: z.literal('share_settle'), id: z.uuid(), area_ids: z.array(z.uuid()).max(3), note: z.string().max(MAX_CONTEXT_NOTE_CHARS).nullable() });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle]);
+/** PRD 6.3: the title on the recorder, which is the save's title until Scribe is asked for another. */
+export const MAX_RECORDING_TITLE_CHARS = 120;
+const RecordingTitle = z.string().trim().min(1).max(MAX_RECORDING_TITLE_CHARS);
+const LATEST_SECOND = MAX_RECORDING_SECONDS + RECORDING_SLACK_SECONDS;
+
+/** The recorder opened: makes the save, in the `recording` state, so its segments have something to belong to. */
+const RecordStart = z.object({
+  action: z.literal('record_start'),
+  /** Made on the phone, so a start sent twice makes one recording. */
+  id: z.uuid(),
+  captured_at: z.iso.datetime(),
+  timezone: z.string().min(1).max(64),
+  title: RecordingTitle,
+  title_edited: z.boolean().optional(),
+});
+
+/**
+ * One segment's audio is in storage. Times are seconds on the recording's own clock, which stops
+ * while it is paused. Where the file is kept is worked out by the server, never sent.
+ */
+const RecordSegment = z
+  .object({
+    action: z.literal('segment'),
+    id: z.uuid(),
+    ord: z.number().int().min(0).max(2000),
+    t_start: z.number().min(0).max(LATEST_SECOND),
+    t_end: z.number().positive().max(LATEST_SECOND + MAX_SEGMENT_SECONDS),
+    /** How much of the segment before is heard again at the start of this one. */
+    overlap: z.number().min(0).max(MAX_OVERLAP_SECONDS),
+    /** How long the microphone was taken away just before this segment. */
+    gap: z.number().min(0).max(24 * 60 * 60),
+  })
+  .superRefine((value, context) => {
+    if (value.t_end <= value.t_start) context.addIssue({ code: 'custom', path: ['t_end'], message: 'a segment ends after it starts' });
+    else if (value.t_end - value.t_start > MAX_SEGMENT_SECONDS) context.addIssue({ code: 'custom', path: ['t_end'], message: 'a segment is at most three minutes' });
+  });
+
+/** Stop and save, or the app coming back after it was killed mid-recording (`recovered`). */
+const RecordStop = z.object({
+  action: z.literal('record_stop'),
+  id: z.uuid(),
+  duration_seconds: z.number().min(0).max(LATEST_SECOND),
+  title: RecordingTitle,
+  title_edited: z.boolean(),
+  recovered: z.boolean().optional(),
+});
+
+/** "Transcribe again": only while the audio is kept. */
+const Retranscribe = z.object({ action: z.literal('retranscribe'), id: z.uuid() });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe]);
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
+export type CaptureRecordStart = z.infer<typeof RecordStart>;
+export type CaptureRecordSegment = z.infer<typeof RecordSegment>;
+export type CaptureRecordStop = z.infer<typeof RecordStop>;
 export type CaptureCreate = z.infer<typeof Create>;
 export type CaptureShareSettle = z.infer<typeof ShareSettle>;
 
@@ -97,6 +151,9 @@ export type CaptureResponse = {
   duplicate?: true;
 };
 
+export type RecordStartResponse = { id: string; status: 'recording'; duplicate?: true };
+export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' | 'failed'; duplicate?: true };
+export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
 export type CoverResponse = { area_id: string; status: 'painting' };

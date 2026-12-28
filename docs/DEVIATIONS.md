@@ -748,6 +748,154 @@ On his iPhone, with a build signed for it:
 - Playing and seeking over mobile data, and Instagram's embed for a reel from a private or restricted account.
 - VoiceOver on the card (the Done button in place of the two-second bar).
 
+## M6 Recording
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17) | The recorder's states, the notices, the "Recording…" row, the recovered banner, the audio bar and the microphone question were listed as missing | Boards exist for all of them (Recorder · live, · paused, · minimized, · minimized and paused; four notices; Area list · Recording…; After stopping · Reading…; Recovered after a crash; Transcript · with your note, · audio expired; Permission · Microphone), and the app follows them |
+| Recorder | Clock, waveform, Pause, Stop, a note field, the transcript | The same, as a sheet: title field, "Live" / "Paused" with its dot, a 34 pt clock, the waveform (still when paused), "Transcript so far" with timed lines and "Your note" lines in the accent colour, "Catching up…", "Type a note" with an Add chip, and Pause / Resume, Stop and save, Minimize |
+| Minimized | A pill | A glass pill at the right above the tab bar: dot, clock, a small waveform; "Paused 48:12" when paused. Toasts and cards sit higher while it shows |
+| Notices | Background, interruption, no signal, low battery, low storage, battery cost | Four are drawn and used word for word: "Still recording. Scribe keeps listening in the background.", "Paused for a call at 32:10. Recording again.", "No signal. Saving on this iPhone, will catch up.", "20% battery left." The other two are not drawn (see "For Perce to confirm") |
+| Default names | "Recording Dec 28" | The same, and "Voice note, Dec 28" for the Voice note tile (the design's saved name) |
+| Small labels ("TRANSCRIPT SO FAR", "YOUR NOTE") | — | The boards draw them in capitals. The app uses the sentence-case label that replaced capitals everywhere after Perce's phone test of M3 |
+
+### Decisions taken with Perce before the build (28 Dec 2026)
+
+1. **Claude merges the M6 pull request** once CI, the full screen-test suite, the hand walkthrough and the hosted acceptance run pass. Perce runs the 2-hour test on his iPhone afterwards, from the list at the end of this section.
+2. **Deploy and run on hosted:** push the migration, deploy `capture`, deploy the `segment` and `sweeper` Lambdas with SAM, and run a synthetic 2-hour recording on the real models.
+3. **The "Recording…" row appears after the first minute**, in the Area Scribe picks from that minute's words. Before that the recording is in Files only.
+4. **A spoken count may be played through the Mac's speakers** to measure the cuts between segments on the simulator.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The recorder is two `expo-audio` recorders that take turns (mono AAC, 64 kbit/s, about 29 MB an hour). The next one starts one second before the current one stops, so every cut is an overlap and never a gap. Measured on the simulator against a spoken count: 1.04, 1.06 and 1.11 s of shared audio at three cuts in a row. | PRD risk 4. One recorder that is stopped and started again loses a fraction of a second at every cut. The PRD's fallback (raw PCM cut in JavaScript) was not needed. |
+| 2 | The stitcher removes the words the two segments share. It allows the last word or two of the earlier segment to differ (a word cut in half is heard wrongly) when at least two words before them match. `recording_segments.overlap_seconds` records what the phone measured. | The repeated second would otherwise appear twice in the transcript. |
+| 3 | The transcription model is `gpt-transcribe`, which returns plain text without times. A line's time is worked out from where its words fall inside its one-minute segment, so it is right to within a few seconds. | The model ID was checked against the provider's documentation at the start of the milestone and lives only in `packages/shared/src/models.ts`. |
+| 4 | Each segment is uploaded to the private `audio` bucket at `{user}/{item}/seg-0007.m4a`, then announced to `capture` (`segment`), which checks the file is there, writes the row with the server key and queues the `segment` job. The app can read its own segments and never write them. | PRD 7.3. The storage policies check the first folder of the path. |
+| 5 | `capture` has four new actions: `record_start`, `segment`, `record_stop` and `retranscribe`. A segment for a recording that was already stopped is refused (409), as is one whose file is missing (409). The share card's token is refused on all four (403). Another person's recording answers 404. | The token can only make a link save (M5). |
+| 6 | The `segment` worker is a plain Lambda started by the dispatcher (asynchronous invoke, two retries by Lambda itself). It claims the row, sends the last sentence of the segment before it as context, and writes the text or the reason it failed. After the first segment only, it picks the Area when the triage is confident. | A segment is one short call; a durable workflow per minute of audio would cost more than it protects. |
+| 7 | Stop queues one `ingest` for the whole recording. Its first stage waits for segments still on their way (durable timer, 15 s, up to 8 times), transcribes any that failed or never started, and stitches. A minute that still has no words becomes the line "A minute here could not be transcribed." | The transcript must be complete before it is read, and a late segment must not hold the recording for ever. |
+| 8 | A long transcript is chaptered in windows of about 24,000 characters by the small model, and the summary and article are written from the chapters. The typed notes are given to the model as input with their times. | A two-hour lecture does not fit comfortably in one request, and its chapters come out better from the part they describe. |
+| 9 | The transcript's lines are kept in `raw_text` with their times, as for a video (M5); typed notes are not in it. The view merges `recording_notes` into the lines by time. | Notes stay the person's own rows and survive "Transcribe again". |
+| 10 | Replay chains the segment files behind the same playback interface as a video: a time maps to a segment and an offset, and the next file starts after the second it shares with the one before. Each file is fetched through a short-lived signed link. | There is no single audio file to play. |
+| 11 | "Transcribe again" (`retranscribe`) marks every segment to be done again and runs the same `ingest`. It is refused once the audio is gone (409). | PRD 7.5. |
+| 12 | The `sweeper` Lambda runs daily at 09:15 UTC. It deletes the audio of recordings past `audio_delete_after` and sets `audio_deleted_at`; the transcript and the notes stay. It also closes recordings that were started and never stopped for 48 hours, as recovered. | PRD 3 and 8.4. Purging soft-deleted rows and orphaned files waits for M9, with account deletion. |
+| 13 | iOS tells JavaScript nothing about an interruption. The recorder notices one by watching its own status: time passes and the file does not grow for two seconds. It then closes the segment, waits for the microphone, starts a new segment and records how long it was away (`gap_seconds`). | `expo-audio` has no interruption event for a recorder. A small native listener was the other choice; this needed no native code. |
+| 14 | What was recorded is written to a journal on the phone (MMKV) as each segment closes: the item, the segments and whether each was sent. On the next launch a recording with no live recorder is finished from the journal: its closed segments are uploaded and `record_stop` is sent with `recovered`. The segment that was open at the kill is dropped. | PRD "killing the app mid-recording loses at most the open segment". |
+| 15 | Uploads go one at a time in order, with retries, and Stop is only sent after every segment before it. With no connection they wait on the phone. | The server must never see a stop before the audio it covers. |
+| 16 | Pausing closes the open segment, so a paused recording has nothing unsaved. | A pause can last an hour; the audio before it should not wait for the next cut. |
+| 17 | New columns: `items.recovered_seconds`, `items.audio_deleted_at`, `recording_segments.overlap_seconds`, `gap_seconds`, `attempts`, `error`; status `recording` on `items`; a check that a typed note is not blank; two small partial indexes for the sweeper; `bump_recording` (server role only), which counts recorded seconds per day. No new table and no new policy. | The tables and their row-level security have been there since M0. The daily limit itself is M9. |
+| 18 | Test builds (`EXPO_PUBLIC_E2E=1`) use a stand-in microphone (a stored clip per segment, 5-second segments) and two switches in the recorder, "Test: offline" and "Test: call". The stand-in model writes fixed lines per segment ("Part 3. … That closes minute 3 of the lecture."). | Maestro cannot speak, cut the network or make a call. Release builds have none of it. |
+| 19 | The `demo` library's two seeded recordings ("Lecture 15: Reserve design", 2 h 10 min, with notes; "Coach’s halftime notes", audio expired) share one minute of sample audio for every segment. | The boards' content, without 130 MB of audio in the repository. |
+| 20 | New packages: `expo-audio` (with background recording on) and `expo-battery`. The microphone text in `app.json` now names recording. | A new development build is needed. |
+
+### For Perce to confirm (visible choices made in M6)
+
+No board settles these. Each is small; say the word and I will change it.
+
+1. **Messages not on a board:** "This iPhone is almost full. Recording may stop." (under 200 MB free), "Long recordings use more battery." (once, after 30 minutes), the toast "Stopped at 6 hours, the longest one recording can be.", "Microphone is off for Scribe · Turn it on in Settings to record. · Open Settings", "Nothing was recorded.", "Scribe heard no speech in this recording.", "Stop recording to play this.", "Couldn’t start that. Try again.", and in a transcript "Recording was interrupted here for 4 sec." and "A minute here could not be transcribed."
+2. **A tap on the name Scribe gave a recording selects all of it**, so typing replaces it. After the first edit a tap puts the caret where the finger is.
+3. **While a field in the recorder has focus** the waveform is hidden and the transcript box is shorter, so the sheet still fits above the keyboard. A tap on a blank part of the sheet, or Return in an empty note field, puts the keyboard away.
+4. **A toast, the after-capture card and the pill rise above a transcript's bar**: by 96 pt over the audio bar and 76 pt over a video's bar. The board draws 76 for both; the audio bar is taller because of its second line.
+5. **Notices show inside the recorder only.** With the recorder minimized the pill does not change; the notice is there when the recorder is opened again.
+6. **A recording's tile** in a list is the waveform symbol on a plain tile. The seeded recordings carry a drawn purple waveform, as the boards do.
+7. **A recording's Original** (from the article) opens its transcript.
+8. **The Files row of a live recording** reads "Recording…" where the others have their date and length.
+9. **A recording that is still being read after Stop** shows the usual "Reading…" row; one that was cut off shows "Recovered up to 2:01." above its title once it is read.
+10. **A repeated word at a minute's edge.** With real speech, up to a second can be written twice where two segments meet, when the model writes it differently the two times (seen in a spoken count: "sixty" then "60"). Nothing is dropped. Removing it for good needs word times from the transcription model, which the one the PRD names does not give; say if a different model or a longer overlap is worth trying.
+
+### Walked by hand on the simulator (28 and 29 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack, the `walk` account, the real microphone, with the stand-in model (it writes its own lines whatever was said). A spoken count was played through the Mac's speakers. Screenshots are in `docs/walkthrough/m6/`.
+
+- **Starting.** + then Record opened the recorder with "Recording Dec 29"; Voice note opened it with "Voice note, Dec 29". Two taps each.
+- **Typing.** A tap on the title selected it and "Office hours" replaced it. A note typed and sent with Return appeared at once as "0:21 · Your note · Bring the problem set to office hours", and the field was ready for the next one.
+- **Minimize.** The pill showed on Ask, Areas and a transcript ("0:07" with its waveform; "Paused 0:14" when paused) and opened the recorder again.
+- **Locked.** With the simulator locked for over a minute the first segment (0:00 to 1:01) arrived and was transcribed. Back in the app: "Still recording. Scribe keeps listening in the background.", gone at a tap.
+- **The first minute.** "Transcript so far" filled about a minute behind, with times. The "Recording…" row appeared at the top of School with the name and the clock, and opened the recorder. In Files the row read "Recording…".
+- **Pause.** Grey dot, "Paused", a still waveform, Resume. The segment open at the pause was closed and sent.
+- **Stop and save.** The card "Saved to 🎓 School · Recording · just now", a "Reading…" row, then the save. It opened as a transcript: summary, key points, chapters, timed lines, the note in its place, and the bar "0:00 / 3:27 · Audio is deleted on Jan 5 · Transcribe again".
+- **Replay.** Play ran across two cuts without a stumble and stopped at the end; a chapter moved it to 2:43. "Transcribe again" showed "Transcribing again. This takes a few minutes." above the bar and the text came back.
+- **The cuts, measured.** The five segments of that recording were lined up against the count that was played: 1,045 ms, 1,057 ms and 1,108 ms of shared audio at the three ordinary cuts (the fourth is the pause). No cut lost any audio.
+- **Killed.** `simctl terminate` at about 2:35 of a recording. On the next launch the two closed segments were already on the server, and the save was finished as "Recovered up to 2:01." with its note at 0:21. What was lost is the open segment, about half a minute.
+- **Seeded recordings.** "Lecture 15: Reserve design" opens with its notes and a 2:10:00 bar; "Coach’s halftime notes" shows the "Transcript only" pill and no bar.
+- **Accessibility.** With Increase Contrast, Reduce Transparency and Reduce Motion on, the recorder, the pill, "Transcript only" and the card are solid with an outline; the dot does not pulse.
+
+On the test build (Release, stand-in microphone), driven the same way: "No signal. Saving on this iPhone, will catch up." with "Catching up…" while segments wait, and "Paused for a call at 0:33. Recording again." after the stand-in call, with "Recording was interrupted here for 4 sec." in the saved transcript.
+
+Found and fixed on the way:
+
+- **The recorder's time column was too narrow**, so a line's time wrapped.
+- **"Transcribing again" covered the audio bar.** Toasts, cards and the pill now rise above a transcript's bar (`src/lib/foot-bar.ts`).
+- **A note sent with Return straight after the last letter lost its last words** ("Bring the pro"). Return now takes the text from the field itself.
+- **A tap on the default title put the caret in the middle of it**, so typing went into the old name. The name is now selected once the field has focus.
+- **The keyboard stayed up** after a tap away from a field in the recorder.
+- **Resume had a play triangle.** The board draws the record symbol.
+- **The recorder's two small labels were in capitals**, against the sentence-case rule from M3's phone test.
+
+Not checked on the simulator: a real phone call, real airplane mode, battery and storage warnings (each has unit tests), and what is listed under "Only Perce can check".
+
+### Found by the screen tests (Maestro, Release build)
+
+Seven new flows (57 to 63, tag `recording`; 57 is in the smoke set): the microphone question, the recorder, a note, Stop and the transcript with the note; pause, the pill on every tab, the "Recording…" row and Files; offline and catching up, with Stop while offline; an interruption and its gap line; a kill and "Recovered up to"; the audio bar, a chapter seek, "Transcribe again" and "Transcript only"; and a voice note.
+
+- Maestro's `hideKeyboard` swipes across the middle of the screen on iOS and pressed Stop and save. The flows end typing with Return.
+- A row with a spoken name is one element whose text is that name, so the live row is read as "Recording, CS 124 lecture, 0:14" and "Recording, CS 124 lecture, Paused · 0:14".
+- A row under the floating "Ask about …" pill does not get the tap; flow 62 brings the row clear first.
+- The test sheet's offline switch closes the sheet when it turns the connection back on; flow 59 does not close it a second time.
+- After a relaunch the Ask field has focus and the keyboard hides the tab bar; flow 61 taps the greeting first, as the sign-in step does.
+- The whole suite once, on three simulators: 62 of 63 flows passed in 16 min 35 s. Flow 60 failed, and the fault was in the flow: by then the account held the recordings of flows 57 and 59, and "Recording …, A short recording" opened one of those. Flows 57, 59, 60 and 61 now type their own title and look for it; flow 60 waits for the newest line, not "Part 1", which the box has scrolled past by then, and gives the scroll to the gap line the 90 s the other flows have. All four pass.
+
+### Compared with the design (29 Dec 2026)
+
+The design link was re-read at the end of the build. It is still at version `1798356495-999a`, the version the plan was written from.
+
+The recording boards were drawn at 393 × 852 from the design's own files and set beside the simulator: Recorder · live, · paused, · minimized, · minimized and paused, Notice · left the app, · after a call, Area list · Recording…, After stopping · Reading…, Recovered after a crash, Transcript · with your note, · audio expired, and Permission · Microphone. Nothing in the design was edited.
+
+They match in layout and copy. What differs:
+
+- The two small labels are in sentence case (see the first table).
+- The transcript box holds what the stand-in model wrote, in longer lines than the board's.
+- A real recording's tile is the waveform symbol; the board's is a drawn waveform (item 6 under "For Perce to confirm").
+- Toasts sit 96 pt above the audio bar, not 76 (item 4).
+
+### Run on the hosted project with the real models (29 Dec 2026)
+
+Before the pull request, as agreed: `supabase db push --remote --dry-run` listed only `m6_recording`, which was then pushed; `capture` was deployed; the workers were deployed with SAM (`sam validate --lint` clean; the `aws login` session of M5 was still good). New on AWS: `scribe-segment`, `scribe-sweeper` and its daily schedule `scribe-sweeper-daily`. Then `node scripts/acceptance-m6.mjs` ran against the hosted project. Its speech is synthetic (`fixtures/m6/`), sent as real audio files through the real `capture` function, queue, Lambdas and models.
+
+| Check | Result |
+| --- | --- |
+| A recording cut off after three segments | Recovered: 44 of 44 s, 3 timed lines, all 45 counted numbers present and none twice at the overlaps, the typed note at 15 s. A segment with no file is refused (409 `audio_missing`), and so is one sent after Stop (409 `closed`) |
+| Who can reach it | The owner plays the audio through a signed address (200) and cannot write a segment row (403). The capture token is refused on all four recording actions (403) |
+| The 2-hour recording | 120 segments taken, none refused, 20 of them sent late and out of order as the airplane-mode stretch. An Area was picked while it was still recording. Ready 6 min 23 s after the first call: 7,200 s long, a 2-paragraph summary, 6 chapters in time order (the last at 1:40:00), 120 of 120 minutes transcribed once and in order, the 5 typed notes at their times, and Ask finds it |
+| Transcribe again | Rewrites the text; a second tap while it runs starts nothing |
+| After seven days | `scribe-sweeper`, run once by hand on a recording dated into the past, deleted its audio: the files are gone, the transcript stays, "Transcribe again" answers 409 `audio_gone`. A recording inside its seven days kept its audio |
+| The simulator's own microphone | The five segments of the spoken count recorded on the simulator (3 min 26 s, with one pause) were sent through the same path. Nothing was lost at any cut. See below |
+| `npm run roundtrip` | Passed against the new workers (7 s) |
+| `supabase db advisors --remote` | One warning, not from M6: leaked-password protection is off in Auth (a dashboard setting) |
+| IAM policies in `workers/template.yaml` | The three that changed or are new (dispatch, segment, sweeper) were checked with IAM Access Analyzer: no findings |
+
+**A word cut by a segment's edge can be written twice.** Two segments share one second of sound, and the words in it are removed from the second one when they read the same. With the real model and the real microphone they did not always read the same. Of the three cuts in the spoken count, one was joined cleanly ("… 114, 115." then "116, 117 …"). At the other two the same number is there twice in different writing: "fifty-nine, sixty, sixty." then "60, 61", and "152, 153," then "Fifty-three, one hundred fifty-four". The model wrote one minute in words and the next in digits, and it wrote the cut half of a number as a number of its own. So up to a second of speech can be repeated at a minute's edge; none is dropped. The model returns plain text without word times, so the repeat cannot be told from two honest mentions by the text alone. Left as it is; item 10 under "For Perce to confirm".
+
+Not run on hosted: the checks that need a second signed-in person (they pass on the local stack and in pgTAP), and anything on a phone. The Release test build and the hand walk used the local stack; I do not type the acceptance account's password into a build that talks to the hosted project.
+
+### Only Perce can check
+
+On his iPhone, with a build signed for it (a new development build is needed: `expo-audio` and background recording are native):
+
+1. **The PRD's line.** Record for 2 hours with the phone locked. Somewhere in the middle turn on airplane mode for ten minutes, then off. Type three or four notes on the way. After Stop the save should open as a complete transcript with chapters and the notes at their times, and the audio should play through the airplane-mode stretch.
+2. **A real call** during a recording: the recorder should pause, go on by itself after the call, show "Paused for a call at …. Recording again." and mark the gap in the transcript. The same with Siri or another app that takes the microphone.
+3. **Kill** the app from the app switcher mid-recording, open it again: the save should say "Recovered up to …" and lack at most the last minute.
+4. **Battery and heat** over the 2 hours, and whether iOS keeps the recording alive when memory is short (other heavy apps open).
+5. **The orange microphone dot and the lock screen** while recording in the background: nothing in Scribe draws them; they are iOS's.
+6. **Low battery and low storage** notices ("20% battery left.", "This iPhone is almost full. Recording may stop."), and the note about battery after 30 minutes.
+7. **Audio through AirPods or a wired microphone**, and a recording started with the phone on silent.
+8. **VoiceOver** on the recorder: the clock is read as "Recorded 12:40", and each notice is a button that dismisses itself.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

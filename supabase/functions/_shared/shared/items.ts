@@ -9,7 +9,8 @@ export type ItemType = (typeof ITEM_TYPES)[number];
 export const CAPTURE_TYPES = ['screenshot', 'photo', 'document', 'note', 'chat', 'reel', 'video', 'article'] as const;
 export type CaptureType = (typeof CAPTURE_TYPES)[number];
 
-export const ITEM_STATUSES = ['queued', 'extracting', 'understanding', 'embedding', 'ready', 'failed'] as const;
+/** `recording` is a recording still being made: its segments arrive one by one and nothing reads it yet. */
+export const ITEM_STATUSES = ['recording', 'queued', 'extracting', 'understanding', 'embedding', 'ready', 'failed'] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 /** The views the pipeline can choose. The rest (follow-along, deck) arrive with their milestones. */

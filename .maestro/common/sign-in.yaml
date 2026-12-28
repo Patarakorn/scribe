@@ -2,6 +2,7 @@
 # The account is named at launch and test builds sign in by themselves (src/lib/e2e-sign-in.ts): typing
 # it took 15 seconds in every flow. Flows 01 and 02 are the test of the sign-in screen itself.
 # Camera access starts unasked, so the app's own question is shown the first time (flow 12).
+# The microphone is allowed, so Record opens the recorder at once; flow 57 is the test of its question.
 # Notifications are allowed: test builds ask about them only from Profile (flow 48), and there the
 # system's own question is answered for the flow.
 appId: com.percemato.scribe
@@ -13,6 +14,7 @@ appId: com.percemato.scribe
       e2eAccount: owner
     permissions:
       camera: unset
+      microphone: allow
       notifications: allow
 - assertVisible: 'explore your memory'
 - tapOn: 'explore your memory'

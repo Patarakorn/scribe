@@ -10,6 +10,7 @@ export * from './files.ts';
 export * from './items.ts';
 export * from './jobs.ts';
 export * from './links.ts';
+export * from './recording.ts';
 export * from './models.ts';
 export * from './refile.ts';
 export * from './reminder-labels.ts';

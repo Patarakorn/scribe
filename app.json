@@ -76,11 +76,18 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Scribe uses the microphone when you dictate a question.",
+          "microphonePermission": "Scribe uses the microphone to record lectures, meetings and voice notes, and when you dictate a question.",
           "speechRecognitionPermission": "Scribe turns what you say into text on this iPhone."
         }
       ],
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Scribe uses the microphone to record lectures, meetings and voice notes, and when you dictate a question.",
+          "enableBackgroundRecording": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

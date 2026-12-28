@@ -25,9 +25,10 @@ export const ENV: Record<string, string> = {
 };
 
 type Row = Record<string, unknown>;
-const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices']);
+// recording_segments is read by its owner and written by the server only, so it is not in this list.
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes']);
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
-const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'], areas: ['id'] };
+const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'], areas: ['id'], recording_segments: ['item_id', 'ord'] };
 
 const area = (n: number, user: string, name: string, emoji: string): Row => ({
   id: `a000000${n}-0000-4000-8000-000000000000`,
@@ -67,6 +68,8 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     devices: [],
     job_log: [],
     usage_daily: [],
+    recording_segments: [],
+    recording_notes: [],
   };
   const files = new Set<string>();
   const calls: { request: Request; body: string }[] = [];
@@ -127,6 +130,15 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       const row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
       if (row) row.captures = (row.captures as number) + args.p_captures;
       else tables.usage_daily.push({ user_id: args.p_user_id, day: args.p_day, captures: args.p_captures });
+      return new Response(null, { status: 204 });
+    }
+
+    if (name === 'rpc/bump_recording') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_seconds: number };
+      const row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (row) row.recording_seconds = ((row.recording_seconds as number | undefined) ?? 0) + args.p_seconds;
+      else tables.usage_daily.push({ user_id: args.p_user_id, day: args.p_day, captures: 0, recording_seconds: args.p_seconds });
       return new Response(null, { status: 204 });
     }
 

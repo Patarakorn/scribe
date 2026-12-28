@@ -39,6 +39,14 @@ const shapes = {
   ),
   menu: <Path d="M5 8h14M5 12h14M5 16h9" />,
   x: <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  phone: <Path d="M6 4.5h3l1.5 4-2 1.5a10 10 0 0 0 5.5 5.5l1.5-2 4 1.5v3a1.5 1.5 0 0 1-1.5 1.5A14.5 14.5 0 0 1 4.5 6 1.5 1.5 0 0 1 6 4.5z" />,
+  battery: (
+    <>
+      <Rect x={3.5} y={8} width={15} height={8} rx={2.5} />
+      <Path d="M21 11v2M6.5 11v2" />
+    </>
+  ),
+  noSignal: <Path d="M5 18v-2M9.5 18v-5M14 18v-8M18.5 18V6M4 4l16 16" />,
   mic: (
     <>
       <Rect x={9} y={3.5} width={6} height={11} rx={3} />

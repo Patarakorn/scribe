@@ -9,6 +9,7 @@ export * from './files';
 export * from './items';
 export * from './jobs';
 export * from './links';
+export * from './recording';
 export * from './models';
 export * from './refile';
 export * from './reminder-labels';

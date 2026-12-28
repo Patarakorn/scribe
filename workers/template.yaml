@@ -3,7 +3,8 @@ Transform: AWS::Serverless-2016-10-31
 Description: >-
   Scribe workers. The one boundary between Supabase and AWS: Edge Functions send jobs to
   the scribe-jobs queue, a dispatcher starts one named durable execution per job, and the
-  durable ingest function writes the result back to Supabase over HTTPS.
+  durable ingest function writes the result back to Supabase over HTTPS. A recording's
+  minute goes to the plain segment function, and a daily sweeper deletes week-old audio.
 
 Globals:
   Function:
@@ -115,6 +116,7 @@ Resources:
       Environment:
         Variables:
           INGEST_FUNCTION_ARN: !Ref IngestFunction.Alias
+          SEGMENT_FUNCTION_ARN: !GetAtt SegmentFunction.Arn
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -122,6 +124,10 @@ Resources:
               Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !Ref IngestFunction.Alias
+            - Sid: StartSegmentTranscriptions
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt SegmentFunction.Arn
       Events:
         Jobs:
           Type: SQS
@@ -153,7 +159,7 @@ Resources:
         Sourcemap: false
     Properties:
       FunctionName: scribe-ingest
-      Description: Durable ingest pipeline. Reads each save (extract, understand, embed) and answers the round-trip ping.
+      Description: Durable ingest pipeline. Reads each save (extract, understand, embed), transcribes a recording again, and answers the round-trip ping.
       CodeUri: src/
       Handler: ingest.handler
       # One invocation runs one stage at a time. Reading a long PDF with a model is the slowest
@@ -195,6 +201,133 @@ Resources:
                     - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
                     - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
                     - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supadata-api-key
+
+  # ------------------------------------------------------------------ segment (standard Lambda)
+  SegmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/scribe-segment
+      RetentionInDays: 14
+
+  SegmentFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - segment.ts
+        Format: cjs
+        Target: es2023
+        Minify: false
+        Sourcemap: false
+    Properties:
+      FunctionName: scribe-segment
+      Description: Transcribes one minute of a recording while it is still being made.
+      CodeUri: src/
+      Handler: segment.handler
+      # One minute of speech is one model call; three minutes is the longest segment the app sends.
+      Timeout: 120
+      MemorySize: 512
+      LoggingConfig:
+        LogGroup: !Ref SegmentLogGroup
+      # The dispatcher invokes it asynchronously, so Lambda runs a failed minute again by itself.
+      # With the first try that is three, which is where the segment gives up and ingest takes over.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 2
+        MaximumEventAgeInSeconds: 3600
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadSupabaseConfig
+              Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:GetParameters
+              Resource:
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-url
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
+            - Sid: DecryptScribeSecrets
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+                  kms:EncryptionContext:PARAMETER_ARN:
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
+
+  # ------------------------------------------------------------------ sweeper (standard Lambda, daily)
+  SweeperLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/scribe-sweeper
+      RetentionInDays: 14
+
+  SweeperFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - sweeper.ts
+        Format: cjs
+        Target: es2023
+        Minify: false
+        Sourcemap: false
+    Properties:
+      FunctionName: scribe-sweeper
+      Description: Once a day, deletes recordings' audio past seven days and closes recordings that were never stopped.
+      CodeUri: src/
+      Handler: sweeper.handler
+      Timeout: 300
+      LoggingConfig:
+        LogGroup: !Ref SweeperLogGroup
+      Environment:
+        Variables:
+          INGEST_FUNCTION_ARN: !Ref IngestFunction.Alias
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadSupabaseConfig
+              Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:GetParameters
+              Resource:
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-url
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+            - Sid: DecryptScribeSecrets
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+                  kms:EncryptionContext:PARAMETER_ARN:
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
+            # A recording nobody stopped is closed and read like any other.
+            - Sid: StartIngestExecutions
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Ref IngestFunction.Alias
+      Events:
+        Daily:
+          Type: ScheduleV2
+          Properties:
+            Name: scribe-sweeper-daily
+            Description: Runs the Scribe sweeper once a day.
+            # 09:15 UTC: the small hours across the Americas.
+            ScheduleExpression: cron(15 9 * * ? *)
+            ScheduleExpressionTimezone: UTC
+            RetryPolicy:
+              MaximumRetryAttempts: 2
+              MaximumEventAgeInSeconds: 3600
 
   # ------------------------------------------------------------------ the Edge Functions' identity
   # May send to scribe-jobs and nothing else. The access key is created by CLI at deploy time and
@@ -238,6 +371,12 @@ Outputs:
   IngestAliasArn:
     Description: Qualified ARN the dispatcher invokes
     Value: !Ref IngestFunction.Alias
+  SegmentFunctionName:
+    Description: Transcribes one segment of a recording
+    Value: !Ref SegmentFunction
+  SweeperFunctionName:
+    Description: Daily sweeper
+    Value: !Ref SweeperFunction
   EdgeSenderUserName:
     Description: IAM user whose access key the Edge Functions sign with
     Value: !Ref EdgeSenderUser

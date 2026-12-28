@@ -1,0 +1,58 @@
+appId: com.percemato.scribe
+name: 61-recording-recovery
+tags:
+  - recording
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+
+# Its own title, so the row found afterwards is this recording and not one an earlier flow left.
+- tapOn:
+    id: recorder-title
+- inputText: 'Class before the crash'
+- pressKey: Enter
+- tapOn:
+    id: recorder-note-input
+- inputText: 'Typed before the crash'
+- tapOn:
+    id: recorder-note-add
+- extendedWaitUntil:
+    visible: 'That closes minute ([2-9]|\d\d) of the lecture\.'
+    timeout: 40000
+
+# The app is killed mid-recording. Everything up to the last closed segment is still there.
+- stopApp
+- launchApp
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- assertVisible:
+    id: capture-button
+- assertNotVisible:
+    id: recording-pill
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Class before the crash, A short recording, transcribed\..*'
+    timeout: 60000
+- tapOn: 'Class before the crash, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: recovered-banner
+    text: 'Recovered up to 0:\d\d\.'
+- scrollUntilVisible:
+    element: 'Part 2\..*'
+    direction: DOWN
+    timeout: 60000
+    speed: 60
+- scrollUntilVisible:
+    element: 'Typed before the crash'
+    direction: DOWN
+    timeout: 90000
+    speed: 60

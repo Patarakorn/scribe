@@ -44,7 +44,28 @@ export const RewriteJob = z.object({
 });
 export type RewriteJob = z.infer<typeof RewriteJob>;
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob]);
+/** Transcribes one segment of a recording while it is still being made (PRD 7.3). */
+export const SegmentJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('segment'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+  ord: z.number().int().min(0),
+});
+export type SegmentJob = z.infer<typeof SegmentJob>;
+
+/** "Transcribe again": every segment of a finished recording, then its page. */
+export const RetranscribeJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('retranscribe'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type RetranscribeJob = z.infer<typeof RetranscribeJob>;
+
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };

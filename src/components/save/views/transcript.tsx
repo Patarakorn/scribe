@@ -1,5 +1,6 @@
 import { clockLabel } from '@scribe/shared/links';
 import type { TranscriptData } from '@scribe/shared/understand';
+import { NO_SPEECH } from '@scribe/shared/recording';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -14,24 +15,33 @@ import { savePicture } from '@/components/save/original';
 import { Label, Picture, tabular } from '@/components/save/parts';
 import { Player, usePlayback } from '@/components/save/playback';
 import { serif } from '@/lib/fonts';
+import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import type { AreaRow } from '@/lib/library-logic';
 import { playerHeight } from '@/lib/player-logic';
+import { useReplay } from '@/lib/replay';
+import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
+import { transcribeAgain } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
-import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, type Hit, type Line } from '@/lib/transcript-logic';
+import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
 import { motion } from '@/lib/tokens';
+import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
+import { useToast } from '@/providers/toast';
 
 export const TRANSCRIPT_SIDE = 20;
 /** The search bar sits under the glass bar; the page starts under both. */
 const SEARCH_TOP = 106;
+/** How far a toast rises to sit above the playback bar (as on the boards) and above the taller audio bar. */
+const PLAYBACK_BAR_LIFT = 76;
+const AUDIO_BAR_LIFT = 96;
 const PAGE_TOP = 166;
 /** A line that is scrolled to lands this far under the top of the screen, clear of the search bar. */
 const LINE_TOP = 190;
 const MARK = 'rgba(157,168,245,0.34)';
 
-type LineRowProps = { line: Line; index: number; hits: readonly Hit[]; current: number; spoken: boolean; onTime: (seconds: number) => void; onPlace: (index: number, y: number) => void };
+type LineRowProps = { line: Line; index: number; hits: readonly Hit[]; current: number; spoken: boolean; onTime?: (seconds: number) => void; onPlace: (index: number, y: number) => void };
 
 /** One moment of the transcript: its time, which plays the video from there, and what is said. */
 function LineRow({ line, index, hits, current, spoken, onTime, onPlace }: LineRowProps) {
@@ -39,15 +49,7 @@ function LineRow({ line, index, hits, current, spoken, onTime, onPlace }: LineRo
   const parts = splitLine(line.text, index, hits, current);
   return (
     <View onLayout={(event) => onPlace(index, event.nativeEvent.layout.y)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-      <Press
-        onPress={() => onTime(line.t)}
-        hitSlop={{ top: 10, bottom: 10, left: 8, right: 4 }}
-        accessibilityRole="button"
-        accessibilityLabel={`Play from ${clockLabel(line.t)}`}
-        testID={`line-time-${line.t}`}
-        style={{ width: 50, paddingTop: 4 }}>
-        <Text style={[tabular, { fontSize: 12.5, fontWeight: spoken ? '600' : '400', color: spoken ? colors.accent : colors.t3 }]}>{clockLabel(line.t)}</Text>
-      </Press>
+      <TimeButton t={line.t} spoken={spoken} onTime={onTime} />
       <Text selectable style={{ flex: 1, minWidth: 0, fontSize: 17, lineHeight: 25.5, color: colors.t1 }} testID={`line-${index}`}>
         {parts.map((part, at) =>
           part.hit ? (
@@ -59,6 +61,45 @@ function LineRow({ line, index, hits, current, spoken, onTime, onPlace }: LineRo
           ),
         )}
       </Text>
+    </View>
+  );
+}
+
+/** A line's time. It plays from there while there is something to play. */
+function TimeButton({ t, spoken, onTime }: { t: number; spoken?: boolean; onTime?: (seconds: number) => void }) {
+  const { colors } = useTheme();
+  const label = <Text style={[tabular, { fontSize: 12.5, fontWeight: spoken ? '600' : '400', color: spoken ? colors.accent : colors.t3 }]}>{clockLabel(t)}</Text>;
+  if (!onTime) return <View style={{ width: 50, paddingTop: 4 }}>{label}</View>;
+  return (
+    <Press onPress={() => onTime(t)} hitSlop={{ top: 10, bottom: 10, left: 8, right: 4 }} accessibilityRole="button" accessibilityLabel={`Play from ${clockLabel(t)}`} testID={`line-time-${t}`} style={{ width: 50, paddingTop: 4 }}>
+      {label}
+    </Press>
+  );
+}
+
+/** A note typed during the recording, where it was typed (PRD 8.2). */
+function NoteRow({ row, onTime }: { row: TranscriptRow; onTime?: (seconds: number) => void }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+      <TimeButton t={row.t} onTime={onTime} />
+      <View style={{ flex: 1, minWidth: 0, paddingTop: 8, paddingHorizontal: 12, paddingBottom: 9, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.soft }}>
+        <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent, marginBottom: 2 }}>Your note</Text>
+        <Text selectable style={{ fontSize: 17, lineHeight: 25.5, color: colors.accent }}>
+          {row.text}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** Where the recording was interrupted, or a minute could not be heard: said quietly, in its place. */
+function GapRow({ row }: { row: TranscriptRow }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+      <TimeButton t={row.t} />
+      <Text style={{ flex: 1, minWidth: 0, fontSize: 14.5, lineHeight: 21, color: colors.t3, paddingTop: 2 }}>{row.text}</Text>
     </View>
   );
 }
@@ -81,7 +122,34 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   const screen = useWindowDimensions();
   const playback = usePlayback();
   const { item } = detail;
+  const toast = useToast();
   const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
+  const rowsShown = useMemo(() => transcriptRows(lines, detail.notes), [lines, detail.notes]);
+
+  // A recording plays its own audio for the seven days it is kept (PRD 8.4); a video plays in its site's player.
+  const recording = item.type === 'recording';
+  const audio = audioState(item, detail.segments.some((clip) => clip.path !== null), new Date());
+  const replay = useReplay(detail.segments, item.duration_seconds, audio === 'kept');
+  const recordingNow = useRecordingId() !== null;
+  // A toast sits above whichever bar floats over the foot of the page (the boards lift it 76 over the playback bar;
+  // the audio bar has a second line).
+  useFootBar(replay ? AUDIO_BAR_LIFT : playback.media ? PLAYBACK_BAR_LIFT : 0);
+  const playAt = recording
+    ? replay
+      ? (seconds: number) => {
+          // The microphone and the speaker are not used together: what plays would be recorded.
+          if (recordingNow) toast.show({ text: 'Stop recording to play this.' });
+          else replay.playAt(seconds);
+        }
+      : undefined
+    : playback.playAt;
+  const again = () => {
+    toast.show({ text: RETRANSCRIBE_TOAST });
+    void transcribeAgain(item.id).then((ok) => {
+      if (!ok) toast.show({ text: 'Couldn’t start that. Try again.' });
+    });
+  };
+  const recovered = recoveredLabel(item.recovered_seconds);
   const [query, setQuery] = useState('');
   const [current, setCurrent] = useState(0);
   const hits = useMemo(() => searchHits(lines, query), [lines, query]);
@@ -125,11 +193,11 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   };
   const openChapter = (start: number) => {
     dismissKeyboard();
-    playback.playAt(start);
+    playAt?.(start);
     reveal(chapterLine(lines, start));
   };
 
-  const spoken = playback.active ? activeLine(lines, playback.current) : -1;
+  const spoken = replay ? (replay.started ? activeLine(lines, replay.position) : -1) : playback.active ? activeLine(lines, playback.current) : -1;
   const length = playback.duration;
   const share = length ? Math.min(100, Math.max(0, (playback.current / length) * 100)) : 0;
   const picture = savePicture(detail);
@@ -146,8 +214,16 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP) + covered, paddingHorizontal: TRANSCRIPT_SIDE, paddingBottom: frame.bottom(playback.media ? 190 : 150) }}>
+        contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP) + covered, paddingHorizontal: TRANSCRIPT_SIDE, paddingBottom: frame.bottom(replay ? 226 : playback.media || audio === 'gone' ? 190 : 150) }}>
         <View onLayout={(event) => (page.current = event.nativeEvent.layout.y)}>
+          {recovered ? (
+            <Glass radius={16} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 16 }}>
+              <Icon name="refresh" small color={colors.accent} />
+              <Text style={{ flex: 1, fontSize: 14.5, color: colors.t1 }} testID="recovered-banner">
+                {recovered}
+              </Text>
+            </Glass>
+          ) : null}
           <Kicker detail={detail} areas={areas} />
           <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 16 }} testID="transcript-headline">
             {item.title}
@@ -206,11 +282,19 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
             <>
               <Label style={{ marginTop: 26, marginBottom: 10 }}>Transcript</Label>
               <View onLayout={(event) => (block.current = event.nativeEvent.layout.y)} style={{ gap: 14 }} testID="transcript-lines">
-                {lines.map((line, index) => (
-                  <LineRow key={`${line.t}-${index}`} line={line} index={index} hits={hits} current={current} spoken={index === spoken} onTime={playback.playAt} onPlace={place} />
-                ))}
+                {rowsShown.map((row) =>
+                  row.kind === 'note' ? (
+                    <NoteRow key={row.key} row={row} onTime={playAt} />
+                  ) : row.kind === 'gap' ? (
+                    <GapRow key={row.key} row={row} />
+                  ) : (
+                    <LineRow key={row.key} line={lines[row.line]} index={row.line} hits={hits} current={current} spoken={row.line === spoken} onTime={playAt} onPlace={place} />
+                  ),
+                )}
               </View>
             </>
+          ) : recording ? (
+            <Text style={{ fontSize: 15.5, lineHeight: 23, color: colors.t3, marginTop: 26 }}>{NO_SPEECH}</Text>
           ) : null}
           <SaveFooter itemId={item.id} side={TRANSCRIPT_SIDE} />
         </View>
@@ -266,6 +350,42 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
           testID="transcript-dock">
           <Player style={{ flex: 1 }} />
         </Animated.View>
+      ) : null}
+
+      {replay ? (
+        <View style={{ position: 'absolute', left: 12, right: 12, bottom: frame.bottom(98) }}>
+          <Glass radius={24} style={{ paddingVertical: 6, paddingLeft: 6, paddingRight: 14 }} testID="audio-bar">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Press
+                onPress={() => (replay.playing || !recordingNow ? replay.toggle() : toast.show({ text: 'Stop recording to play this.' }))}
+                accessibilityRole="button"
+                accessibilityLabel={replay.playing ? 'Pause' : 'Play'}
+                testID={replay.playing ? 'audio-pause' : 'audio-play'}
+                style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={replay.playing ? 'pause' : 'play'} color={colors.t1} />
+              </Press>
+              <View accessible accessibilityLabel={barClock(replay.position, replay.total)} testID="audio-clock" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={[tabular, { fontSize: 12.5, color: colors.t2 }]}>{clockLabel(Math.floor(replay.position))}</Text>
+                <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+                  <View style={{ width: `${replay.total ? Math.min(100, (replay.position / replay.total) * 100) : 0}%`, height: 4, borderRadius: 2, backgroundColor: colors.t1 }} />
+                </View>
+                <Text style={[tabular, { fontSize: 12.5, color: colors.t2 }]}>{clockLabel(Math.floor(replay.total))}</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2, paddingLeft: 8 }}>
+              <Text style={{ fontSize: 12.5, color: colors.t3 }}>{item.audio_delete_after ? deleteLabel(item.audio_delete_after, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') : ''}</Text>
+              <Press onPress={again} disabled={item.rewriting} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: item.rewriting, busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: item.rewriting ? colors.t3 : colors.t1 }}>{RETRANSCRIBE}</Text>
+              </Press>
+            </View>
+          </Glass>
+        </View>
+      ) : recording && audio === 'gone' ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(102), alignItems: 'center' }}>
+          <Glass radius={17} style={{ height: 34, paddingHorizontal: 14, justifyContent: 'center' }}>
+            <Text style={{ fontSize: 13, color: colors.t2 }}>{TRANSCRIPT_ONLY}</Text>
+          </Glass>
+        </View>
       ) : null}
 
       {playback.media ? (

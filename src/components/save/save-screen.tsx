@@ -158,6 +158,8 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
   };
   const openOriginal = () => {
     setMenu(false);
+    // A recording's original is what was said: its transcript.
+    if (item.type === 'recording' && views.includes('transcript')) return setOverride('transcript');
     // A video's original is the video in its own app; a page's is the page.
     if (hasVideo && item.source_url) return playback.openOutside();
     if (item.type === 'article' && item.source_url) {
@@ -215,7 +217,8 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
       {shown === 'article' ? (
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, backgroundColor: colors.accent, borderTopRightRadius: 2, borderBottomRightRadius: 2, transformOrigin: 'left' }, progress]} />
       ) : null}
-      {item.rewriting ? <Rewriting /> : null}
+      {/* A recording being transcribed again stays readable; its bar says what is happening. */}
+      {item.rewriting && !(shown === 'transcript' && item.type === 'recording') ? <Rewriting /> : null}
       <BackButton />
       {hasBar ? (
         <GlassBar

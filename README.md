@@ -45,6 +45,8 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | `node scripts/acceptance-m4.mjs --local` | Completes a weekly reminder on the local stack and checks that the finished occurrence is kept and the reminder moves to its next day, that sending the same completion twice changes nothing, that a second person can neither read nor move it, and that a capture suggests no reminder while "Suggest reminders from captures" is off. Without `--local` it does the same against the hosted project and asks the real model to "remind me every Monday at 7am" |
 | `node scripts/acceptance-m5.mjs --local` | Saves a YouTube, an Instagram, a TikTok and a web link on the local stack and checks that each becomes the right kind of save, that the long video opens as a transcript with chapters and the reel as a map with six places, that the share card's capture token can save a link and settle it and nothing else, that a wrong or revoked token is refused, that a second person's token cannot reach the first's saves, and that addresses that are not public pages are refused. Without `--local` it reads real links on the hosted project (a few link-reader credits) and removes what it made |
 | `node scripts/seed-demo.mjs` | Fills the local `demo` account with the design's library (six Areas, 35 saves, their search passages, five past conversations and the Reminders boards' nine reminders). `npm run e2e` runs it first. `--account <key>` fills another account in `supabase/local/test-users.json` with its own copy. Local only |
+| `node scripts/acceptance-m6.mjs --local` | Makes recordings on the local stack the way the recorder does: one cut off after three segments (saved up to 3:00), and a 2-hour one of 120 one-minute segments with twenty of them sent late, as after a stretch with no connection. Checks that the long one becomes a chaptered transcript with every minute in it once and the typed notes in place, that "Transcribe again" rewrites it, that the sweeper deletes audio past its seven days and keeps the transcript, and that a second person and the share card's token can reach none of it. `--quick` makes the long one 12 minutes. Without `--local` it speaks the audio with this Mac's voice and runs on the hosted project with the real models (about 25 minutes), and removes what it made |
+| `npm run worker:local -- --sweep` | One pass of the daily sweeper on the local stack. `--now 2027-01-10T00:00:00Z` runs it as if it were that day |
 | `npm run seed:walk` | Gives the local `walk` account a copy of that library, for testing by hand. The screen tests never touch it |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
@@ -68,8 +70,8 @@ They run on simulators of their own, named `Scribe E2E 1` to `3`, which `npm run
 | --- | --- |
 | `npm run e2e` | Every flow, on one simulator. About 30 minutes |
 | `npm run e2e -- --lanes 3` | Every flow, side by side on three simulators. About 11 minutes. `npm run e2e:build -- 3` installs the test app on all three |
-| `npm run e2e -- --smoke` | The eight flows tagged `smoke`, one per part of the app. About 5 minutes on one simulator, 2 on three |
-| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `profile` |
+| `npm run e2e -- --smoke` | The nine flows tagged `smoke`, one per part of the app. About 5 minutes on one simulator, 2 on three |
+| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile` |
 | `npm run e2e -- 37 38` | Flows by number, or by file name |
 | `npm run e2e -- --failed` | Only the flows that failed last time |
 | `npm run e2e -- --list` | Shows what would run, and runs nothing |
@@ -77,6 +79,8 @@ They run on simulators of their own, named `Scribe E2E 1` to `3`, which `npm run
 A failing flow does not stop the run. The summary at the end lists every flow with its time, names the ones that failed and says where their screenshots are.
 
 Flows do not type the sign-in: the test app is launched with the account's name (`arguments: e2eAccount`) and signs in by itself, which only a build made with `EXPO_PUBLIC_E2E=1` does (`src/lib/e2e-sign-in.ts`). Flows 01 and 02 type it, as the test of the sign-in screen. Rows of the demo library are named in flows as `${ID_ITEM_GROCERY}`; the runner fills these in from the seed. With several simulators each one has its own copy of the demo library (`demo`, `demo2`, `demo3`), so demo flows can run on any of them, while the `owner` and `friend` flows stay together on the first.
+
+The recorder in a test build has a stand-in microphone: every segment is one stored clip, a segment closes every 5 seconds, not every 60, and the stand-in model writes its lines ("Part 3. …"). The recorder has two test switches under its buttons, "Test: offline" and "Test: call", because Maestro can neither cut the simulator's connection nor ring it. The real microphone is tested by hand on the Debug build.
 
 Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro` (plain `brew install maestro` is a different program). `npm run e2e` finds Homebrew's Java by itself. The test simulators have password AutoFill off, because Maestro cannot dismiss the system's "Save Password?" sheet, and always show the on-screen keyboard.
 

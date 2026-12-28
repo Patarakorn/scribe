@@ -1,0 +1,111 @@
+appId: com.percemato.scribe
+name: 57-recorder
+tags:
+  - recording
+  - capture
+  - smoke
+---
+# Starts with the microphone unasked, so the app's own question shows the first time.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: owner
+    permissions:
+      microphone: unset
+      notifications: allow
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+
+# Record asks in the app's own words first. Not now goes back to the sources.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible: 'To record lectures, meetings and voice notes.'
+- tapOn: 'Not now'
+- assertVisible: 'AI chat'
+
+# Continue hands over to the system's own question, and the recorder starts.
+- tapOn:
+    id: source-record
+- tapOn: 'Continue'
+- tapOn:
+    text: 'Allow'
+    optional: true
+- assertVisible:
+    id: recorder
+
+# Its own title, so the row found afterwards is this recording and not one an earlier flow left.
+- tapOn:
+    id: recorder-title
+- inputText: 'Algorithms class'
+- pressKey: Enter
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- assertVisible:
+    id: recorder-clock
+- assertVisible:
+    id: recorder-wave
+- assertVisible: 'Transcript so far'
+- assertVisible: 'Pause'
+- assertVisible: 'Stop and save'
+- assertVisible: 'Minimize'
+
+# Pause holds the clock; Resume goes on.
+- tapOn:
+    id: recorder-pause
+- assertVisible:
+    id: recorder-status
+    text: 'Paused'
+- assertVisible: 'Resume'
+- tapOn:
+    id: recorder-pause
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+
+# A typed note is stamped with the clock and shows in the transcript as "Your note".
+- tapOn:
+    id: recorder-note-input
+- inputText: 'Ask about the midterm'
+- tapOn:
+    id: recorder-note-add
+- assertVisible: 'Your note'
+- assertVisible: 'Ask about the midterm'
+
+# The words arrive a little behind. (Test builds cut a segment every few seconds and a stand-in writes the lines.)
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+
+# Stop and save: the usual card, then a save that opens on its transcript with the note in place.
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- assertVisible: 'Recording · just now'
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Algorithms class, A short recording, transcribed\..*'
+    timeout: 40000
+- tapOn: 'Algorithms class, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: audio-bar
+- assertVisible: 'Audio is deleted on .*'
+- scrollUntilVisible:
+    element: 'Ask about the midterm'
+    direction: DOWN
+    timeout: 90000
+    speed: 60
+- assertVisible: 'Your note'
