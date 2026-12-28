@@ -31,6 +31,11 @@ supabase/.env
 # Claude Code local settings
 .claude/settings.local.json
 
+# Other coding agents' local copies. Codex makes these from .claude/skills and .mcp.json when it opens the project;
+# the skills are tracked once, under .claude/skills, and pinned in skills-lock.json.
+.agents/
+.codex/
+
 # OS / editor
 .DS_Store
 *.log
