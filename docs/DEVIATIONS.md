@@ -640,6 +640,7 @@ Not run on hosted: the second-person checks (there is one acceptance account; th
 | 24 | Whether the clipboard holds a link is asked by a small Swift module (`modules/clipboard-link`): a link copied as a link, or words that read like one (`UIPasteboard`'s pattern detection). | `expo-clipboard` only sees a link copied as a link, as Safari does it. Most apps' "Copy link" copies plain words, and the row never appeared for those. Neither question reads the clipboard, so iOS still shows no paste notice. |
 | 25 | The card's screen is very nearly clear (black at 2%), not clear, and a tap beside the card is read by a plain tap recogniser on that screen. | iOS hands an extension no touch where its screen is fully see-through, so a clear screen could not tell that the person had tapped away. The 2% cannot be seen against the dimming iOS already puts behind an extension. |
 | 26 | Deleting Scribe from a phone leaves that phone's `devices` row behind: the token went with the app, so nothing can use the row, and nothing removes it. | Sign-out removes the row (item 1) and a dropped token is tidied later (item 21); a deleted app can do neither. A sweep of rows unused for a long time can go in with the limits in M9. |
+| 27 | `package.json` has an `overrides` entry that points one optional peer of the share-target plugin (its own older `@expo/require-utils`, which asks for TypeScript 5) at the project's TypeScript. The workers' reader takes the type of the page it parses from Readability itself. | Both were found by CI on the pull request, not on this Mac. npm 10 (CI) wanted a second TypeScript in the lockfile for that peer and refused a clean install, where npm 12 here did not; and the workers are type-checked without the browser's types, in a step `npm run typecheck` does not include. Nothing installed or built changed. |
 
 ### For Perce to confirm (visible choices made in M5)
 
@@ -717,11 +718,32 @@ They match in layout and copy. What differs:
 - The seeded reel is 0:34 long with its third place at 0:19, and its article says "half a minute"; the board draws 0:42, 0:21 and "forty seconds". The seed has had the shorter reel since M2.
 - The Ask media card plays YouTube's own player, so while it plays the frame, the time and the scrubber are YouTube's.
 
+### Run on the hosted project with real links (28 Dec 2026)
+
+After the pull request was merged: the `m5_links` migration was pushed, `capture` and `chat` were deployed, and the workers were deployed with SAM (after a fresh `aws login`; the first try was refused with the stale-session error of M1). Perce stored the link reader's key himself. Then `node scripts/acceptance-m5.mjs` ran as the acceptance account and removed what it made.
+
+| Check | Result |
+| --- | --- |
+| A YouTube link (a real talk, 20:03 long) | Saved as a video and queued at once. Read to ready with its title, site, author, length and thumbnail; it opens as a transcript, with a summary, key points, 8 chapters in time order, none past the end, and 12 transcript parts that carry their times |
+| A web page with a tracking tail | Saved as an article and read by the worker's own reader; the stored address has no tail; it opens as an article |
+| The capture token | A signed-in person registers one; the server holds the hash, not the token, and refuses anything that is not a hash. With it a shared link is saved as the kind its site makes it, the answer names where it was filed, `last_used_at` moves, and `share_settle` leaves the save under the chosen Area with its note |
+| What the token cannot do | Save anything but a link (403), read a save by sending its id again (409), send more than a note's worth of words (400), write, retry or refile a save (403), read the database (401) |
+| Tokens that are refused | One never seen, one of the wrong shape, the stored hash itself, and no token at all (401 each). After the device row is removed, as sign-out does, the token saves and settles nothing (401) |
+| Addresses that are not public pages | The metadata address, this machine, a private network address, a file and an address with a password in it are refused at the door (400). A public name that leads to the metadata address is saved, then not read: "Couldn’t read this link.", and nothing from it is kept |
+| Link reader credits | 2 for the run |
+| `npm run roundtrip` | Passed against the new workers (7 s) |
+| `supabase db advisors --remote` | One warning, not from M5: leaked-password protection is off in Auth (a dashboard setting) |
+
+The first hosted run was made before the key was stored: every row above passed except the video, which ended as "Something went wrong while reading this." With the key in place the same run passed in full.
+
+Not run on hosted: a reel and a TikTok video (the script reads them only when `SCRIBE_M5_REEL_URL` and `SCRIBE_M5_TIKTOK_URL` name public ones; none was named), so the map view from a real reel is checked only with the stand-in reader and the seed; the second-person checks (one acceptance account; they run locally, in the function tests and in the database tests); and anything on the phone itself.
+
 ### Only Perce can check
 
 On his iPhone, with a build signed for it:
 
 - Sharing from the real Instagram, TikTok and YouTube apps. On the simulator the card was driven from Safari only; those apps cannot be installed there.
+- A real Instagram reel of places, read on hosted and opened as a map. Only a real YouTube video and a real web page have been read there.
 - App Groups on a free Personal Team (PRD risk 7). Without the App Group the card has no token and says "Sign in to Scribe first".
 - Playing and seeking over mobile data, and Instagram's embed for a reel from a private or restricted account.
 - VoiceOver on the card (the Done button in place of the two-second bar).
