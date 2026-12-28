@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 12-camera
+tags:
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 

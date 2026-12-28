@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 09-screenshot-reminder
+tags:
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 

@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 08-photos-batch
+tags:
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 

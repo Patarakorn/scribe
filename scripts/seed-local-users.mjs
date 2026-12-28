@@ -2,6 +2,10 @@
 // puts their settings back to the defaults and clears their saves, reminders and Areas, so
 // screen tests start from a known state.
 // Run it again at any time: existing accounts are updated, not duplicated.
+//
+//   node scripts/seed-local-users.mjs                 every account
+//   node scripts/seed-local-users.mjs owner friend    only these (the screen tests reset only their own,
+//                                                     so the `walk` account keeps what was done by hand)
 import { readFileSync } from 'node:fs';
 
 import { assertLocal, localStack } from './local-stack.mjs';
@@ -23,7 +27,11 @@ async function existingId(email) {
   return (body.users ?? []).find((user) => user.email === email)?.id;
 }
 
-for (const user of users) {
+const only = process.argv.slice(2);
+const unknown = only.filter((key) => !users.some((user) => user.key === key));
+if (unknown.length > 0) throw new Error(`supabase/local/test-users.json has no account named ${unknown.join(', ')}.`);
+
+for (const user of users.filter((entry) => only.length === 0 || only.includes(entry.key))) {
   const account = { email: user.email, password: user.password, email_confirm: true, user_metadata: { display_name: user.display_name } };
   let id = await existingId(user.email);
   const result = id

@@ -1,5 +1,9 @@
 appId: com.percemato.scribe
 name: 49-paste-link
+tags:
+  - links
+  - capture
+  - smoke
 ---
 - runFlow: common/sign-in.yaml
 

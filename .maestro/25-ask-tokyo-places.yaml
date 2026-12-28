@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 25-ask-tokyo-places
+tags:
+  - ask
+  - smoke
 ---
 - runFlow: common/open-ask-demo.yaml
 
@@ -23,13 +26,13 @@ name: 25-ask-tokyo-places
 
 # A save card opens the save (this one on its map), and Back returns to the thread.
 - tapOn:
-    id: card-save-582fb94d-c48a-460b-a04b-4026d4464e8b
+    id: card-save-${ID_ITEM_TOKYO1}
 - assertVisible:
     id: map-view
 - tapOn:
     id: save-back
 - assertVisible:
-    id: card-save-582fb94d-c48a-460b-a04b-4026d4464e8b
+    id: card-save-${ID_ITEM_TOKYO1}
 - assertVisible:
     id: composer-input
 
@@ -39,6 +42,7 @@ name: 25-ask-tokyo-places
       id: thinking-row
     direction: UP
     centerElement: true
+    speed: 80
 - assertVisible: 'Thought for .*'
 - assertVisible: 'You saved four reels about eating in Tokyo this fall.*'
 
@@ -61,6 +65,7 @@ name: 25-ask-tokyo-places
       id: places-more
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: '6 places'
 - assertVisible: '1\. Sushi Nami.*'
 - assertVisible: 'All 6 on the map'

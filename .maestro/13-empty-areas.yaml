@@ -1,18 +1,14 @@
 appId: com.percemato.scribe
 name: 13-empty-areas
+tags:
+  - areas
 ---
 # A person with nothing saved yet.
 - launchApp:
     clearState: true
     clearKeychain: true
-- tapOn:
-    id: email
-- inputText: ${FRIEND_EMAIL}
-- tapOn:
-    id: password
-- inputText: ${FRIEND_PASSWORD}
-- tapOn:
-    id: sign-in-button
+    arguments:
+      e2eAccount: friend
 - assertVisible: 'explore your memory'
 - tapOn: 'explore your memory'
 - tapOn:

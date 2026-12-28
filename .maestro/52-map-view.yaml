@@ -1,11 +1,15 @@
 appId: com.percemato.scribe
 name: 52-map-view
+tags:
+  - links
+  - saves
+  - smoke
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-travel
 - tapOn:
-    id: save-582fb94d-c48a-460b-a04b-4026d4464e8b
+    id: save-${ID_ITEM_TOKYO1}
 
 # A save that is mostly places opens on the map, with the places in a sheet.
 - assertVisible:
@@ -47,6 +51,7 @@ name: 52-map-view
 - scrollUntilVisible:
     element: 'Not on the map yet'
     direction: DOWN
+    speed: 80
 - assertVisible: 'A standing soba stall.*'
 - assertVisible: 'Find .* in Maps'
 

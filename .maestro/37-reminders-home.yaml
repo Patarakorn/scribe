@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 37-reminders-home
+tags:
+  - reminders
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -83,6 +85,7 @@ name: 37-reminders-home
       id: reminders-area-school
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: 'By Area'
 - copyTextFrom:
     id: reminders-area-school
@@ -94,7 +97,7 @@ name: 37-reminders-home
     text: '.*School'
 - assertVisible: ${output.count + ' open'}
 - assertVisible:
-    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    id: reminder-${ID_REMINDER_BOARD_R1}
 - tapOn:
     id: reminders-back
 - assertVisible: 'By Area'
@@ -103,14 +106,8 @@ name: 37-reminders-home
 - launchApp:
     clearState: true
     clearKeychain: true
-- tapOn:
-    id: email
-- inputText: ${FRIEND_EMAIL}
-- tapOn:
-    id: password
-- inputText: ${FRIEND_PASSWORD}
-- tapOn:
-    id: sign-in-button
+    arguments:
+      e2eAccount: friend
 - assertVisible: 'explore your memory'
 - tapOn: 'explore your memory'
 - tapOn:

@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 05-note-capture
+tags:
+  - capture
+  - smoke
 ---
 - runFlow: common/sign-in.yaml
 

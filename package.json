@@ -84,15 +84,18 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check": "node scripts/check.mjs",
     "tokens": "node scripts/build-tokens.mjs",
     "sync:shared": "node scripts/sync-shared.mjs",
     "test:db": "supabase test db",
     "test:functions": "deno test --config supabase/functions/tests/deno.json --allow-env --allow-net=127.0.0.1 supabase/functions",
     "roundtrip": "node scripts/roundtrip.mjs",
     "seed:local": "node scripts/seed-local-users.mjs",
+    "seed:walk": "node scripts/seed-local-users.mjs walk && node scripts/seed-demo.mjs --account walk",
     "worker:local": "node scripts/worker-local.mjs",
     "functions:local": "supabase functions serve --env-file supabase/functions/local.env",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:build": "node scripts/e2e-build.mjs"
   },
   "private": true,
   "workspaces": [

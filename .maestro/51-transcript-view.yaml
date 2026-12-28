@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 51-transcript-view
+tags:
+  - links
+  - saves
 ---
 - runFlow: common/sign-in-demo.yaml
 - swipe:
@@ -8,7 +11,7 @@ name: 51-transcript-view
 - tapOn:
     id: area-building
 - tapOn:
-    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+    id: save-${ID_ITEM_HARNESS}
 
 # A long video opens on its transcript: summary, key points, chapters, then every line with its time.
 - assertVisible:

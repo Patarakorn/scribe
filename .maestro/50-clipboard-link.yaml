@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 50-clipboard-link
+tags:
+  - links
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 

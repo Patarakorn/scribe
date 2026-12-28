@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 38-reminder-lists
+tags:
+  - reminders
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -11,35 +13,37 @@ name: 38-reminder-lists
     id: tile-today
 - assertVisible: 'Morning'
 - assertVisible:
-    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    id: reminder-${ID_REMINDER_BOARD_R1}
     text: 'Return library books, .*, overdue'
 - assertVisible:
-    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-${ID_REMINDER_BOARD_R2}
     below: 'Morning'
 - assertVisible:
-    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-${ID_REMINDER_BOARD_R2}
     text: 'Review the PM interview guide, .*, 10:00 AM'
 - assertVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
     below: 'Afternoon'
 - scrollUntilVisible:
     element:
-      id: reminder-943e145c-7bde-416f-a638-8442efe6d595
+      id: reminder-${ID_REMINDER_BOARD_R4}
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible:
-    id: reminder-943e145c-7bde-416f-a638-8442efe6d595
+    id: reminder-${ID_REMINDER_BOARD_R4}
     below: 'Tonight'
 - scrollUntilVisible:
     element:
-      id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+      id: reminder-${ID_REMINDER_BOARD_R2}
     direction: UP
     centerElement: true
+    speed: 80
 
 # A row names its Areas, and the save it came from.
 - assertVisible: '.*Career'
 - assertVisible:
-    id: reminder-source-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-source-${ID_REMINDER_BOARD_R2}
     text: 'Document: Your PM interview guide.*'
 - tapOn:
     id: reminders-back
@@ -48,25 +52,27 @@ name: 38-reminder-lists
 - tapOn:
     id: tile-scheduled
 - assertVisible:
-    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    id: reminder-${ID_REMINDER_BOARD_R1}
     below: 'Overdue'
 - assertVisible:
-    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-${ID_REMINDER_BOARD_R2}
     below: 'Today'
 - scrollUntilVisible:
     element: 'Upcoming'
     direction: DOWN
     centerElement: true
+    speed: 80
 - scrollUntilVisible:
     element:
-      id: reminder-08f38c4b-4217-4286-a235-31425095906d
+      id: reminder-${ID_REMINDER_BOARD_R5}
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible:
-    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    id: reminder-${ID_REMINDER_BOARD_R5}
     below: 'Upcoming'
 - assertVisible:
-    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    id: reminder-${ID_REMINDER_BOARD_R5}
     text: 'Submit problem set 9, .*, 11:59 PM, flagged'
 - tapOn:
     id: reminders-back
@@ -75,20 +81,20 @@ name: 38-reminder-lists
 - tapOn:
     id: tile-flagged
 - assertVisible:
-    id: reminder-08f38c4b-4217-4286-a235-31425095906d
+    id: reminder-${ID_REMINDER_BOARD_R5}
 - assertVisible:
-    id: reminder-817211e5-40d4-4908-a54e-ac5d993b3afe
+    id: reminder-${ID_REMINDER_BOARD_R6}
     text: 'Book the yakitori counter for Jan 4, .*, flagged'
 - assertNotVisible:
-    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-${ID_REMINDER_BOARD_R2}
 - tapOn:
     id: reminders-back
 - tapOn:
     id: tile-completed
 - assertVisible:
-    id: reminder-f96fa940-9c64-4f8c-ada7-9d35dad3754c
+    id: reminder-${ID_REMINDER_BOARD_R8}
 - assertNotVisible:
-    id: reminder-7f2d1363-c1e8-484d-a2a6-2750b119d361
+    id: reminder-${ID_REMINDER_BOARD_R2}
 - tapOn:
     id: reminders-back
 
@@ -98,17 +104,18 @@ name: 38-reminder-lists
       id: reminders-area-travel
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: reminders-area-travel
 - assertVisible:
     id: reminders-list-title
     text: '.*Travel'
 - assertVisible:
-    id: reminder-817211e5-40d4-4908-a54e-ac5d993b3afe
+    id: reminder-${ID_REMINDER_BOARD_R6}
 - assertVisible:
-    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    id: reminder-${ID_REMINDER_BOARD_R7}
 - assertNotVisible:
-    id: reminder-2d59236c-d2fd-4ee6-a45a-623d21c901ec
+    id: reminder-${ID_REMINDER_BOARD_R1}
 # (Reminders home is still under this screen with its own +, so the list's + has its own name.)
 - tapOn:
     id: list-new-reminder

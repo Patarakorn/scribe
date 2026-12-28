@@ -1,7 +1,11 @@
 appId: com.percemato.scribe
 name: 03-stays-signed-in
+tags:
+  - auth
 ---
-# No clearState: this run follows 02 and must find the session still there after a full restart.
+# The session is still there after a full restart of the app. (The flow signs in itself first, so it
+# can run alone or in any order.)
+- runFlow: common/sign-in.yaml
 - stopApp
 - launchApp
 - assertVisible: 'Hi, Perce'

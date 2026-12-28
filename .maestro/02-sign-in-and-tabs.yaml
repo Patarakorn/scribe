@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 02-sign-in-and-tabs
+tags:
+  - auth
+  - smoke
 ---
 - launchApp:
     clearState: true
@@ -59,6 +62,7 @@ name: 02-sign-in-and-tabs
       id: sign-out
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: 'Sign out'
 - assertVisible:
     id: capture-button

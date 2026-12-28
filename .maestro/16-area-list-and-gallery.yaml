@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 16-area-list-and-gallery
+tags:
+  - areas
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -22,10 +24,10 @@ name: 16-area-list-and-gallery
 - tapOn:
     id: segment-gallery
 - assertVisible:
-    id: tile-1d048d57-c9c1-42d7-a937-20ca0765d27e
+    id: tile-${ID_ITEM_SUNSET}
 - assertNotVisible: 'Trivia night, round by round.*'
 - longPressOn:
-    id: tile-1d048d57-c9c1-42d7-a937-20ca0765d27e
+    id: tile-${ID_ITEM_SUNSET}
 - assertVisible:
     id: gallery-preview
 - assertVisible: 'Open Sunset from the footbridge'

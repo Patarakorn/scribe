@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 53-original-player
+tags:
+  - links
+  - saves
 ---
 - runFlow: common/sign-in-demo.yaml
 - swipe:
@@ -8,7 +11,7 @@ name: 53-original-player
 - tapOn:
     id: area-building
 - tapOn:
-    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+    id: save-${ID_ITEM_HARNESS}
 - tapOn:
     id: other-view
 - assertVisible:
@@ -43,7 +46,7 @@ name: 53-original-player
 - tapOn:
     id: area-sports
 - tapOn:
-    id: save-96be2f1c-bb39-4ed4-a9db-fa303d32562e
+    id: save-${ID_ITEM_WORKOUT}
 - scrollUntilVisible:
     element:
       id: original-play

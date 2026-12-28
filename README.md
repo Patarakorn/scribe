@@ -32,37 +32,53 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 
 | Command | What it checks |
 | --- | --- |
+| `npm run check` | Everything quick, at once: types for the app and the workers, lint, unit tests and Edge Function tests. About 5 seconds |
 | `npm run typecheck` and `npm run lint` | Types and lint |
 | `npm test` | Unit tests: design tokens, sign-in, toast, capture, review card, batch card and outbox logic, links, the players, the transcript and map views, the share card's files, the Ask thread and its cards, reminders (repeat rules, lists and counts, the reminder sheet, date words, which alerts wait on the phone), shared schemas, queue messages, the ingest stages, the link reader and its guard against private addresses |
 | `npm run test:functions` | Edge Function tests (Deno) |
 | `supabase start` then `npm run test:db` | Migrations and row-level security, on a local database |
-| `npm run e2e` | Screen tests (Maestro) on a simulator, against the local database |
+| `npm run e2e` | Screen tests (Maestro) on their own simulators, against the local database. See "Screen tests" for running a part of them |
 | `npm run roundtrip` | Sends a test message through the deployed Edge Function and waits for the worker's answer |
 | `node scripts/acceptance-m1.mjs --local` | Saves the grocery screenshot and six photos on the local stack and checks the card, the Areas and the six saves. Without `--local` it times the same against the hosted project with the real model (needs `.acceptance-account.local`) |
 | `node scripts/acceptance-m2.mjs --local` | Saves a grocery screenshot, a pasted AI chat and a flyer on the local stack and checks that they open as a list, a thread and an event, that the first save in a new Area paints its cover, and that a new context note rewrites a save. Without `--local` it does the same against the hosted project with the real models, and paints one real cover |
 | `node scripts/acceptance-m3.mjs --local` | Asks the reference questions on the local stack as the `demo` account and checks the cards, the steps, the source labels, that context chips keep the search inside them, stop, and that location is stored nowhere. Without `--local` it makes its own saves on the hosted project, asks with the real models and web search, and removes what it made |
 | `node scripts/acceptance-m4.mjs --local` | Completes a weekly reminder on the local stack and checks that the finished occurrence is kept and the reminder moves to its next day, that sending the same completion twice changes nothing, that a second person can neither read nor move it, and that a capture suggests no reminder while "Suggest reminders from captures" is off. Without `--local` it does the same against the hosted project and asks the real model to "remind me every Monday at 7am" |
 | `node scripts/acceptance-m5.mjs --local` | Saves a YouTube, an Instagram, a TikTok and a web link on the local stack and checks that each becomes the right kind of save, that the long video opens as a transcript with chapters and the reel as a map with six places, that the share card's capture token can save a link and settle it and nothing else, that a wrong or revoked token is refused, that a second person's token cannot reach the first's saves, and that addresses that are not public pages are refused. Without `--local` it reads real links on the hosted project (a few link-reader credits) and removes what it made |
-| `node scripts/seed-demo.mjs` | Fills the local `demo` account with the design's library (six Areas, 35 saves, their search passages, five past conversations and the Reminders boards' nine reminders). `npm run e2e` runs it first. Local only |
+| `node scripts/seed-demo.mjs` | Fills the local `demo` account with the design's library (six Areas, 35 saves, their search passages, five past conversations and the Reminders boards' nine reminders). `npm run e2e` runs it first. `--account <key>` fills another account in `supabase/local/test-users.json` with its own copy. Local only |
+| `npm run seed:walk` | Gives the local `walk` account a copy of that library, for testing by hand. The screen tests never touch it |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
 `supabase/functions/_shared/shared` is a generated copy of `packages/shared/src`. Run `npm run sync:shared` after changing the source.
 
 ### Screen tests
 
-The screen tests sign in with accounts that exist only on the local database (`supabase/local/test-users.json`). Flows 14 on use the `demo` account, whose library `npm run e2e` seeds from `scripts/seed-demo.mjs`.
+The screen tests use accounts that exist only on the local database (`supabase/local/test-users.json`). Flows 01 to 13 and a few later ones use `owner` and `friend`; the rest use the `demo` account, whose library `npm run e2e` seeds from `scripts/seed-demo.mjs`.
 
 ```bash
 supabase start
-npm run seed:local
-npm run functions:local                      # in a second terminal: the capture and chat functions, with the stand-in model
-npm run worker:local                         # in a third: reads the saves
-eval "$(node scripts/local-stack.mjs)"       # points the build at the local database
-EXPO_PUBLIC_E2E=1 npx expo run:ios --configuration Release
+npm run functions:local      # in a second terminal: the capture and chat functions, with the stand-in model
+npm run worker:local         # in a third: reads the saves
+npm run e2e:build            # the test app: a Release build with EXPO_PUBLIC_E2E=1, pointed at the local database
 npm run e2e
 ```
 
-Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro` (plain `brew install maestro` is a different program). `npm run e2e` finds Homebrew's Java by itself. For the length of the run it turns password AutoFill off on the simulator, because Maestro cannot dismiss the system's "Save Password?" sheet. The flows expect the on-screen keyboard, so in the Simulator app leave I/O → Keyboard → Connect Hardware Keyboard off.
+They run on simulators of their own, named `Scribe E2E 1` to `3`, which `npm run e2e` and `npm run e2e:build` create and start as needed. The development simulator and its Debug build are left alone, so a run can go on in the background. `npm run e2e:build` is needed again after a change inside the app (about two minutes); `npm run e2e` says so when the test app is older than the code. A change to a flow or a script needs no build.
+
+| Command | What runs |
+| --- | --- |
+| `npm run e2e` | Every flow, on one simulator. About 30 minutes |
+| `npm run e2e -- --lanes 3` | Every flow, side by side on three simulators. About 11 minutes. `npm run e2e:build -- 3` installs the test app on all three |
+| `npm run e2e -- --smoke` | The eight flows tagged `smoke`, one per part of the app. About 5 minutes on one simulator, 2 on three |
+| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `profile` |
+| `npm run e2e -- 37 38` | Flows by number, or by file name |
+| `npm run e2e -- --failed` | Only the flows that failed last time |
+| `npm run e2e -- --list` | Shows what would run, and runs nothing |
+
+A failing flow does not stop the run. The summary at the end lists every flow with its time, names the ones that failed and says where their screenshots are.
+
+Flows do not type the sign-in: the test app is launched with the account's name (`arguments: e2eAccount`) and signs in by itself, which only a build made with `EXPO_PUBLIC_E2E=1` does (`src/lib/e2e-sign-in.ts`). Flows 01 and 02 type it, as the test of the sign-in screen. Rows of the demo library are named in flows as `${ID_ITEM_GROCERY}`; the runner fills these in from the seed. With several simulators each one has its own copy of the demo library (`demo`, `demo2`, `demo3`), so demo flows can run on any of them, while the `owner` and `friend` flows stay together on the first.
+
+Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro` (plain `brew install maestro` is a different program). `npm run e2e` finds Homebrew's Java by itself. The test simulators have password AutoFill off, because Maestro cannot dismiss the system's "Save Password?" sheet, and always show the on-screen keyboard.
 
 ### The share card
 

@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 56-share-outbox
+tags:
+  - links
 ---
 - runFlow: common/sign-in.yaml
 

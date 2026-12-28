@@ -6,21 +6,27 @@
 // Tokyo places are, the design's five past conversations, and its goals and facts.
 //
 //   node scripts/seed-local-users.mjs && node scripts/seed-demo.mjs
+//   node scripts/seed-demo.mjs --account demo2     the same library for another account in test-users.json
+//
+// Each account gets its own ids (they are the tables' keys), so two copies never collide: the screen
+// tests give each simulator its own copy, and `walk` is a copy for testing by hand.
 //
 // Pictures come from fixtures/design (the design file's own images, kept out of the repo). Where
 // that folder is missing, the stand-in pictures in fixtures/m1 and fixtures/m2 are used instead.
 // Run it again at any time: the account's library is replaced, not added to.
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
 import { linkRawText, parseLink } from '../supabase/functions/_shared/shared/links.ts';
+import { demoUuid, saveDemoIds } from './demo-ids.mjs';
 import { assertLocal, localStack } from './local-stack.mjs';
 
 const root = new URL('..', import.meta.url);
 const { users } = JSON.parse(readFileSync(new URL('supabase/local/test-users.json', root), 'utf8'));
-const demo = users.find((user) => user.key === 'demo');
-if (!demo) throw new Error('supabase/local/test-users.json has no "demo" account.');
+const named = process.argv.indexOf('--account');
+const account = named >= 0 ? process.argv[named + 1] : 'demo';
+const demo = users.find((user) => user.key === account);
+if (!demo) throw new Error(`supabase/local/test-users.json has no "${account}" account.`);
 const { url, secretKey } = localStack();
 assertLocal(url);
 const headers = { apikey: secretKey, Authorization: `Bearer ${secretKey}` };
@@ -28,11 +34,9 @@ const json = { ...headers, 'Content-Type': 'application/json', Prefer: 'return=m
 
 // ---------------------------------------------------------------- helpers
 
-/** The same id on every run, so screen tests can name a save. */
-const uuid = (key) => {
-  const hex = createHash('sha1').update(`scribe-demo:${key}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
+/** The same id on every run, so screen tests can name a save. Every key asked for is written down for them. */
+const ids = {};
+const uuid = (key) => (ids[key] ??= demoUuid(account, key));
 
 async function rest(method, path, body) {
   const response = await fetch(`${url}/rest/v1/${path}`, { method, headers: json, body: body ? JSON.stringify(body) : undefined });
@@ -776,4 +780,5 @@ await rest('POST', 'conversations', conversations);
 await rest('POST', 'messages', messages);
 console.log(`seeded the demo library for ${demo.email}: ${areaRows.length} Areas, ${items.length} saves, ${actionables.length} actionables, ${reminders.length} suggested reminders, ${boardReminders.length + 1} reminders`);
 console.log(`for Ask: ${chunks.length} search passages, ${conversations.length} conversations, ${GOALS.length} goals, ${FACTS.length} facts`);
+saveDemoIds(account, ids);
 console.log(existsSync(new URL('fixtures/design', root)) ? 'pictures: the design file’s own (fixtures/design)' : 'pictures: stand-ins (fixtures/design is not on this machine)');

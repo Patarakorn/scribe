@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 32-ask-stop-and-error
+tags:
+  - ask
 ---
 - runFlow: common/open-ask-demo.yaml
 
@@ -46,4 +48,5 @@ name: 32-ask-stop-and-error
 - scrollUntilVisible:
     element: 'Also in Career'
     direction: UP
+    speed: 80
 - assertVisible: 'Your PM interview guide, in one place.*'

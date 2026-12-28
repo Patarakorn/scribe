@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 15-new-area-cover-style
+tags:
+  - areas
 ---
 - runFlow: common/sign-in-demo.yaml
 

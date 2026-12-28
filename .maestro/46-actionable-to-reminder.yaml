@@ -1,11 +1,14 @@
 appId: com.percemato.scribe
 name: 46-actionable-to-reminder
+tags:
+  - saves
+  - reminders
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-fun
 - tapOn:
-    id: save-b75eca86-0386-4d02-a9cd-6bf368dbded2
+    id: save-${ID_ITEM_FILMS}
 - assertVisible:
     id: list-view
 
@@ -15,6 +18,7 @@ name: 46-actionable-to-reminder
       id: remind-2
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: remind-2
 - assertVisible: 'Reminder set · .*'
@@ -28,6 +32,7 @@ name: 46-actionable-to-reminder
     element: 'Tampopo, .*'
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: '.*Fun'
 - assertVisible: 'Screenshot: Films Ana recommended'
 

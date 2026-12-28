@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 55-ask-map-and-media
+tags:
+  - ask
+  - links
 ---
 - runFlow: common/open-ask-demo.yaml
 
@@ -13,6 +16,7 @@ name: 55-ask-map-and-media
       id: places-more
     direction: UP
     centerElement: true
+    speed: 80
 - assertVisible: 'All 6 on the map'
 - tapOn:
     id: places-more
@@ -35,6 +39,7 @@ name: 55-ask-map-and-media
       id: media-jump
     direction: UP
     centerElement: true
+    speed: 80
 - assertVisible: 'Jump to 2:14'
 - tapOn:
     id: media-jump

@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 33-ask-answer-actions
+tags:
+  - ask
 ---
 - runFlow: common/open-ask-demo.yaml
 - runFlow:
@@ -11,6 +13,7 @@ name: 33-ask-answer-actions
       id: answer-actions
     direction: DOWN
     centerElement: true
+    speed: 80
 
 # "Not right?" becomes "Noted", and back.
 - tapOn:

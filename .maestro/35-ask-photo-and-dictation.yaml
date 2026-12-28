@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 35-ask-photo-and-dictation
+tags:
+  - ask
 ---
 - runFlow: common/open-ask-demo.yaml
 - tapOn: 'explore your memory'
@@ -46,3 +48,4 @@ name: 35-ask-photo-and-dictation
 - scrollUntilVisible:
     element: 'Your PM interview guide, in one place.*'
     direction: UP
+    speed: 80

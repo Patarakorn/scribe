@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 41-complete-reminder
+tags:
+  - reminders
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -17,19 +19,19 @@ name: 41-complete-reminder
 - tapOn:
     id: tile-today
 - tapOn:
-    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-check-${ID_REMINDER_BOARD_R3}
 - assertVisible: 'Completed'
 - assertNotVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
 - tapOn: 'Undo'
 - assertVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
 
 # Completed and left that way: it is counted and listed under Completed.
 - tapOn:
-    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-check-${ID_REMINDER_BOARD_R3}
 - assertNotVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
 - tapOn:
     id: reminders-back
 - assertVisible:
@@ -38,16 +40,16 @@ name: 41-complete-reminder
 - tapOn:
     id: tile-completed
 - assertVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
 
 # A tap on a finished reminder's check opens it again.
 - tapOn:
-    id: reminder-check-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-check-${ID_REMINDER_BOARD_R3}
 - assertNotVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}
 - tapOn:
     id: reminders-back
 - tapOn:
     id: tile-today
 - assertVisible:
-    id: reminder-dac97053-106a-45d9-a9e8-6568fd952dbf
+    id: reminder-${ID_REMINDER_BOARD_R3}

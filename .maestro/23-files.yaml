@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 23-files
+tags:
+  - profile
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -22,7 +24,7 @@ name: 23-files
 
 # A file opens in the viewer.
 - tapOn:
-    id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+    id: file-${ID_ITEM_SUNSET}
 - assertVisible:
     id: viewer
 - assertVisible: 'Photo, added Dec 14'
@@ -32,10 +34,10 @@ name: 23-files
 # Swipe to delete, and Undo.
 - swipe:
     from:
-      id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+      id: file-${ID_ITEM_SUNSET}
     direction: LEFT
 - tapOn:
-    id: file-swipe-1d048d57-c9c1-42d7-a937-20ca0765d27e-action
+    id: file-swipe-${ID_ITEM_SUNSET}-action
 - assertVisible: 'Deleted'
 - assertNotVisible: 'IMG_2317.heic.*'
 - tapOn: 'Undo'
