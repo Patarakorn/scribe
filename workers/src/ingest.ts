@@ -1,7 +1,8 @@
 // The ingest pipeline as a Lambda durable function (PRD 3.5).
 //
 //   ping    proves the Supabase -> SQS -> Lambda -> Supabase round trip (M0)
-//   ingest  reads one save: extract, understand, embed, finish, settle, cover (M1, M2)
+//   ingest  reads one save: extract, understand, embed, finish, settle, cover (M1, M2);
+//           a link is read through the link reader, waiting on a durable timer when it must (M5)
 //   cover   paints new covers for an Area, on request (M2)
 //   rewrite writes a save's article again around a changed context note (M2)
 //
@@ -13,8 +14,11 @@ import { createRetryStrategy, type DurableContext, StepError, withDurableExecuti
 import { JobMessage } from '@scribe/shared/jobs';
 import { z } from 'zod';
 
-import { loadOpenAiKey, loadSupabaseConfig } from './config';
+import { loadOpenAiKey, loadSupabaseConfig, loadSupadataKey } from './config';
 import { markJobDone, type SupabaseConfig } from './job-log';
+import { createMediaResolver } from './links/media-resolver';
+import { createGuardedFetch } from './links/ssrf';
+import { createSupadata, lazySupadata, type Supadata } from './links/supadata';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { createRestDb } from './pipeline/rest-db';
 import { regenerateCover } from './pipeline/cover';
@@ -88,12 +92,29 @@ export function createIngestHandler(deps: IngestDeps) {
   });
 }
 
+let supadata: Promise<Supadata> | undefined;
+/** The link reader's client, built when the first link is read. A failed key read is not kept. */
+function loadSupadata(): Promise<Supadata> {
+  supadata ??= loadSupadataKey()
+    .then((apiKey) => createSupadata({ apiKey, fetch: (input, init) => fetch(input, init) }))
+    .catch((error) => {
+      supadata = undefined;
+      throw error;
+    });
+  return supadata;
+}
+
 let pipeline: Promise<PipelineDeps> | undefined;
 
 /** The real database and models, built once per container. A failed load is not kept. */
 function loadPipeline(): Promise<PipelineDeps> {
   pipeline ??= Promise.all([loadSupabaseConfig(), loadOpenAiKey()])
-    .then(([config, apiKey]) => ({ db: createRestDb(config), ai: createOpenAiAi(apiKey), now: () => new Date().toISOString() }))
+    .then(([config, apiKey]) => ({
+      db: createRestDb(config),
+      ai: createOpenAiAi(apiKey),
+      links: createMediaResolver({ supadata: lazySupadata(loadSupadata), guardedFetch: createGuardedFetch() }),
+      now: () => new Date().toISOString(),
+    }))
     .catch((error) => {
       pipeline = undefined;
       throw error;

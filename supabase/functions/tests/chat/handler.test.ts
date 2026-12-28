@@ -97,6 +97,8 @@ Deno.test('chat: answers the Tokyo question with steps, text and the cards of PR
   const [places, , first, second] = answer.cards;
   assertEquals(places.item_id, TOKYO1);
   assertEquals(places.meta, '6 places');
+  // The seventh place in the save was never found, so the card and its footer count six.
+  assertEquals([places.total, places.more], [6, 'All 6 on the map']);
   assertEquals(places.rows.length, 4);
   assertEquals(places.rows[0], { name: 'Sushi Nami', neighborhood: 'Yurakucho, under the tracks', lat: 35.6751, lng: 139.7633 });
   assertEquals([first.item_id, first.title, first.meta], [TOKYO1, 'Six counters worth the wait in Tokyo', '✈️ Travel · Reel']);
@@ -555,6 +557,14 @@ Deno.test('chat: suggests three questions from recent saves', async () => {
   assertEquals(body.chips.length, 3);
   for (const chip of body.chips) assert(chip.emoji.length > 0 && chip.label.length > 0 && chip.label.length <= 28 && chip.question.length > 0);
   assertEquals(b.tables.usage_daily.length, 0, 'suggestions do not count as questions');
+});
+
+Deno.test('chat: a page saved twice is suggested once', async () => {
+  const b = backend();
+  const twice = b.tables.items.find((item) => item.user_id === USER_A && item.title === 'Permissions: prompt or harness?')!;
+  b.tables.items = [...b.tables.items.filter((item) => item.user_id !== USER_A), twice, { ...twice, id: crypto.randomUUID() }, { ...twice, id: crypto.randomUUID() }];
+  const body = (await (await handleChat(post({ action: 'suggest' }), b.deps)).json()) as { chips: { label: string }[] };
+  assertEquals(body.chips.length, 1);
 });
 
 Deno.test('chat: suggests nothing for an empty library', async () => {

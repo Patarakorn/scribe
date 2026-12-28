@@ -1,0 +1,60 @@
+appId: com.percemato.scribe
+name: 53-original-player
+---
+- runFlow: common/sign-in-demo.yaml
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- tapOn:
+    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: headline
+
+# A time in the article plays the video where it sits, under "Original".
+- scrollUntilVisible:
+    element:
+      id: time-chip-134
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: time-chip-134
+- extendedWaitUntil:
+    visible:
+      id: player
+    timeout: 10000
+- assertVisible: 'Original'
+- assertVisible:
+    id: original-video
+- scrollUntilVisible:
+    element:
+      id: original-open-app
+    direction: DOWN
+- assertVisible: 'Open in YouTube'
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# A reel has the same player, and a row to its own app.
+- tapOn:
+    id: area-sports
+- tapOn:
+    id: save-96be2f1c-bb39-4ed4-a9db-fa303d32562e
+- scrollUntilVisible:
+    element:
+      id: original-play
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: original-play
+- assertVisible:
+    id: player
+- scrollUntilVisible:
+    element:
+      id: original-open-app
+    direction: DOWN
+- assertVisible: 'Open in Instagram'

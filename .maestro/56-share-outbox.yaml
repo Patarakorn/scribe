@@ -1,0 +1,23 @@
+appId: com.percemato.scribe
+name: 56-share-outbox
+---
+- runFlow: common/sign-in.yaml
+
+# The share card keeps a link on the phone when it cannot reach Scribe (test builds have a stand-in
+# that leaves one exactly as the card does). Nothing happens until Scribe next comes forward.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-share
+- tapOn:
+    id: tab-areas
+- tapOn: 'Sports'
+- assertNotVisible: 'Three hip openers before you lift.*'
+
+# Scribe goes to the background and comes back: the link is sent and read like a pasted one.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Three hip openers before you lift.*Video · Today'
+    timeout: 30000

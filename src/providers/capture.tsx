@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 
 import { batchDismissAfter, batchNoun, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
-import { captureName, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
+import { captureName, draftFromLink, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
 import { prepareDocument, prepareImage } from '@/lib/image';
@@ -22,6 +22,7 @@ import {
   itemFromCapture,
   readLibrary,
   recordCorrection,
+  refetchLibrary,
   removeSaves,
   retrySave,
   saveContext,
@@ -30,7 +31,9 @@ import {
 } from '@/lib/library';
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
-import { newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import { drainShareOutbox, ensureShareAccess } from '@/lib/share';
+import { entryFromShare, shareAreas, type ShareArea } from '@/lib/share-logic';
 import {
   addReminder,
   applyCapture,
@@ -88,6 +91,8 @@ type CaptureApi = {
   setStep: (step: CaptureStep) => void;
 
   saveText: (type: 'note' | 'chat', text: string) => void;
+  /** Saves the link in `text`. False when there is no link in it, and then nothing happens. */
+  saveLink: (text: string) => boolean;
   savePictures: (pictures: PickedPicture[]) => void;
   saveDocument: (document: { uri: string; name?: string | null }) => void;
 
@@ -162,6 +167,9 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
           const withItem = current.items.some((item) => item.id === entry.id) ? current : putItem(current, itemFromCapture(entry));
           return response.area_ids.length > 0 ? setItemAreas(withItem, entry.id, response.area_ids) : withItem;
         });
+        // A save the share card made before it was pulled away: the Areas chosen on it are filed now.
+        const chosen = areasStillToFile(entry, response);
+        if (chosen) void fileItem(userId, entry.id, chosen, 'user');
         setReview((current) => (current?.itemId === entry.id ? applyCapture(current, response) : current));
         const note = pendingNotes.current.get(entry.id) ?? entry.note;
         pendingNotes.current.delete(entry.id);
@@ -199,12 +207,32 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     wasOnline.current = online;
   }, [online]);
 
+  // Links the share card kept while it could not reach Scribe join the outbox, and saves it made
+  // while Scribe was in the background are read in.
   useEffect(() => {
+    if (!userId) return;
+    const takeShared = () =>
+      drainShareOutbox(userId, (shared) => {
+        const entry = entryFromShare(shared, isOnline());
+        if (entry && !outbox.entries().some((known) => known.id === entry.id)) outbox.add(entry);
+        return true;
+      });
+    takeShared();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') outbox.flush();
+      if (state !== 'active') return;
+      takeShared();
+      outbox.flush();
+      void refetchLibrary(userId);
     });
     return () => subscription.remove();
-  }, []);
+  }, [userId]);
+
+  // The share card saves with this phone's capture token and offers these Areas.
+  const cardAreas = JSON.stringify(shareAreas(library.areas));
+  const libraryRead = libraryQuery.data !== undefined;
+  useEffect(() => {
+    if (userId && libraryRead) void ensureShareAccess(userId, JSON.parse(cardAreas) as ShareArea[]);
+  }, [userId, libraryRead, cardAreas]);
 
   const waiting: WaitingItem[] = entries
     .filter((entry) => entry.waiting)
@@ -323,6 +351,17 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     begin();
     setReview(startReview({ itemId: id, type, thumbUri: null, online: connected }));
     outbox.add(newEntry({ id, type, capturedAt: new Date().toISOString(), timezone: timeZone(), text: draft.text }, connected));
+  };
+
+  const saveLink: CaptureApi['saveLink'] = (text) => {
+    const draft = draftFromLink(text);
+    if (!userId || !draft) return false;
+    const id = Crypto.randomUUID();
+    const connected = isOnline();
+    begin();
+    setReview(startReview({ itemId: id, type: draft.type, thumbUri: null, online: connected }));
+    outbox.add(newEntry({ id, type: draft.type, capturedAt: new Date().toISOString(), timezone: timeZone(), url: draft.url }, connected));
+    return true;
   };
 
   const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string }[], batchId: string | undefined) => {
@@ -487,6 +526,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setStep: (step) => setSheet((current) => ({ ...current, step })),
 
     saveText,
+    saveLink,
     savePictures,
     saveDocument,
 

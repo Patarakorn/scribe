@@ -1,12 +1,16 @@
 import { sourceLine, typeLabel } from '@scribe/shared/items';
+import { linkLabel } from '@scribe/shared/links';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { WebView } from 'react-native-webview';
 
 import { CircleButton } from '@/components/circle-button';
+import { Icon } from '@/components/icon';
+import { Press } from '@/components/press';
 import { savePicture } from '@/components/save/original';
 import { Picture } from '@/components/save/parts';
 import { DismissScroll, DismissScrollView, useDragToDismiss } from '@/lib/drag-dismiss';
@@ -15,6 +19,7 @@ import { useFrame } from '@/lib/frame';
 import { useSave } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
 import { useSignedUrl } from '@/lib/signed-url';
+import { openInAppLabel, playable } from '@/lib/player-logic';
 import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
@@ -89,15 +94,39 @@ function Pdf({ path }: { path: string }) {
   return <WebView source={{ uri: source.uri }} originWhitelist={['*']} style={{ flex: 1, backgroundColor: '#000' }} containerStyle={{ backgroundColor: '#000' }} testID="viewer-pdf" />;
 }
 
-/** What a save with no picture shows: its words on paper. */
+/** A link's way out: a video in its app, a page in the browser inside Scribe. */
+function openLink(url: string) {
+  if (playable(url)) void Linking.openURL(url).catch(() => undefined);
+  else void WebBrowser.openBrowserAsync(url).catch(() => undefined);
+}
+
+/** What a save with no picture shows: its words on paper, and for a link the way to it. */
 function Paper({ detail }: { detail: SaveDetail }) {
   const { item } = detail;
+  const link = item.source_url;
+  const label = link ? (playable(link) ? openInAppLabel(item.source_platform) : 'Open link') : '';
   const words = item.raw_text?.trim() || [item.dek, item.source_line ?? sourceLine(item.type, item.captured_at, zone())].filter(Boolean).join('\n\n');
   return (
     <DismissScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
       <View style={{ backgroundColor: PAPER, borderRadius: 18, borderCurve: 'continuous', paddingVertical: 26, paddingHorizontal: 24, gap: 10 }} testID="viewer-paper">
         <Text style={{ fontSize: 13, fontWeight: '600', color: PAPER_INK, opacity: 0.6 }}>{typeLabel(item.type)}</Text>
         <Text style={{ fontFamily: serif.semibold, fontSize: 24, lineHeight: 29, color: PAPER_INK }}>{item.title}</Text>
+        {link ? (
+          <Press
+            onPress={() => openLink(link)}
+            accessibilityRole="link"
+            accessibilityLabel={`${label}, ${linkLabel(link)}`}
+            testID="viewer-open-link"
+            style={{ minHeight: 48, borderRadius: 14, borderCurve: 'continuous', backgroundColor: 'rgba(28,25,21,0.08)', paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: PAPER_INK }}>{label}</Text>
+              <Text numberOfLines={1} style={{ fontSize: 13, color: PAPER_INK, opacity: 0.6 }}>
+                {linkLabel(link)}
+              </Text>
+            </View>
+            <Icon name="out" small color={PAPER_INK} />
+          </Press>
+        ) : null}
         <Text selectable style={{ fontSize: 15.5, lineHeight: 23, color: PAPER_INK }}>
           {words}
         </Text>

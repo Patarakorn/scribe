@@ -1,24 +1,39 @@
+import { clockSeconds } from '@scribe/shared/links';
 import type { ArticleBlock } from '@scribe/shared/understand';
 import { Text, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { Press } from '@/components/press';
 import { Picture, tabular } from '@/components/save/parts';
 import { serif } from '@/lib/fonts';
 import { useTheme } from '@/providers/theme';
 
 const BODY = { fontFamily: serif.regular, fontSize: 18.5 } as const;
 
-/** A time in a video or recording, as a small chip. Playing from there arrives with links (M5) and recordings (M6). */
-function TimeChip({ at, label, height = 32 }: { at: string; label?: string; height?: number }) {
+/** Called with a moment in seconds: the save plays its video from there. */
+type Jump = (seconds: number) => void;
+
+/** A time in a video, as a small chip. It plays the video from there; a recording's chips arrive with recordings (M6). */
+function TimeChip({ at, label, height = 32, onJump }: { at: string; label?: string; height?: number; onJump?: Jump }) {
   const { colors } = useTheme();
+  const seconds = clockSeconds(at);
+  const shape = { alignSelf: 'flex-start' as const, height, paddingHorizontal: 10, borderRadius: height / 2, backgroundColor: label ? colors.s3 : colors.s2, justifyContent: 'center' as const };
+  const words = <Text style={[tabular, { fontSize: 13, fontWeight: '500', color: colors.t1 }]}>{label ?? at}</Text>;
+  if (!onJump || seconds === null) {
+    return (
+      <View accessible accessibilityLabel={label ?? `At ${at}`} style={shape}>
+        {words}
+      </View>
+    );
+  }
   return (
-    <View accessible accessibilityLabel={label ?? `At ${at}`} style={{ alignSelf: 'flex-start', height, paddingHorizontal: 10, borderRadius: height / 2, backgroundColor: label ? colors.s3 : colors.s2, justifyContent: 'center' }}>
-      <Text style={[tabular, { fontSize: 13, fontWeight: '500', color: colors.t1 }]}>{label ?? at}</Text>
-    </View>
+    <Press haptic onPress={() => onJump(seconds)} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }} accessibilityRole="button" accessibilityLabel={label ?? `Play from ${at}`} testID={`time-chip-${seconds}`} style={shape}>
+      {words}
+    </Press>
   );
 }
 
-function Block({ block }: { block: ArticleBlock }) {
+function Block({ block, onJump }: { block: ArticleBlock; onJump?: Jump }) {
   const { colors } = useTheme();
   switch (block.type) {
     case 'p':
@@ -52,7 +67,7 @@ function Block({ block }: { block: ArticleBlock }) {
     case 'ts':
       return (
         <View style={{ flexDirection: 'row', gap: 12 }}>
-          <TimeChip at={block.at} />
+          <TimeChip at={block.at} onJump={onJump} />
           <View style={{ flex: 1, minWidth: 0, gap: 4, paddingTop: 5 }}>
             <Text style={{ fontSize: 17, fontWeight: '600', color: colors.t1 }}>{block.title}</Text>
             {block.text ? (
@@ -93,7 +108,7 @@ function Block({ block }: { block: ArticleBlock }) {
           {block.cue ? <Text style={{ fontSize: 15, lineHeight: 20, color: colors.t2 }}>{block.cue}</Text> : null}
           {block.at ? (
             <View style={{ marginTop: 4 }}>
-              <TimeChip at={block.at} label={`Watch at ${block.at}`} height={30} />
+              <TimeChip at={block.at} label={`Watch at ${block.at}`} height={30} onJump={onJump} />
             </View>
           ) : null}
         </View>
@@ -101,12 +116,12 @@ function Block({ block }: { block: ArticleBlock }) {
   }
 }
 
-/** The body of an article: every kind of block in PRD section 5, in the order Scribe wrote them. */
-export function Blocks({ blocks }: { blocks: readonly ArticleBlock[] }) {
+/** The body of an article: every kind of block in PRD section 5, in the order Scribe wrote them. With `onJump`, times in a video can be tapped. */
+export function Blocks({ blocks, onJump }: { blocks: readonly ArticleBlock[]; onJump?: Jump }) {
   return (
     <View style={{ gap: 18 }}>
       {blocks.map((block, index) => (
-        <Block key={index} block={block} />
+        <Block key={index} block={block} onJump={onJump} />
       ))}
     </View>
   );

@@ -1,0 +1,57 @@
+appId: com.percemato.scribe
+name: 49-paste-link
+---
+- runFlow: common/sign-in.yaml
+
+# "Paste link" opens its own step: one field, and Save stays off until it holds a link.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-link
+- assertVisible: 'Paste a link'
+- assertVisible:
+    id: link-save
+    enabled: false
+- tapOn:
+    id: link-input
+- inputText: 'notalink'
+- assertVisible:
+    id: link-save
+    enabled: false
+- eraseText: 10
+- inputText: 'youtube.com/watch?v=t00lperm123'
+- assertVisible:
+    id: link-save
+    enabled: true
+
+# Back keeps what was typed.
+- tapOn:
+    id: sheet-back
+- assertVisible: 'AI chat'
+- tapOn:
+    id: source-link
+- assertVisible: 'youtube.com/watch\?v=t00lperm123'
+- tapOn:
+    id: link-save
+
+# A YouTube link is a video, filed by where it came from.
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- assertVisible: 'Video · just now'
+- tapOn:
+    id: review-done
+
+# It is read like any other save: title, and the transcript view when it is opened.
+- tapOn:
+    id: tab-areas
+- tapOn: 'Building'
+- extendedWaitUntil:
+    visible: 'What an agent harness actually does.*Video · Today'
+    timeout: 20000
+- tapOn: 'What an agent harness actually does.*Video · Today'
+- assertVisible:
+    id: transcript-view
+- assertVisible: 'Summary'

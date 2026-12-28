@@ -30,4 +30,8 @@ const { runLocalWorker } = await import(pathToFileURL(outfile).href);
 const styleOf = (prompt) => (/sketch/i.test(prompt) ? 'sketch' : /poster|print/i.test(prompt) ? 'print' : 'painting');
 const samplePicture = async (prompt, index) => new Uint8Array(await readFile(`${root}fixtures/m2/covers/${styleOf(prompt)}-${index % 4}.jpg`));
 
-await runLocalWorker({ supabaseUrl: url, serviceKey: secretKey, once: process.argv.includes('--once'), samplePicture });
+// Local runs fetch nothing either: a link's thumbnail is one of the same stand-in pictures, by site.
+const THUMBS = { youtube: 'print-1', instagram: 'painting-2', tiktok: 'painting-0', web: 'sketch-1' };
+const sampleThumb = async (platform) => new Uint8Array(await readFile(`${root}fixtures/m2/covers/${THUMBS[platform] ?? THUMBS.web}.jpg`));
+
+await runLocalWorker({ supabaseUrl: url, serviceKey: secretKey, once: process.argv.includes('--once'), samplePicture, sampleThumb });

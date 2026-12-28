@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fakeChatStep, fakeCoverPick, fakeEmbedding, fakeExtract, fakeTriageRaw, fakeUnderstandRaw, fakeWebSources, type FakeChatInput } from '../src/fake-ai';
+import { fakeChatStep, fakeCoverPick, fakeSuggestions, fakeEmbedding, fakeExtract, fakeTriageRaw, fakeUnderstandRaw, fakeWebSources, type FakeChatInput } from '../src/fake-ai';
 import { isLowConfidence, normalizeTriage } from '../src/triage';
 import { normalizeUnderstand } from '../src/understand';
 
@@ -321,5 +321,15 @@ describe('stand-in chat model', () => {
     const sources = fakeWebSources('anything');
     expect(sources).toHaveLength(2);
     for (const source of sources) expect(new URL(source.url).hostname.endsWith('.example')).toBe(true);
+  });
+});
+
+describe('stand-in starter chips', () => {
+  it('never offers the same chip twice, even when the same page was saved twice', () => {
+    const page = { title: 'Spaced repetition, explained', type: 'article' };
+    const chips = fakeSuggestions([page, page, { title: 'Spaced repetition, explained again and again', type: 'article' }, { title: 'A walk in the park', type: 'note' }]);
+    const labels = chips.map((chip) => chip.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels).toContain('A walk in the park');
   });
 });

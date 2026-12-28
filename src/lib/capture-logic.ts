@@ -1,26 +1,45 @@
 // The rules behind the capture sheet (PRD 6.2). No React and nothing native here, so it can be tested.
 import type { CaptureCreate } from '@scribe/shared/capture';
 import { shortDate } from '@scribe/shared/dates';
-import { typeLabel, type CaptureType, type ItemType } from '@scribe/shared/items';
+import { isLinkType, typeLabel, type CaptureType, type ItemType } from '@scribe/shared/items';
+import { findLink, linkLabel, parseLink, type LinkType } from '@scribe/shared/links';
 
 import type { IconName } from '@/components/icon';
 
 export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'chat';
 export type Source = { key: SourceKey; label: string; hint: string; icon: IconName; available: boolean };
 
-/** The eight tiles, in the board's order. Links arrive in M5 and recording in M6; until then they are drawn but do nothing. */
+/** The eight tiles, in the board's order. Recording arrives in M6; until then its two tiles are drawn but do nothing. */
 export const SOURCES: readonly Source[] = [
   { key: 'camera', label: 'Camera', hint: '', icon: 'camera', available: true },
   { key: 'photos', label: 'Photos', hint: 'Screenshots', icon: 'photo', available: true },
   { key: 'files', label: 'Files', hint: 'PDFs, slides', icon: 'file', available: true },
-  { key: 'link', label: 'Paste link', hint: 'YouTube, web', icon: 'link', available: false },
+  { key: 'link', label: 'Paste link', hint: 'YouTube, web', icon: 'link', available: true },
   { key: 'note', label: 'Note', hint: 'Type it in', icon: 'pencil', available: true },
   { key: 'voice', label: 'Voice note', hint: '', icon: 'mic', available: false },
   { key: 'record', label: 'Record', hint: 'Lecture, meeting', icon: 'rec', available: false },
   { key: 'chat', label: 'AI chat', hint: 'Link, transcript', icon: 'chat', available: true },
 ];
 
-export type CaptureStep = 'home' | 'camera' | 'note' | 'chat';
+export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link';
+
+/**
+ * The row above the tiles when a link is on the clipboard. It does not show the address: reading
+ * the clipboard to show it would make iOS ask "Allow Paste?" every time the sheet opens. Apple's
+ * own Paste button in the row reads it without asking.
+ */
+export const CLIPBOARD_ROW = { title: 'Paste link', caption: 'Link on your clipboard' } as const;
+export const NOT_A_LINK = 'That doesn’t look like a link.';
+
+/** The link in what was typed or pasted: the whole text as an address, or the first address inside it. */
+export function draftFromLink(text: string): { type: LinkType; url: string } | null {
+  const link = parseLink(text) ?? findLink(text);
+  return link ? { type: link.type, url: link.url } : null;
+}
+
+export function canSaveLink(text: string): boolean {
+  return draftFromLink(text) !== null;
+}
 
 export function canSaveText(text: string): boolean {
   return text.trim().length > 0;
@@ -74,6 +93,7 @@ export function rawName(item: Named, timeZone: string): string {
   const date = shortDate(new Date(item.captured_at), timeZone);
   if (item.type === 'note') return `Typed note, ${date}`;
   if (item.type === 'chat') return `AI chat ${item.source_url ? 'link' : 'transcript'}, ${date}`;
+  if (isLinkType(item.type) && item.source_url) return linkLabel(item.source_url);
   return item.original_name?.trim() || `${typeLabel(item.type)}, ${date}`;
 }
 
@@ -112,6 +132,8 @@ export type CaptureInput = {
   capturedAt: string;
   timezone: string;
   text?: string;
+  /** A link save: the address. Any `text` beside it is the person's note about it. */
+  url?: string;
   file?: CaptureFile;
   batchId?: string;
   /** Areas picked on the card before the capture was sent. */
@@ -128,6 +150,7 @@ export function buildCreate(input: CaptureInput, triageImage: string | null): Ca
     type: input.type,
   };
   if (input.text !== undefined) request.text = input.text;
+  if (input.url !== undefined) request.url = input.url;
   if (input.file) {
     const { name, mime, bytes, width, height } = input.file;
     request.original = { name, mime, bytes, ...(width && height ? { width, height } : {}) };

@@ -5,7 +5,9 @@
 // the model call runs for real. It is never used on a hosted project.
 import { assistantName, parseChatTurns } from './chat.ts';
 import { comingWeekday } from './dates.ts';
-import type { ItemType } from './items.ts';
+import { FAKE_HARNESS, FAKE_LINK_AREAS, FAKE_MOBILITY, FAKE_PAGE, FAKE_TOKYO } from './fake-links.ts';
+import { isLinkType, type ItemType } from './items.ts';
+import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links.ts';
 import type { AreaRef } from './triage.ts';
 
 type Target = { name: string; emoji: string; confidence: number };
@@ -94,9 +96,18 @@ function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
   return { ...file(areas, topic?.area ?? FUN), reminder: null };
 }
 
-export type FakeTriageInput = { type: ItemType; text?: string | null; width?: number | null; height?: number | null; areas: readonly AreaRef[]; today: string };
+export type FakeTriageInput = { type: ItemType; text?: string | null; url?: string | null; width?: number | null; height?: number | null; areas: readonly AreaRef[]; today: string };
 
 export function fakeTriageRaw(input: FakeTriageInput): unknown {
+  const link = input.url ? parseLink(input.url) : null;
+  const pair = link ? FAKE_LINK_AREAS[link.platform] : undefined;
+  if (link && pair) {
+    // Where it came from decides the Area; the second is only offered (the share card shows both).
+    const first = keyOf(input.areas, pair[0].name);
+    const second = keyOf(input.areas, pair[1].name);
+    if (!first) return { kind: link.type, areas: [], new_area: pair[0], reminder: null };
+    return { kind: link.type, areas: [{ key: first, confidence: 0.86 }, ...(second ? [{ key: second, confidence: 0.41 }] : [])], new_area: null, reminder: null };
+  }
   if (input.type === 'note' || input.type === 'chat') return { kind: input.type, ...noteAnswer(input.text ?? '', input.areas, input.today) };
   const match = fixture(input.type, input.width, input.height);
   const groceries = match === FIXTURES['900x1948'];
@@ -131,7 +142,7 @@ export type FakeUnderstandInput = {
   contextNote?: string | null;
 };
 
-const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, kicker: null, dek: null };
+const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
@@ -142,6 +153,7 @@ export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
 }
 
 function understandAnswer(input: FakeUnderstandInput): unknown {
+  if (isLinkType(input.type)) return linkAnswer(input);
   if (input.type === 'note' || input.type === 'chat') {
     const answer = noteAnswer(input.rawText, input.areas, input.today);
     const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area, reminder: answer.reminder };
@@ -229,6 +241,94 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
   }
   const lines = input.rawText.split('\n').map((line) => line.trim()).filter(Boolean);
   return { ...empty, ...filed, title: match.title, dek: match.dek, kicker: match.kicker, view: 'article', blocks: lines.map((line) => block('p', line)) };
+}
+
+const timed = (at: string, title: string, text: string) => ({ ...block('ts', text), at, title });
+const placed = (name: string, neighborhood: string, text: string) => ({ ...block('place', text), name, neighborhood });
+
+/** A link's page: the design's own examples by their titles, and anything else from its words. */
+function linkAnswer(input: FakeUnderstandInput): unknown {
+  const to = (name: string, emoji: string) => {
+    const key = keyOf(input.areas, name);
+    return key ? { areas: [key], new_area: null } : { areas: [], new_area: { name, emoji } };
+  };
+  if (input.rawText.includes(FAKE_HARNESS.title)) {
+    return {
+      ...empty,
+      ...to('Building', '🛠️'),
+      title: FAKE_HARNESS.title,
+      dek: 'A 14-minute talk, as timestamped notes.',
+      kicker: 'Video',
+      view: 'transcript',
+      blocks: [
+        block('p', 'The talk argues that most of an agent’s behavior comes from the loop around the model: what it is allowed to see, call and remember. These notes follow the video’s order. Tap a timestamp to jump there.'),
+        ...FAKE_HARNESS.notes.slice(0, 2).map(([at, title, text]) => timed(at, title, text)),
+        { ...block('q', 'The model is the engine. The harness is the rest of the car.'), attribution: 'At 3:02' },
+        ...FAKE_HARNESS.notes.slice(2).map(([at, title, text]) => timed(at, title, text)),
+      ],
+      actionables: ['Sketch the loop for your own agent', 'List the tools that need approval', 'Write ten eval tasks'].map((text) => ({ text, detail: null, url: null, reminder_title: null })),
+      transcript: { summary: FAKE_HARNESS.summary, key_points: FAKE_HARNESS.points, chapters: FAKE_HARNESS.chapters.map(([at, title, summary]) => ({ at, title, summary })) },
+    };
+  }
+  if (input.rawText.includes(FAKE_TOKYO.title)) {
+    return {
+      ...empty,
+      ...to('Travel', '✈️'),
+      title: FAKE_TOKYO.title,
+      dek: FAKE_TOKYO.dek,
+      kicker: 'Places',
+      view: 'map',
+      blocks: [
+        block('p', 'The reel moves fast: half a minute, six restaurants. Slowed down, it is a tidy itinerary, and nothing needs a reservation more than a week out.'),
+        ...FAKE_TOKYO.places.slice(0, 3).map(([, name, neighborhood, note]) => placed(name, neighborhood, note)),
+        { ...block('q', 'Go before 11:30 or after two. In between, everyone has the same idea.'), attribution: 'Said in the reel at 0:21' },
+        ...FAKE_TOKYO.places.slice(3).map(([, name, neighborhood, note]) => placed(name, neighborhood, note)),
+      ],
+      actionables: FAKE_TOKYO.places.map(([, name, neighborhood]) => ({ text: name, detail: neighborhood, url: null, reminder_title: null })),
+      places: FAKE_TOKYO.places.map(([at, name, neighborhood, note]) => ({ name, neighborhood, address: null, note, at })),
+    };
+  }
+  if (input.rawText.includes(FAKE_MOBILITY.title)) {
+    return {
+      ...empty,
+      ...to('Sports', '🏀'),
+      title: FAKE_MOBILITY.title,
+      dek: FAKE_MOBILITY.dek,
+      kicker: 'Warm-up',
+      view: 'article',
+      blocks: [block('p', 'Three movements to open the hips before a lifting session, about a minute each.'), ...FAKE_MOBILITY.moves.map(([at, title, text]) => timed(at, title, text))],
+    };
+  }
+  if (input.rawText.includes(FAKE_PAGE.title)) {
+    return { ...empty, ...to('School', '🎓'), title: FAKE_PAGE.title, dek: FAKE_PAGE.dek, kicker: 'Study skills', view: 'article', blocks: [...FAKE_PAGE.paragraphs.map((part) => block('p', part))] };
+  }
+  // Any other link: the page's own title and words, filed by them. A long timed transcript opens as one.
+  const preamble = linkPreamble(input.rawText);
+  const named = preamble.match(/^Title: (.+)$/m)?.[1]?.trim();
+  const body = preamble.split('\n').filter((line) => !/^(Title|By|Caption): /.test(line)).join('\n');
+  const answer = noteAnswer(`${named ?? ''} ${body}`, input.areas, input.today);
+  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area };
+  const spoken = parseTimedText(input.rawText);
+  const paragraphs = body.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+  const title = (named ?? firstClause(body || spoken[0]?.text || 'Link')).slice(0, 120);
+  if (!named && spoken.length === 0 && paragraphs.length > 0) {
+    // Words that came with the save and say nothing about themselves (a seeded library): headline, then a line under it, then the rest.
+    const [first, ...rest] = paragraphs;
+    const dek = rest.length > 1 && rest[0].length <= 160 ? rest[0] : null;
+    return { ...empty, ...filed, title: first.split('\n')[0].slice(0, 120), dek, view: 'article', blocks: (dek ? rest.slice(1) : rest).map((part) => block('p', part)) };
+  }
+  if (spoken.length === 0) return { ...empty, ...filed, title, view: 'article', blocks: paragraphs.map((part) => block('p', part)) };
+  const every = Math.max(1, Math.ceil(spoken.length / 6));
+  const heads = spoken.filter((_, index) => index % every === 0);
+  const long = spoken[spoken.length - 1].t >= 300;
+  return {
+    ...empty,
+    ...filed,
+    title,
+    view: long ? 'transcript' : 'article',
+    blocks: heads.map((line) => timed(clockLabel(line.t), firstClause(line.text).slice(0, 48), line.text)),
+    transcript: long ? { summary: [spoken[0].text], key_points: heads.slice(0, 3).map((line) => line.text), chapters: heads.map((line) => ({ at: clockLabel(line.t), title: firstClause(line.text).slice(0, 48), summary: null })) } : null,
+  };
 }
 
 /** What to paint for an Area: fixed words, so a local cover needs no model. */
@@ -492,7 +592,10 @@ export function fakeSuggestions(saves: readonly { title: string; type: string }[
   for (const entry of saves) {
     if (chips.length >= 3) break;
     if (!entry.title || TOPICS_ASKED.some((topic) => topic.test.test(entry.title))) continue;
-    chips.push({ emoji: TYPE_EMOJI[entry.type] ?? '🔖', label: clip(entry.title, 24), question: entry.title });
+    const label = clip(entry.title, 24);
+    // The same page saved twice is one chip.
+    if (chips.some((chip) => chip.label === label)) continue;
+    chips.push({ emoji: TYPE_EMOJI[entry.type] ?? '🔖', label, question: entry.title });
   }
   return chips.slice(0, 3);
 }

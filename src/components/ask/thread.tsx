@@ -59,7 +59,7 @@ function originalOf(turn: AssistantTurn): Original | null {
 type AnswerProps = {
   turn: AssistantTurn;
   noted: boolean;
-  onOpenSave: (itemId: string) => void;
+  onOpenSave: (itemId: string, view?: string) => void;
   onNotRight: (messageId: string) => void;
   onRetry: () => void;
   onOriginal: (original: Original) => void;

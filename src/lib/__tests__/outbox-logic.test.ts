@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  areasStillToFile,
   classifyFailure,
   isComplete,
   markStep,
@@ -121,5 +122,46 @@ describe('keeping the outbox across restarts', () => {
   it('drops entries it cannot understand and keeps the rest', () => {
     const stored = JSON.stringify([note(), { id: 5 }, null, { ...shot(), type: 'reel' }]);
     expect(parseOutbox(stored).map((entry) => entry.id)).toEqual(['n1']);
+  });
+});
+
+describe('a link in the outbox', () => {
+  const link = (over: Partial<OutboxEntry> = {}): OutboxEntry => ({ ...newEntry({ id: 'l1', type: 'video', capturedAt: AT, timezone: TZ, url: 'https://www.youtube.com/watch?v=ev4lsABC123' }, true), ...over });
+
+  it('is one request: there is no file to upload or confirm', () => {
+    expect(stepsFor(link())).toEqual(['create']);
+    expect(isComplete(link({ created: true }))).toBe(true);
+  });
+
+  it('waits offline and survives a restart like any other capture', () => {
+    const waiting = link({ waiting: true, note: 'For the harness talk' });
+    expect(parseOutbox(serializeOutbox([waiting]))).toEqual([waiting]);
+  });
+
+  it('is dropped when it has lost its address', () => {
+    const { url: _url, ...broken } = link();
+    expect(parseOutbox(JSON.stringify([broken, { ...link(), id: 'l2', url: 7 }, link({ id: 'l3' })])).map((entry) => entry.id)).toEqual(['l3']);
+  });
+});
+
+describe('a capture the server already had', () => {
+  const A = '33333333-3333-4333-8333-333333333333';
+  const B = '44444444-4444-4444-8444-444444444444';
+  const link = (over: Partial<OutboxEntry> = {}): OutboxEntry => ({ ...newEntry({ id: 'l1', type: 'article', capturedAt: AT, timezone: TZ, url: 'https://learninglab.example/spaced-repetition' }, true), ...over });
+
+  it('is filed again when the Areas chosen on the card are not the ones it was filed under', () => {
+    // The share card saved the link under A, the person added B, then pulled the card away.
+    expect(areasStillToFile(link({ areaIds: [A, B] }), { area_ids: [A], duplicate: true })).toEqual([A, B]);
+    expect(areasStillToFile(link({ areaIds: [B] }), { area_ids: [], duplicate: true })).toEqual([B]);
+  });
+
+  it('is left alone when nothing was chosen, or the choice is what is stored', () => {
+    expect(areasStillToFile(link(), { area_ids: [A], duplicate: true })).toBeNull();
+    expect(areasStillToFile(link({ areaIds: [] }), { area_ids: [A], duplicate: true })).toBeNull();
+    expect(areasStillToFile(link({ areaIds: [B, A] }), { area_ids: [A, B], duplicate: true })).toBeNull();
+  });
+
+  it('a capture made just now is already filed where it was chosen', () => {
+    expect(areasStillToFile(link({ areaIds: [A, B] }), { area_ids: [A] })).toBeNull();
   });
 });

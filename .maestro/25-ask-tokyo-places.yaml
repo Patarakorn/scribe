@@ -21,11 +21,11 @@ name: 25-ask-tokyo-places
 - assertVisible:
     id: title-pill
 
-# A save card opens the save, and Back returns to the thread.
+# A save card opens the save (this one on its map), and Back returns to the thread.
 - tapOn:
     id: card-save-582fb94d-c48a-460b-a04b-4026d4464e8b
 - assertVisible:
-    id: headline
+    id: map-view
 - tapOn:
     id: save-back
 - assertVisible:
@@ -55,7 +55,7 @@ name: 25-ask-tokyo-places
     id: thinking-row
 - assertNotVisible: 'Pulling places.*'
 
-# The places card. Its footer opens the article that names them.
+# The places card. Its footer opens the save on its map.
 - scrollUntilVisible:
     element:
       id: places-more
@@ -63,9 +63,11 @@ name: 25-ask-tokyo-places
     centerElement: true
 - assertVisible: '6 places'
 - assertVisible: '1\. Sushi Nami.*'
-- assertVisible: 'All 6, as an article'
+- assertVisible: 'All 6 on the map'
 - tapOn:
     id: places-more
 - assertVisible:
-    id: headline
-- assertVisible: 'Six counters worth the wait in Tokyo.*'
+    id: map-view
+- assertVisible:
+    id: places-sheet-header
+    text: 'Places, 6 places'

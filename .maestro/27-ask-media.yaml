@@ -19,7 +19,7 @@ name: 27-ask-media
     centerElement: true
 - assertVisible: 'What an agent harness actually does'
 - assertVisible: 'Video · saved Dec 15'
-- assertVisible: 'At 2:14 of 14:00'
+- assertVisible: 'At 2:14 of 14:08'
 - assertVisible: 'Jump to 2:14'
 - scrollUntilVisible:
     element: 'Here is the talk you saved on Dec 15.*'

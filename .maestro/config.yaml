@@ -1,4 +1,4 @@
-# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35), the swipes added after M3 (36) and M4 Reminders (37–48). Run them with `npm run e2e`, which builds nothing:
+# Screen tests: the M0 shell (01–04), M1 capture (05–13) and M2 Areas, save pages and Files (14–24) and M3 Ask (25–35), the swipes added after M3 (36), M4 Reminders (37–48) and M5 links, the transcript and map views and the share outbox (49–56). Run them with `npm run e2e`, which builds nothing:
 # it expects a Release simulator build made with EXPO_PUBLIC_E2E=1 and the local Supabase stack.
 flows:
   - '*.yaml'
@@ -53,3 +53,11 @@ executionOrder:
     - 46-actionable-to-reminder
     - 47-ask-card-and-list
     - 48-profile-notifications
+    - 49-paste-link
+    - 50-clipboard-link
+    - 51-transcript-view
+    - 52-map-view
+    - 53-original-player
+    - 54-web-article-link
+    - 55-ask-map-and-media
+    - 56-share-outbox

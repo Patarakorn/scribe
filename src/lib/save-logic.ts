@@ -1,9 +1,11 @@
 // What one save's screen shows and how it changes (PRD 6.5 to 6.7): which views it can open in,
 // its actionables, and the reminder Scribe suggested for it. Pure, so it is tested without a phone.
 import { shortDate } from '@scribe/shared/dates';
-import { type ItemType, typeLabel } from '@scribe/shared/items';
+import { isVideoType, type ItemType, typeLabel } from '@scribe/shared/items';
 import { reminderLabels } from '@scribe/shared/reminder-labels';
-import { type Article, EventData, ThreadData } from '@scribe/shared/understand';
+import { type Article, EventData, ThreadData, TranscriptData } from '@scribe/shared/understand';
+
+import type { MapPlace } from '@/lib/map-logic';
 
 export type Actionable = {
   id: string;
@@ -33,6 +35,9 @@ export type SaveItem = {
   rewriting: boolean;
   source_line: string | null;
   source_url: string | null;
+  source_platform: string | null;
+  source_author: string | null;
+  duration_seconds: number | null;
   original_path: string | null;
   original_name: string | null;
   original_mime: string | null;
@@ -42,14 +47,14 @@ export type SaveItem = {
   calendar_added_at: string | null;
 };
 
-export type SaveDetail = { item: SaveItem; actionables: Actionable[]; reminders: SaveReminder[] };
+export type SaveDetail = { item: SaveItem; actionables: Actionable[]; reminders: SaveReminder[]; places: MapPlace[] };
 
 // ---------------------------------------------------------------- views
 
-export const SAVE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only'] as const;
+export const SAVE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map'] as const;
 export type SaveView = (typeof SAVE_VIEWS)[number];
 
-const VIEW_LABELS: Record<SaveView, string> = { article: 'Article', list: 'List', thread: 'Thread', event: 'Event', media_only: 'Photo' };
+const VIEW_LABELS: Record<SaveView, string> = { article: 'Article', list: 'List', thread: 'Thread', event: 'Event', media_only: 'Photo', transcript: 'Transcript', map: 'Map' };
 export const viewLabel = (view: SaveView): string => VIEW_LABELS[view];
 
 export const threadOf = (detail: SaveDetail): ThreadData | null => {
@@ -62,15 +67,24 @@ export const eventOf = (detail: SaveDetail): EventData | null => {
   return parsed.success ? parsed.data : null;
 };
 
+/** The summary, key points and chapters of a video. Only something with a running time has them. */
+export const transcriptOf = (detail: SaveDetail): TranscriptData | null => {
+  if (!isVideoType(detail.item.type) && detail.item.type !== 'recording') return null;
+  const parsed = TranscriptData.safeParse(detail.item.view_data);
+  return parsed.success ? parsed.data : null;
+};
+
 /**
- * The views this save has something to show in ("Show as…"): its special view first, a list when
- * it has actionables, and always the article. A plain photo has only itself.
+ * The views this save has something to show in ("Show as…"): its special view first, a map when
+ * it names places, a list when it has actionables, and always the article. A plain photo has only itself.
  */
 export function availableViews(detail: SaveDetail): SaveView[] {
   if (!detail.item.article) return ['media_only'];
   const views: SaveView[] = [];
   if (threadOf(detail)) views.push('thread');
   if (eventOf(detail)) views.push('event');
+  if (transcriptOf(detail)) views.push('transcript');
+  if (detail.places.length > 0) views.push('map');
   if (detail.actionables.length > 0) views.push('list');
   views.push('article');
   return views;
@@ -167,4 +181,23 @@ export function actionablePill(detail: SaveDetail, actionableId: string, today: 
 export function eventReminder(detail: SaveDetail): { set: boolean; due_date: string | null } {
   const reminder = detail.reminders.find((entry) => entry.created_via === 'suggestion' && entry.status === 'open' && entry.due_date);
   return { set: Boolean(reminder), due_date: reminder?.due_date ?? null };
+}
+
+// ---------------------------------------------------------------- a place's reminder
+
+export type PlaceReminder = { set: boolean; reminderId: string | null; label: string; title: string; due_date: string | null; due_time: string | null };
+
+/**
+ * "Remind me" on a place's card: a reminder to go there, at the time Scribe suggested for the save
+ * when it has one. Once set, the button shows that time and takes the reminder away again.
+ */
+export function placeReminder(detail: SaveDetail, placeName: string, today: string): PlaceReminder {
+  const title = `Go to ${placeName}`;
+  const own = detail.reminders.find((reminder) => reminder.created_via === 'manual' && reminder.status === 'open' && reminder.title === title);
+  if (own) {
+    const label = own.due_date ? reminderLabels({ due_date: own.due_date, due_time: own.due_time }, today).short : 'Reminder set';
+    return { set: true, reminderId: own.id, label, title, due_date: own.due_date, due_time: own.due_time };
+  }
+  const time = suggested(detail);
+  return { set: false, reminderId: null, label: 'Remind me', title, due_date: time?.due_date ?? null, due_time: time?.due_time ?? null };
 }

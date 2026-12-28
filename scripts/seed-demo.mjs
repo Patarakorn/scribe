@@ -1,6 +1,7 @@
 // Fills the `demo` account on the LOCAL Supabase stack with the design's library: six Areas with
 // covers and 35 saves, including the full content behind the design's article, list, thread and
-// event boards. Screen tests and side-by-side checks against the design start from it.
+// event boards, the Tokyo reel as a map and the harness talk as a transcript (M5). Screen tests and
+// side-by-side checks against the design start from it.
 // For Ask (M3) it also writes what search reads (passages with the stand-in embedding), where the
 // Tokyo places are, the design's five past conversations, and its goals and facts.
 //
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
+import { linkRawText, parseLink } from '../supabase/functions/_shared/shared/links.ts';
 import { assertLocal, localStack } from './local-stack.mjs';
 
 const root = new URL('..', import.meta.url);
@@ -98,6 +100,10 @@ sv('tokyo1', 'travel', 'reel', 'Dec 12', 'Six counters worth the wait in Tokyo',
   img: 'sushi',
   source: 'From a reel by @tokyo.eats, saved Dec 12',
   link: 'instagram.com/reel/C7tokyoeats',
+  view: 'map',
+  platform: 'instagram',
+  author: '@tokyo.eats',
+  secs: 42,
   blocks: [
     p('The reel moves fast: forty seconds, six restaurants, captions on half of them. Slowed down, it is a tidy itinerary. Everything sits on the Yamanote or Ginza line, and nothing needs a reservation more than a week out.'),
     h('Start standing up'),
@@ -121,13 +127,16 @@ sv('tokyo1', 'travel', 'reel', 'Dec 12', 'Six counters worth the wait in Tokyo',
     todo('Onigiri Tomo in Asakusa', 'Asakusa · before ten'),
   ],
   remind: { title: 'Plan the Tokyo food route', due_date: coming(2), due_time: '19:00' },
+  // name, neighborhood, note, address, lat, lng, the moment in the reel, and how sure the pin is.
+  // Six are on the map (one of them only to its neighborhood) and one was never named.
   places: [
-    ['Sushi Nami', 'Yurakucho, under the tracks', 'It is cash only, and the line is shortest before 11:30.', null, 35.6751, 139.7633],
-    ['Tsukemen Roku', 'Shinjuku, west exit', 'Thick noodles. Ask for the hot stone at the end.', null, 35.6909, 139.6983],
-    ['Yakitori Sumi', 'Ebisu', 'Open until two. The tsukune sells out by ten.', null, 35.6467, 139.7101],
-    ['Curry Hatch', 'Shimokitazawa', 'Six stools. Order the half-and-half plate.', null, 35.6617, 139.6681],
-    ['Kissa Lune', 'Jimbocho', 'Thick toast, siphon coffee, no laptops.', null, 35.6959, 139.7577],
-    ['Onigiri Tomo', 'Asakusa', 'Made to order. Salmon and salted plum.', null, 35.7148, 139.7967],
+    ['Sushi Nami', 'Yurakucho, under the tracks', 'Ten-seat standing bar. Tuna set first, cash only.', null, 35.6751, 139.7633, '0:08'],
+    ['Tsukemen Roku', 'Shinjuku, west exit', 'Thick noodles. Ask for the hot stone at the end.', null, 35.6909, 139.6983, '0:14'],
+    ['Yakitori Sumi', 'Ebisu', 'Open until two. The tsukune sells out by ten.', null, 35.6467, 139.7101, '0:27'],
+    ['Curry Hatch', 'Shimokitazawa', 'Six stools. Order the half-and-half plate.', null, 35.6617, 139.6681, '0:31', 'approximate'],
+    ['Kissa Lune', 'Jimbocho', 'Thick toast, siphon coffee, no laptops.', null, 35.6959, 139.7577, '0:35'],
+    ['Onigiri Tomo', 'Asakusa', 'Made to order. Salmon and salted plum.', null, 35.7148, 139.7967, '0:42'],
+    ['A standing soba stall', 'Named only as “by the station”', 'Shown at 0:38 with no name on screen.', null, null, null, '0:38', 'not_found'],
   ],
 });
 sv('tokyo2', 'travel', 'reel', 'Dec 8', 'Tsukemen, explained in ninety seconds', 'How to order it, dip it and finish the broth.', {
@@ -295,7 +304,41 @@ sv('harness', 'building', 'video', 'Dec 15', 'What an agent harness actually doe
   img: 'harness',
   source: 'From a YouTube video, saved Dec 15, with an AI chat from Dec 16',
   link: 'youtube.com/watch?v=h4rness',
-  minutes: 14,
+  secs: 848,
+  view: 'transcript',
+  platform: 'youtube',
+  author: 'Agent Lab',
+  transcript: {
+    summary: [
+      'The talk argues that most of an agent’s behavior comes from the loop around the model, not the model itself.',
+      'It walks through four parts of that loop: tools, permissions, context management and evals.',
+      'It closes on the claim that you cannot tune a harness by feel, only against a fixed set of tasks.',
+    ],
+    key_points: ['The harness decides what the model sees, calls and remembers.', 'Permissions are described in the prompt and enforced in code.', 'Run the same eval tasks on every change.'],
+    chapters: [
+      ['0:42', 'The loop', 'Propose, run, read the result, repeat.'],
+      ['2:14', 'Tools and permissions', 'Which calls run freely and which wait for a person.'],
+      ['5:30', 'Context management', 'Summarize or file away old steps.'],
+      ['9:05', 'Evals', 'A fixed task set, run on every change.'],
+      ['12:20', 'Questions', 'Three from the audience.'],
+    ],
+    lines: [
+      ['0:00', 'Thanks for coming. I want to talk about the part of an agent that nobody demos.'],
+      ['0:18', 'When people say the agent did something clever, they usually mean the model. I think that’s about a third of the story.'],
+      ['0:42', 'Here is the loop. The model proposes an action. The harness runs it. The result goes back in. That’s it.'],
+      ['1:10', 'Everything else you have heard of, memory, planning, sub-agents, is a variation on that loop.'],
+      ['2:14', 'So, tools. A tool is described to the model as text. A name, what it does, what it takes.'],
+      ['2:40', 'The harness decides which calls run without asking and which wait for a person. That list is your permission model.'],
+      ['3:02', 'The model is the engine. The harness is the rest of the car.'],
+      ['3:30', 'If you only tell the model the rules, you have a suggestion. If the harness enforces them, you have a rule.'],
+      ['5:30', 'Context management. Long tasks overflow the window, so something has to go.'],
+      ['6:05', 'A good harness summarizes older steps, drops tool output it no longer needs and files the rest where the model can look it up.'],
+      ['9:05', 'Evals. You cannot tune any of this by feel.'],
+      ['9:40', 'Keep a fixed set of tasks. Twenty is enough to start. Run them again on every change to the harness.'],
+      ['11:15', 'A change that fixes one task will quietly break three others. You only see it if you run all of them.'],
+      ['12:20', 'Let’s take a few questions.'],
+    ],
+  },
   blocks: [
     p('The talk argues that most of an agent’s behavior comes from the loop around the model: what it is allowed to see, call and remember. These notes follow the video’s order. Tap a timestamp to jump there.'),
     ts('0:42', 'The loop', 'The model proposes an action, the harness runs it, the result goes back in. Everything else is a variation on this.'),
@@ -482,7 +525,12 @@ for (const save of SAVES) {
     type: save.type,
     status: 'ready',
     view,
-    view_data: save.thread ?? save.event ?? null,
+    view_data:
+      save.thread ??
+      save.event ??
+      (save.transcript
+        ? { summary: save.transcript.summary, key_points: save.transcript.key_points, chapters: save.transcript.chapters.map(([clock, title, summary]) => ({ t_start: seconds(clock), title, summary })) }
+        : null),
     article:
       view === 'media_only'
         ? null
@@ -495,13 +543,19 @@ for (const save of SAVES) {
     original_name: save.name ?? save.link ?? null,
     original_mime,
     thumb_path,
-    raw_text: save.thread
+    raw_text: save.transcript
+      ? // The way the pipeline keeps a video: what it is, then what is said, line by line with times.
+        linkRawText({ title: save.title, author: save.author ?? null, description: null, text: null, segments: save.transcript.lines.map(([clock, text]) => ({ t: seconds(clock), text })), basis: 'transcript' })
+      : save.thread
       ? save.thread.turns.map((turn) => `${turn.role === 'user' ? 'You' : save.thread.assistant_name}: ${turn.text}`).join('\n\n')
       : view === 'media_only'
         ? null
         : [save.title, save.dek, ...blocks.map((block) => [block.name, block.title, block.text].filter(Boolean).join('. '))].filter(Boolean).join('\n\n'),
     context_note: save.note ?? null,
-    duration_seconds: save.minutes ? save.minutes * 60 : null,
+    duration_seconds: save.secs ?? (save.minutes ? save.minutes * 60 : null),
+    // As the capture function writes it: every link carries the site it is from.
+    source_platform: save.platform ?? parseLink(save.link ? `https://${save.link}` : (chatLink ?? ''))?.platform ?? null,
+    source_author: save.author ?? null,
     captured_at: at(save.day),
   });
   links.push({ item_id: id, area_id: areaId(save.area), user_id: userId, assigned_by: 'ai' });
@@ -510,8 +564,8 @@ for (const save of SAVES) {
   }
   for (const [ord, entry] of (save.todos ?? []).entries()) actionables.push({ id: uuid(`todo:${save.key}:${ord}`), item_id: id, user_id: userId, ord, ...entry });
   if (save.remind) reminders.push({ id: uuid(`reminder:${save.key}`), user_id: userId, source_item_id: id, status: 'suggested', created_via: 'suggestion', ...save.remind });
-  for (const [ord, [name, neighborhood, note, address = null, lat = null, lng = null]] of (save.places ?? []).entries()) {
-    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, lat, lng, geocode_status: lat === null ? 'pending' : 'found' });
+  for (const [ord, [name, neighborhood, note, address = null, lat = null, lng = null, clock = null, status = null]] of (save.places ?? []).entries()) {
+    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, lat, lng, t_seconds: clock ? seconds(clock) : null, geocode_status: status ?? (lat === null ? 'pending' : 'found') });
   }
 }
 
@@ -537,7 +591,8 @@ const cards = {
   save: (key) => ({ kind: 'save', item_id: itemId(key), title: saved(key).title, meta: `${areaOf(key).emoji} ${areaOf(key).name} · ${TYPE_LABELS[saved(key).type]}`, type: saved(key).type, thumb_path: thumbOf(key) }),
   label: (value) => ({ kind: 'label', text: value }),
   places: (key) => {
-    const all = places.filter((entry) => entry.item_id === itemId(key));
+    // The card counts what the map can show.
+    const all = places.filter((entry) => entry.item_id === itemId(key) && entry.lat !== null);
     return {
       kind: 'places',
       item_id: itemId(key),
@@ -545,7 +600,7 @@ const cards = {
       meta: `${all.length} places`,
       total: all.length,
       neighborhoods: new Set(all.map((entry) => entry.neighborhood)).size,
-      more: `All ${all.length}, as an article`,
+      more: `All ${all.length} on the map`,
       rows: all.slice(0, 4).map((entry) => ({ name: entry.name, neighborhood: entry.neighborhood, lat: entry.lat, lng: entry.lng })),
     };
   },
@@ -559,7 +614,7 @@ const cards = {
     thumb_path: thumbOf(key),
     source_url: saved(key).link ? `https://${saved(key).link}` : null,
     at_seconds: seconds(clock),
-    duration_seconds: saved(key).minutes ? saved(key).minutes * 60 : null,
+    duration_seconds: saved(key).secs ?? (saved(key).minutes ? saved(key).minutes * 60 : null),
   }),
 };
 const answer = (steps, thought, words, shown) => [

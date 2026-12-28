@@ -7,8 +7,8 @@ import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
 import { useTheme } from '@/providers/theme';
 
-/** The places a save holds, numbered. Every row and the footer open the save. */
-export function PlacesCard({ card, onOpen }: { card: PlacesCardData; onOpen: (itemId: string) => void }) {
+/** The places a save holds, numbered. Every row opens the save; the footer opens its map. */
+export function PlacesCard({ card, onOpen }: { card: PlacesCardData; onOpen: (itemId: string, view?: string) => void }) {
   const { colors } = useTheme();
   const open = () => onOpen(card.item_id);
   return (
@@ -43,10 +43,10 @@ export function PlacesCard({ card, onOpen }: { card: PlacesCardData; onOpen: (it
           </View>
         </Press>
       ))}
-      {/* "All 6, as an article" only when some places are not listed; otherwise no footer at all. */}
+      {/* "All 6 on the map" only when some places are not listed; otherwise no footer at all. */}
       {card.more ? (
         <Press
-          onPress={open}
+          onPress={() => onOpen(card.item_id, 'map')}
           flashRadius={0}
           accessibilityRole="button"
           accessibilityLabel={card.more}

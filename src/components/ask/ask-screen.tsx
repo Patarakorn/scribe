@@ -217,7 +217,7 @@ export function AskScreen() {
                   <Text style={{ fontSize: 17, color: colors.t3 }}>explore your memory</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 24, paddingHorizontal: 14, minHeight: layout.chip.height }}>
                     {starterChips.map((chip, index) => (
-                      <StarterButton key={chip.label} label={chip.label} onPress={chip.onPress} testID={`starter-${index}`} />
+                      <StarterButton key={`${index}:${chip.label}`} label={chip.label} onPress={chip.onPress} testID={`starter-${index}`} />
                     ))}
                   </View>
                 </Animated.View>

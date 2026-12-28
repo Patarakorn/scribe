@@ -86,6 +86,7 @@ describe('normalizeUnderstand', () => {
     expect(normalizeUnderstand(raw({ view: 'event' }), ctx)!.view).toBe('article');
     expect(normalizeUnderstand(raw({ view: 'thread' }), ctx)!.view).toBe('article');
     expect(normalizeUnderstand(raw({ view: 'map' }), ctx)!.view).toBe('article');
+    expect(normalizeUnderstand(raw({ view: 'transcript' }), ctx)!.view).toBe('article');
   });
 
   it('a plain photo has no article', () => {
@@ -213,5 +214,97 @@ describe('UNDERSTAND_JSON_SCHEMA', () => {
       Object.values(node).forEach(visit);
     };
     visit(UNDERSTAND_JSON_SCHEMA);
+  });
+});
+
+describe('M5 views', () => {
+  const video = { ...ctx, type: 'video' as const, timed: true };
+  const transcript = {
+    summary: ['The talk argues that most of an agent’s behavior comes from the loop around the model.', '  '],
+    key_points: ['The harness decides what the model sees, calls and remembers.', ''],
+    chapters: [
+      { at: '0:42', title: 'The loop', summary: 'Propose, run, read the result, repeat.' },
+      { at: '2:14', title: 'Tools and permissions', summary: null },
+      { at: 'soon', title: 'No time', summary: 'Dropped: a chapter needs its time.' },
+      { at: '1:02:03', title: '  ', summary: 'Dropped: a chapter needs a title.' },
+    ],
+  };
+
+  it('offers the transcript and the map to the model', () => {
+    const schema = UNDERSTAND_JSON_SCHEMA as unknown as { required: string[]; properties: { view: { enum: string[] }; places: { items: { properties: Record<string, unknown> } } } };
+    expect(schema.properties.view.enum).toEqual(['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map']);
+    expect(schema.required).toContain('transcript');
+    expect(Object.keys(schema.properties.places.items.properties)).toContain('at');
+  });
+
+  it('a long video with a timed transcript opens as a transcript with chapters', () => {
+    const result = normalizeUnderstand(raw({ view: 'transcript', actionables: [], transcript }), video)!;
+    expect(UnderstandResult.safeParse(result).success).toBe(true);
+    expect(result.view).toBe('transcript');
+    expect(result.view_data).toEqual({
+      summary: ['The talk argues that most of an agent’s behavior comes from the loop around the model.'],
+      key_points: ['The harness decides what the model sees, calls and remembers.'],
+      chapters: [
+        { t_start: 42, title: 'The loop', summary: 'Propose, run, read the result, repeat.' },
+        { t_start: 134, title: 'Tools and permissions', summary: null },
+      ],
+    });
+    // The article is still written: it is one tap away in the bar.
+    expect(result.article).not.toBeNull();
+  });
+
+  it('keeps the transcript view only when there is a timed transcript to show', () => {
+    expect(normalizeUnderstand(raw({ view: 'transcript', transcript }), { ...video, timed: false })!.view).toBe('article');
+    expect(normalizeUnderstand(raw({ view: 'transcript', transcript }), { ...ctx, type: 'note', timed: true })!.view).toBe('article');
+    expect(normalizeUnderstand(raw({ view: 'transcript', transcript: { summary: [], key_points: [], chapters: [] } }), video)!.view).toBe('article');
+    expect(normalizeUnderstand(raw({ view: 'transcript', transcript: null }), video)!.view).toBe('article');
+    // The chapters are kept for the other views even when the page opens as an article.
+    expect(normalizeUnderstand(raw({ view: 'article', transcript }), video)!.view_data).toBeNull();
+  });
+
+  const place = (name: string, at: string | null, neighborhood: string | null = null) => ({ name, neighborhood, address: null, note: `Why ${name}.`, at });
+
+  it('a save that is mostly places opens as a map, and each place keeps its time in the video', () => {
+    const result = normalizeUnderstand(
+      raw({ view: 'map', actionables: [], places: [place('Sushi Nami', '0:08', 'Yurakucho'), place('Tsukemen Roku', ' 0:14 '), place('Kissa Lune', null), place('  ', '0:30')] }),
+      { ...ctx, type: 'reel', timed: true },
+    )!;
+    expect(result.view).toBe('map');
+    expect(result.view_data).toBeNull();
+    expect(result.places).toEqual([
+      { name: 'Sushi Nami', neighborhood: 'Yurakucho', address: null, note: 'Why Sushi Nami.', t_seconds: 8 },
+      { name: 'Tsukemen Roku', neighborhood: null, address: null, note: 'Why Tsukemen Roku.', t_seconds: 14 },
+      { name: 'Kissa Lune', neighborhood: null, address: null, note: 'Why Kissa Lune.', t_seconds: null },
+    ]);
+    // One place is a mention, not a map.
+    expect(normalizeUnderstand(raw({ view: 'map', actionables: [], places: [place('Sushi Nami', null)] }), ctx)!.view).toBe('article');
+  });
+
+  it('never keeps a time from a source that has none', () => {
+    const result = normalizeUnderstand(raw({ view: 'map', actionables: [], places: [place('Sushi Nami', '0:08'), place('Soba Ichi', '0:20')] }), ctx)!;
+    expect(result.places.map((entry) => entry.t_seconds)).toEqual([null, null]);
+  });
+
+  it('marks the moments worth jumping to: timestamped notes first, then exercises, places, chapters', () => {
+    const ts = (at: string, title: string) => ({ type: 'ts', at, title, text: 'Body.' });
+    const notes = normalizeUnderstand(raw({ view: 'article', blocks: [ts('0:42', 'The loop'), ts('2:14', 'Tools and permissions')], transcript }), video)!;
+    expect(notes.article!.marks).toEqual([
+      { time: 42, label: 'The loop' },
+      { time: 134, label: 'Tools and permissions' },
+    ]);
+    const moves = normalizeUnderstand(raw({ view: 'article', blocks: [{ type: 'ex', name: 'Incline press', sets: '4 × 8', cue: null, at: '0:05' }, { type: 'ex', name: 'Push-ups', sets: null, cue: null, at: null }] }), video)!;
+    expect(moves.article!.marks).toEqual([{ time: 5, label: 'Incline press' }]);
+    const places = normalizeUnderstand(raw({ view: 'map', blocks: [], places: [place('Sushi Nami', '0:08'), place('Tsukemen Roku', '0:14')] }), { ...ctx, type: 'reel', timed: true })!;
+    expect(places.article!.marks).toEqual([
+      { time: 8, label: 'Sushi Nami' },
+      { time: 14, label: 'Tsukemen Roku' },
+    ]);
+    const chapters = normalizeUnderstand(raw({ view: 'transcript', blocks: [{ type: 'p', text: 'A talk.', attribution: null, name: null, neighborhood: null }], transcript }), video)!;
+    expect(chapters.article!.marks).toEqual([
+      { time: 42, label: 'The loop' },
+      { time: 134, label: 'Tools and permissions' },
+    ]);
+    // A screenshot has no moments.
+    expect(normalizeUnderstand(raw({ view: 'article', blocks: [ts('0:42', 'The loop')] }), ctx)!.article!.marks).toEqual([]);
   });
 });

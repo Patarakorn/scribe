@@ -1,6 +1,6 @@
 // Captures wait here until the server has them (PRD 6.2, offline). The list is kept on the phone,
 // so a capture survives the app being closed, and every step can be sent twice without harm.
-import { CAPTURE_TYPES } from '@scribe/shared/items';
+import { CAPTURE_TYPES, isLinkType } from '@scribe/shared/items';
 
 import type { CaptureInput } from '@/lib/capture-logic';
 
@@ -50,6 +50,19 @@ export function markStep(entry: OutboxEntry, step: OutboxStep, outcome: StepOutc
   return null;
 }
 
+/**
+ * The server already had this capture (the share card made it, or a first try got through unheard),
+ * so it answered with where the save is filed now and took nothing from this request. The Areas
+ * chosen since are returned to be filed; null when there is nothing to change.
+ */
+export function areasStillToFile(entry: Pick<OutboxEntry, 'areaIds'>, answer: { area_ids: readonly string[]; duplicate?: true }): string[] | null {
+  const chosen = entry.areaIds ?? [];
+  if (!answer.duplicate || chosen.length === 0) return null;
+  const filed = new Set(answer.area_ids);
+  const same = chosen.length === filed.size && chosen.every((id) => filed.has(id));
+  return same ? null : [...chosen];
+}
+
 /** `status` is the HTTP status, or null when there was no answer at all. */
 export function classifyFailure(status: number | null): Exclude<StepOutcome, 'ok'> {
   if (status === null) return 'offline';
@@ -86,6 +99,9 @@ function isEntry(value: unknown): value is OutboxEntry {
     typeof entry.timezone === 'string' &&
     typeof entry.attempts === 'number' &&
     (CAPTURE_TYPES as readonly unknown[]).includes(entry.type) &&
+    (entry.url === undefined || typeof entry.url === 'string') &&
+    // A reel, video or page is nothing without its address.
+    (!isLinkType(entry.type as string) || typeof entry.url === 'string') &&
     (file === undefined || (typeof file === 'object' && file !== null && typeof file.uri === 'string' && typeof file.name === 'string'))
   );
 }

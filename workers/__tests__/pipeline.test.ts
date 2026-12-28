@@ -1,9 +1,10 @@
 import { EMBEDDING_DIMENSIONS } from '@scribe/shared/models';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
 import { runPipeline, SETTLE_AFTER_SECONDS } from '../src/pipeline/run';
-import type { Ai, PipelineDeps, Row } from '../src/pipeline/types';
+import type { Ai, LinkStep, MediaResolver, PipelineDeps, Row } from '../src/pipeline/types';
 import { memory } from './helpers/memory';
 
 const USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -69,7 +70,7 @@ const screenshot = (width: number, height: number, over: Row = {}) =>
     ...over,
   });
 
-function setup(seed: Record<string, Row[]> = {}, options: { now?: string; ai?: Ai } = {}) {
+function setup(seed: Record<string, Row[]> = {}, options: { now?: string; ai?: Ai; links?: MediaResolver } = {}) {
   const store = memory(
     {
       profiles: [{ id: USER, timezone: 'America/New_York', settings: { suggestions_on: true } }],
@@ -82,15 +83,20 @@ function setup(seed: Record<string, Row[]> = {}, options: { now?: string; ai?: A
     { [`originals/${USER}/${ITEM}/original.jpg`]: new Uint8Array([1, 2, 3]) },
   );
   const ai = options.ai ?? createFakeAi();
-  const deps: PipelineDeps = { db: store.db, ai, now: () => options.now ?? '2026-12-24T15:00:30.000Z' };
+  const links = options.links ?? createFakeResolver({ samplePicture: async () => new Uint8Array([255, 216, 255, 1]) });
+  const deps: PipelineDeps = { db: store.db, ai, links, now: () => options.now ?? '2026-12-24T15:00:30.000Z' };
   const waits: number[] = [];
+  const steps: string[] = [];
   const runner = {
-    step: <T>(_name: string, fn: () => Promise<T>) => fn(),
+    step: <T>(name: string, fn: () => Promise<T>) => {
+      steps.push(name);
+      return fn();
+    },
     wait: async (_name: string, seconds: number) => void waits.push(seconds),
   };
   const run = (which = job) => runPipeline(which, async () => deps, runner);
   const saved = () => store.table('items').find((row) => row.id === ITEM)!;
-  return { ...store, ai, deps, run, saved, waits };
+  return { ...store, ai, links, deps, run, saved, waits, steps };
 }
 
 describe('ingest pipeline', () => {
@@ -198,10 +204,12 @@ describe('ingest pipeline', () => {
     expect(t.saved().raw_text).toContain('Office hours');
   });
 
-  it('fails a bare AI chat link until the link reader exists', async () => {
-    const t = setup({ items: [item({ type: 'chat', raw_text: null, source_url: 'https://chatgpt.com/share/abc-123' })] });
-    expect((await t.run()).status).toBe('failed');
-    expect(t.saved().error).toBe('Links to AI chats can’t be read yet. Paste the conversation instead.');
+  it('reads a shared AI chat link as a thread', async () => {
+    const t = setup({ items: [item({ type: 'chat', raw_text: null, source_url: 'https://chatgpt.com/share/abc-123', source_platform: 'chatgpt' })] });
+    expect((await t.run()).status).toBe('ready');
+    expect(t.saved().view).toBe('thread');
+    expect(String(t.saved().raw_text)).toMatch(/^You: /);
+    expect(t.saved().source_line).toBe('From an AI chat, saved Dec 24');
   });
 
   it('fails when the original file never arrived', async () => {
@@ -342,5 +350,142 @@ describe('context note', () => {
     const t = setup({ items: [item({ context_note: 'For the Q1 launch plan' })] }, { ai });
     await t.run();
     expect(understand).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ------------------------------------------------------------------ M5: links
+
+const linkItem = (type: string, url: string, platform: string, over: Row = {}) =>
+  item({ type, raw_text: null, source_url: url, source_platform: platform, source_author: null, duration_seconds: null, thumb_path: null, ...over });
+const YOUTUBE = 'https://www.youtube.com/watch?v=t00lperm123';
+const REEL = 'https://www.instagram.com/reel/C8onigiri/';
+
+describe('links', () => {
+  it('reads a long video into a transcript with chapters, timed for search', async () => {
+    const t = setup({ items: [linkItem('video', YOUTUBE, 'youtube')] });
+    expect(await t.run()).toEqual({ item_id: ITEM, status: 'ready' });
+    const saved = t.saved();
+    expect(saved).toMatchObject({
+      status: 'ready',
+      view: 'transcript',
+      title: 'What an agent harness actually does',
+      source_author: 'Agent Lab',
+      duration_seconds: 848,
+      thumb_path: `${USER}/${ITEM}/thumb.jpg`,
+      source_line: 'From a YouTube video by Agent Lab, saved Dec 24',
+    });
+    expect((saved.view_data as { chapters: unknown[] }).chapters).toHaveLength(5);
+    expect(String(saved.raw_text)).toContain('Transcript:\n[0:00] Thanks for coming.');
+    expect(String(saved.raw_text)).not.toContain('[[');
+    expect((saved.article as { source_line: string; marks: unknown[] }).source_line).toBe(saved.source_line);
+    expect((saved.article as { marks: unknown[] }).marks.length).toBeGreaterThanOrEqual(4);
+    expect(t.files[`derived/${USER}/${ITEM}/thumb.jpg`]).toEqual(new Uint8Array([255, 216, 255, 1]));
+
+    const chunks = t.table('item_chunks');
+    expect(chunks.length).toBeGreaterThanOrEqual(1);
+    expect(chunks.every((chunk) => typeof chunk.t_start_seconds === 'number')).toBe(true);
+    expect(String(chunks[0].content)).toContain('What an agent harness actually does');
+    // No overlap: together the chunks hold each spoken line once.
+    expect(chunks.map((chunk) => String(chunk.content)).join(' ').split('Here is the loop.').length).toBe(2);
+
+    const read = t.table('job_log').find((row) => row.stage === 'extract')!;
+    expect(read).toMatchObject({ status: 'done', credits: 1, model: 'link-reader' });
+  });
+
+  it('reads a reel of places into a map, each place with its moment', async () => {
+    const t = setup({ items: [linkItem('reel', REEL, 'instagram')], item_areas: [] });
+    expect((await t.run()).status).toBe('ready');
+    expect(t.saved()).toMatchObject({ view: 'map', view_data: null, source_author: 'tokyo.eats', duration_seconds: 34, source_line: 'From an Instagram reel by @tokyo.eats, saved Dec 24' });
+    const places = t.table('places');
+    expect(places.map((place) => [place.ord, place.name, place.t_seconds])).toEqual([
+      [0, 'Sushi Nami', 8],
+      [1, 'Tsukemen Roku', 14],
+      [2, 'Yakitori Sumi', 19],
+      [3, 'Curry Hatch', 23],
+      [4, 'Kissa Lune', 27],
+      [5, 'Onigiri Tomo', 31],
+    ]);
+    expect(places.every((place) => place.user_id === USER && place.item_id === ITEM)).toBe(true);
+    expect(t.table('item_areas').map((row) => row.area_id)).toEqual([AREAS[3].id]);
+  });
+
+  it('reads a web page into an article', async () => {
+    const t = setup({ items: [linkItem('article', 'https://learninglab.example/spaced-repetition', 'web')] });
+    expect((await t.run()).status).toBe('ready');
+    expect(t.saved()).toMatchObject({ view: 'article', title: 'Spaced repetition, explained', duration_seconds: null, source_line: 'From a web page, saved Dec 24' });
+    expect(t.table('item_chunks').every((chunk) => (chunk.t_start_seconds ?? null) === null)).toBe(true);
+  });
+
+  it('fails with a message for the person when the link cannot be read', async () => {
+    const t = setup({ items: [linkItem('article', 'https://unreadable.example/page', 'web')] });
+    expect((await t.run()).status).toBe('failed');
+    expect(t.saved()).toMatchObject({ status: 'failed', error: 'Couldn’t read this link.' });
+  });
+
+  it('fails a link save whose address is not a web link, without fetching anything', async () => {
+    const read = vi.fn();
+    const t = setup({ items: [linkItem('article', 'http://localhost:54321/rest/v1/', 'web')] }, { links: { read, resume: read, picture: read } });
+    expect((await t.run()).status).toBe('failed');
+    expect(t.saved().error).toBe('Couldn’t read this link.');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('keeps a headline the person edited and reads a retried save only once', async () => {
+    const links = createFakeResolver();
+    const read = vi.spyOn(links, 'read');
+    const t = setup({ items: [linkItem('video', YOUTUBE, 'youtube', { title: 'My harness notes', title_edited: true })] }, { links });
+    await t.run();
+    expect(t.saved().title).toBe('My harness notes');
+    // A later stage failed and the person tapped Retry: the text read from the link is kept.
+    Object.assign(t.saved(), { status: 'queued' });
+    t.table('job_log').push({ id: 'job-2', user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' });
+    await t.run({ ...job, job_id: 'job-2' });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(t.saved().status).toBe('ready');
+  });
+
+  it('waits for a reader that is still working, keeping what it has so far out of sight', async () => {
+    const fake = createFakeResolver();
+    const whole = (await fake.read({ url: YOUTUBE, host: 'youtube.com', platform: 'youtube', type: 'video', videoId: 't00lperm123' })) as LinkStep;
+    const partial = { ...whole.media, segments: null, credits: 29 };
+    const seen: (string | null)[] = [];
+    let resumes = 0;
+    const links: MediaResolver = {
+      read: vi.fn(async () => ({ status: 'waiting' as const, media: partial, pending: { kind: 'transcript' as const, job_id: 'job-9', polls: 0, wait_seconds: 3 } })),
+      resume: vi.fn(async (_link, pending, known) => {
+        seen.push(known.title);
+        resumes += 1;
+        if (resumes === 1) return { status: 'waiting' as const, media: { ...known, credits: 0 }, pending: { ...pending, polls: 1, wait_seconds: 5 } };
+        return { status: 'done' as const, media: { ...known, segments: whole.media.segments, basis: 'transcript' as const, credits: 0 } };
+      }),
+      picture: fake.picture,
+    };
+    const t = setup({ items: [linkItem('video', YOUTUBE, 'youtube')] }, { links });
+    expect((await t.run()).status).toBe('ready');
+    expect(t.steps.slice(0, 4)).toEqual(['extract', 'extract-poll-0', 'extract-poll-1', 'understand']);
+    expect(t.waits.slice(0, 2)).toEqual([3, 5]);
+    // What was known before the wait (the title, who posted it) came back from the row, not from memory.
+    expect(seen).toEqual(['What an agent harness actually does', 'What an agent harness actually does']);
+    expect(t.saved()).toMatchObject({ view: 'transcript', source_author: 'Agent Lab', duration_seconds: 848 });
+    expect(String(t.saved().raw_text)).toContain('[0:42] Here is the loop.');
+    expect(String(t.saved().raw_text)).not.toContain('[[');
+    expect(t.table('job_log').filter((row) => row.stage === 'extract').map((row) => row.credits)).toEqual([29, 0, 0]);
+  });
+
+  it('starts the read again when a wait was cut short and only part of the text was kept', async () => {
+    const links = createFakeResolver();
+    const read = vi.spyOn(links, 'read');
+    const t = setup({ items: [linkItem('video', YOUTUBE, 'youtube', { raw_text: 'Title: What an agent harness actually does\n\n[[reading]]' })] }, { links });
+    expect((await t.run()).status).toBe('ready');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(String(t.saved().raw_text)).toContain('[0:42] Here is the loop.');
+  });
+
+  it('never writes outside the owner’s rows or folder', async () => {
+    const t = setup({ items: [linkItem('reel', REEL, 'instagram'), linkItem('reel', REEL, 'instagram', { id: 'other-item', user_id: OTHER })] });
+    await t.run();
+    expect(t.table('items').find((row) => row.id === 'other-item')).toMatchObject({ status: 'queued', title: null, raw_text: null });
+    expect(Object.keys(t.files).filter((path) => path.startsWith('derived/')).every((path) => path.startsWith(`derived/${USER}/${ITEM}/`))).toBe(true);
+    for (const entry of t.log.filter((row) => ['items', 'places', 'item_chunks', 'actionables'].includes(row.table) && row.filter)) expect(entry.filter!.user_id, `${entry.op} ${entry.table}`).toBe(USER);
   });
 });

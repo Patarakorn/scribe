@@ -161,8 +161,10 @@ async function suggest({ settings, deps, user }: Context): Promise<Response> {
     const chips = ((answer as { chips?: unknown }).chips as StarterChip[] | undefined) ?? [];
     const clean = chips
       .filter((chip) => typeof chip?.emoji === 'string' && typeof chip?.label === 'string' && typeof chip?.question === 'string' && chip.label.trim() && chip.question.trim())
-      .slice(0, 3)
-      .map((chip) => ({ emoji: chip.emoji.trim() || '🔖', label: clip(chip.label.trim(), 24), question: clip(chip.question.trim(), 200) }));
+      .map((chip) => ({ emoji: chip.emoji.trim() || '🔖', label: clip(chip.label.trim(), 24), question: clip(chip.question.trim(), 200) }))
+      // The same chip twice says nothing new.
+      .filter((chip, index, all) => all.findIndex((other) => other.label.toLowerCase() === chip.label.toLowerCase()) === index)
+      .slice(0, 3);
     return clean.length === 3 ? json({ chips: clean }) : fallback();
   } catch (error) {
     console.error('could not suggest questions', { name: (error as Error).name });

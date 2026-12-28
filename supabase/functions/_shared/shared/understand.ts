@@ -5,7 +5,8 @@ import { z } from 'zod';
 
 import { findSimilarArea } from './areas.ts';
 import type { ChatTurn } from './chat.ts';
-import { isImageType, M1_VIEWS, type ItemType, type M1View } from './items.ts';
+import { isImageType, isVideoType, PIPELINE_VIEWS, type ItemType, type PipelineView } from './items.ts';
+import { clockSeconds } from './links.ts';
 import {
   areaForKey,
   MAX_AUTO_AREAS,
@@ -81,15 +82,30 @@ export const Actionable = z.object({
 });
 export type Actionable = z.infer<typeof Actionable>;
 
-export const Place = z.object({ name: z.string().min(1), neighborhood: z.string().nullable(), address: z.string().nullable(), note: z.string().nullable() });
+/** What the transcript view shows above the transcript itself, which is read from the stored text. */
+export const TranscriptData = z.object({
+  summary: z.array(z.string().min(1)),
+  key_points: z.array(z.string().min(1)),
+  chapters: z.array(z.object({ t_start: z.number().min(0), title: z.string().min(1), summary: z.string().nullable() })),
+});
+export type TranscriptData = z.infer<typeof TranscriptData>;
+
+export const Place = z.object({
+  name: z.string().min(1),
+  neighborhood: z.string().nullable(),
+  address: z.string().nullable(),
+  note: z.string().nullable(),
+  /** When the video names it, in seconds. */
+  t_seconds: z.number().min(0).nullable().optional(),
+});
 export type Place = z.infer<typeof Place>;
 
 export const UnderstandResult = z.object({
   title: z.string().min(1).max(TITLE_MAX),
   dek: z.string().nullable(),
-  view: z.enum(M1_VIEWS),
+  view: z.enum(PIPELINE_VIEWS),
   article: Article.nullable(),
-  view_data: z.union([ThreadData, EventData]).nullable(),
+  view_data: z.union([ThreadData, EventData, TranscriptData]).nullable(),
   actionables: z.array(Actionable),
   places: z.array(Place),
   area_ids: z.array(z.string()).max(MAX_AUTO_AREAS),
@@ -107,6 +123,8 @@ export type UnderstandContext = {
   turns: readonly ChatTurn[];
   /** The saved picture, for an image save: it leads the article. */
   hero?: { path: string; focus: string | null } | null;
+  /** True when the source carries times (a transcript with timestamps). Times in the answer are kept only then. */
+  timed?: boolean;
 };
 
 // ------------------------------------------------------------------ what the model answers in
@@ -123,7 +141,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   title: { type: 'string' },
   dek: nullable('string'),
   kicker: nullable('string'),
-  view: { type: 'string', enum: [...M1_VIEWS] },
+  view: { type: 'string', enum: [...PIPELINE_VIEWS] },
   blocks: {
     type: 'array',
     items: object({
@@ -144,7 +162,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   },
   places: {
     type: 'array',
-    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), address: nullable('string'), note: nullable('string') }),
+    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), address: nullable('string'), note: nullable('string'), at: nullable('string') }),
   },
   areas: { type: 'array', items: { type: 'string' } },
   new_area: NEW_AREA_JSON_SCHEMA,
@@ -162,6 +180,14 @@ export const UNDERSTAND_JSON_SCHEMA = object({
       address: nullable('string'),
       url: nullable('string'),
       details: { type: 'array', items: object({ label: { type: 'string' }, value: { type: 'string' } }) },
+    },
+    ['object', 'null'],
+  ),
+  transcript: object(
+    {
+      summary: { type: 'array', items: { type: 'string' } },
+      key_points: { type: 'array', items: { type: 'string' } },
+      chapters: { type: 'array', items: object({ at: { type: 'string' }, title: { type: 'string' }, summary: nullable('string') }) },
     },
     ['object', 'null'],
   ),
@@ -229,13 +255,41 @@ function actionables(raw: unknown): Actionable[] {
   return out.slice(0, 60);
 }
 
-function places(raw: unknown): Place[] {
+function places(raw: unknown, timed: boolean): Place[] {
   const out: Place[] = [];
   for (const entry of list(raw)) {
     if (!isRecord(entry) || !str(entry.name)) continue;
-    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), address: orNull(entry.address), note: orNull(entry.note) });
+    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), address: orNull(entry.address), note: orNull(entry.note), t_seconds: timed ? clockSeconds(str(entry.at)) : null });
   }
   return out.slice(0, 40);
+}
+
+function transcript(raw: unknown, context: UnderstandContext): TranscriptData | null {
+  if (!context.timed || !isVideoType(context.type) && context.type !== 'recording' || !isRecord(raw)) return null;
+  const chapters: TranscriptData['chapters'] = [];
+  for (const entry of list(raw.chapters)) {
+    if (!isRecord(entry)) continue;
+    const at = clockSeconds(str(entry.at));
+    if (at !== null && str(entry.title)) chapters.push({ t_start: at, title: str(entry.title), summary: orNull(entry.summary) });
+  }
+  chapters.sort((a, b) => a.t_start - b.t_start);
+  const data = { summary: list(raw.summary).map(str).filter(Boolean).slice(0, 6), key_points: list(raw.key_points).map(str).filter(Boolean).slice(0, 8), chapters: chapters.slice(0, 40) };
+  return data.summary.length + data.chapters.length > 0 ? data : null;
+}
+
+const MAX_MARKS = 12;
+
+/** The moments worth jumping to, for the chips under a video: the article's own timestamps, else its exercises, places or chapters. */
+function marks(written: readonly ArticleBlock[], found: readonly Place[], chapters: TranscriptData | null, context: UnderstandContext): Article['marks'] {
+  if (!context.timed || !isVideoType(context.type) && context.type !== 'recording') return [];
+  const from = (pairs: { time: number | null | undefined; label: string }[]) => pairs.filter((pair): pair is { time: number; label: string } => typeof pair.time === 'number').slice(0, MAX_MARKS);
+  const candidates = [
+    from(written.flatMap((entry) => (entry.type === 'ts' ? [{ time: clockSeconds(entry.at), label: entry.title }] : []))),
+    from(written.flatMap((entry) => (entry.type === 'ex' && entry.at ? [{ time: clockSeconds(entry.at), label: entry.name }] : []))),
+    from(found.map((place) => ({ time: place.t_seconds, label: place.name }))),
+    from((chapters?.chapters ?? []).map((chapter) => ({ time: chapter.t_start, label: chapter.title }))),
+  ];
+  return candidates.find((entry) => entry.length > 0) ?? [];
 }
 
 function thread(raw: unknown, context: UnderstandContext): ThreadData | null {
@@ -278,13 +332,17 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
   const items = actionables(raw.actionables);
   const threadData = raw.view === 'thread' ? thread(raw.thread, context) : null;
   const eventData = raw.view === 'event' ? event(raw.event) : null;
+  const transcriptData = transcript(raw.transcript, context);
+  const found = places(raw.places, context.timed === true);
 
   // A view with nothing to show falls back to the article, which every save but a plain photo has.
-  let view: M1View = 'article';
+  let view: PipelineView = 'article';
   if (raw.view === 'list' && items.length > 0) view = 'list';
   else if (raw.view === 'thread' && threadData) view = 'thread';
   else if (raw.view === 'event' && eventData) view = 'event';
   else if (raw.view === 'media_only' && isImageType(context.type)) view = 'media_only';
+  else if (raw.view === 'transcript' && transcriptData) view = 'transcript';
+  else if (raw.view === 'map' && found.length >= 2) view = 'map';
 
   const areaIds: string[] = [];
   for (const key of list(raw.areas)) {
@@ -309,6 +367,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     if (goal && !goalIds.includes(goal.id)) goalIds.push(goal.id);
   }
 
+  const written = view === 'media_only' ? [] : blocks(raw.blocks);
   const article: Article | null =
     view === 'media_only'
       ? null
@@ -318,8 +377,8 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
           dek,
           source_line: null,
           hero: context.hero ? { path: context.hero.path, caption: null, focus: context.hero.focus } : null,
-          blocks: blocks(raw.blocks),
-          marks: [],
+          blocks: written,
+          marks: marks(written, found, transcriptData, context),
           pages: [],
         };
 
@@ -328,9 +387,9 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     dek,
     view,
     article,
-    view_data: view === 'thread' ? threadData : view === 'event' ? eventData : null,
+    view_data: view === 'thread' ? threadData : view === 'event' ? eventData : view === 'transcript' ? transcriptData : null,
     actionables: items,
-    places: places(raw.places),
+    places: found,
     area_ids: areaIds.slice(0, MAX_AUTO_AREAS),
     goal_ids: goalIds,
     new_area: proposal,

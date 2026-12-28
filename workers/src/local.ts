@@ -4,7 +4,11 @@
 //
 // It refuses any address that is not this machine. By default it uses the stand-in model; set
 // SCRIBE_AI=openai and OPENAI_API_KEY in your shell to try the real models against local data.
+// Links are read by the stand-in reader too; set SUPADATA_API_KEY to read real links.
 import type { SupabaseConfig } from './job-log';
+import { createFakeResolver, createMediaResolver } from './links/media-resolver';
+import { createGuardedFetch } from './links/ssrf';
+import { createSupadata } from './links/supadata';
 import { createFakeAi } from './pipeline/ai-fake';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { regenerateCover } from './pipeline/cover';
@@ -18,18 +22,22 @@ type QueuedJob = { id: string; stage: string; item_id: string | null; area_id: s
 const STAGES = ['ingest', 'cover', 'rewrite'] as const;
 
 export async function runLocalWorker(
-  options: SupabaseConfig & { pollMs?: number; once?: boolean; log?: (line: string) => void; samplePicture?: (prompt: string, index: number) => Promise<Uint8Array> },
+  options: SupabaseConfig & { pollMs?: number; once?: boolean; log?: (line: string) => void; samplePicture?: (prompt: string, index: number) => Promise<Uint8Array>; sampleThumb?: (platform: string) => Promise<Uint8Array | null> },
 ): Promise<void> {
   const host = new URL(options.supabaseUrl).hostname;
   if (!LOCAL_HOSTS.has(host)) throw new Error(`Refusing to use ${host}: the local worker only talks to this machine.`);
   const log = options.log ?? console.log;
   const real = process.env.SCRIBE_AI === 'openai' && process.env.OPENAI_API_KEY;
+  const supadataKey = process.env.SUPADATA_API_KEY;
   const deps: PipelineDeps = {
     db: createRestDb(options),
+    links: supadataKey
+      ? createMediaResolver({ supadata: createSupadata({ apiKey: supadataKey, fetch: (input, init) => fetch(input, init) }), guardedFetch: createGuardedFetch() })
+      : createFakeResolver({ samplePicture: options.sampleThumb }),
     ai: real ? createOpenAiAi(process.env.OPENAI_API_KEY!) : createFakeAi({ samplePicture: options.samplePicture }),
     now: () => new Date().toISOString(),
   };
-  log(`local worker: watching ${options.supabaseUrl} with the ${real ? 'real models' : 'stand-in model'}`);
+  log(`local worker: watching ${options.supabaseUrl} with the ${real ? 'real models' : 'stand-in model'} and the ${supadataKey ? 'real link reader' : 'stand-in link reader'}`);
 
   const running = new Set<Promise<void>>();
   const sweep = async () => {

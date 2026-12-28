@@ -158,7 +158,7 @@ What it took to get there, and what is still true:
 | Combine and Link, "Linked AI chat", pager across sources | M7 | Drawn in the design; not built until M7 |
 | Map in the List / Gallery / Map switch, "Ask about this", "Ask about {Area}" | Map is M8, Ask is M3 | Drawn and announced as unavailable, as in M1. Map shows only for Areas with places |
 | Video and recording Originals | Links are M5, recordings M6 | The poster, play button, scrubber and chapter chips are drawn; nothing plays yet, and a video shows no duration |
-| A save with places (the Tokyo reel) | Map is M8 | The prototype opens it on a map with numbered pins and a "Places" sheet, with "Article" in the bar. **Until M8 the app opens the article**, where the places are numbered blocks, and the bar has no "Map" button |
+| A save with places (the Tokyo reel) | The map view is M5 (the Area map and Places are M8) | The prototype opens it on a map with numbered pins and a "Places" sheet, with "Article" in the bar. **Until M5 the app opened the article**, where the places are numbered blocks, and the bar had no "Map" button. M5 built the map view (an earlier version of this row said M8 by mistake) |
 
 ### Decisions taken with Perce before the build
 
@@ -585,6 +585,146 @@ The two M4 migrations were pushed and `chat` was deployed (version 4), then `nod
 | `supabase db advisors --remote` | One warning, not from M4: leaked-password protection is off in Auth (a dashboard setting) |
 
 Not run on hosted: the second-person checks (there is one acceptance account; they run locally and in the database tests), and anything on the phone itself: alerts, the sheet and the lists. `capture` was not redeployed; no file of its own changed in M4, and version 7 on hosted already leaves suggestions out when the switch is off, as the last row shows.
+
+## M5 Links and the share extension
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Screens "not drawn yet" (PRD 17, items 1, 5 and 8) | The map view, the transcript view, the bar's Article button and "Show as…" were listed as missing | Boards exist for all of them (Map · all six pins, · one place selected, · list expanded; Transcript · top of page, · search; Share menu · Show as…), and the app follows them |
+| Clipboard row | "Paste {host/path…} · Link on your clipboard" with a Paste button | The board draws the address too ("Paste youtube.com/watch… "). **The app's row reads "Paste link · Link on your clipboard"** with Apple's own paste button: see decision 5 |
+| Places sheet | Number, name, neighborhood, one-line note | The same, and the count beside the title is of the places on the map ("6 places"); the one that was never named is under "Not on the map yet". Below the list the sheet ends with Related and Areas, like every save page |
+| Place card | Name, neighborhood, note, "Open in Maps", "Remind me", a chip to the moment in the video | The same. An approximate place adds a line under the note saying only the neighborhood is known |
+| Transcript view | Summary, chapters, transcript with times, search, a playback bar | The same, with the search field pinned under the top bar and "1 of 4" with previous, next and clear. The bar at the foot has Play, the thumbnail, the time and a scrubber |
+| Transcript's "Your note" lines, the audio bar and "Transcribe again" | 7.5, 8 | Drawn on the recording boards. They belong to recordings (M6) and are not built |
+| Share card | Icon, "Saved to Scribe", "Link from Instagram", check, two chips, the field, the 2-second bar, the pill | The same. The board keeps the pill for 2.4 s; the app keeps it 1.6 s, so the other app is free again sooner |
+| The list, gallery and map switch on an Area; the map button on Areas | M8 | Drawn (the "Back in Scribe · Reading…" board shows "Map" on Travel). Still M8 |
+
+### Decisions taken with Perce before the build (27 Dec 2026)
+
+1. **The share card is a native SwiftUI extension**, added with `@bacons/apple-targets`. The PRD's `expo-share-extension` stops at SDK 54; the other choice was a card inside Scribe, which would have meant leaving the other app.
+2. **A video plays where its poster is** (the Original, the Ask media card), in the platform's own player. In the transcript view it docks under the search field while it plays. Chapter chips, time chips, transcript times and "Jump to" move it. A reel or video also has "Open in Instagram / TikTok / YouTube".
+3. **Perce stores the Supadata key himself** with `node workers/scripts/wire-secrets.mjs supadata`; the hosted run reads real links.
+4. Claude merges the M5 pull request once every check is green, then pushes the migration, deploys `capture`, `chat` and the workers, and runs `scripts/acceptance-m5.mjs` on hosted.
+5. **The clipboard row shows no address**: "Paste link · Link on your clipboard" with Apple's paste button, and the same button in the "Paste a link" step. Reading the clipboard to show the address makes iOS ask "Allow Paste?" every time the sheet opens; asking only whether it holds a link does not, and Apple's button pastes without a question.
+6. **A reel or short video is described from what it shows** (Supadata's analyze-by-URL) only when it is three minutes or shorter and its transcript and caption together are thin (under 40 words). Otherwise the page is written from the words and the caption.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The capture token is 32 random bytes made on the phone at sign-in. The server keeps only its SHA-256 (`devices.capture_token_hash`, checked to be 64 hex characters); the token itself is in the App Group the card reads and is removed, with its row, at sign-out. | PRD 6.14. A leaked `devices` row is no use to anyone. |
+| 2 | With a token the `capture` function does two things only: save a link, and settle that save's Areas and note (`share_settle`) within ten minutes of making it. Anything else is refused (403), and a wrong, malformed or revoked token gets 401. The token is looked up with the server key and every query that follows names the owner's `user_id`. | The PRD says the token "can only create items". The card also has chips and a note field, so it has to be able to finish the save it just made, and nothing older. |
+| 3 | The card saves the link the moment it appears and shows the phone's first two Areas until Scribe answers with its own suggestion; the two seconds start again then. It settles only if a chip or the note was changed. Neither the two seconds nor the pill is timed before the card is on the screen. | The save must not depend on the card staying open, and an untouched card costs one request. On a cold start iOS took about a second to bring the card's screen up, most of a pill's 1.6. |
+| 4 | The function works out what a link is from its site: YouTube is a video, Instagram a reel, TikTok a video, a ChatGPT, Claude or Gemini share link a chat, anything else an article. Whatever only says who shared it (`utm_…`, `igsh`, `si`, `fbclid` and the like) is removed from the stored address. | One rule (`packages/shared/src/links.ts`) for the app, the card and the function. |
+| 5 | An address is refused at the door unless it is `http` or `https` with an ordinary host name: no raw IP address, no `localhost`, no user name or password in it. The worker then resolves the name itself and refuses private, loopback, link-local, metadata and other reserved ranges (IPv4, IPv6 and IPv4-mapped), connects to the address it checked, checks every redirect the same way (five at most), and stops at 5 MB or 10 seconds. | PRD 3.7. A public name that points at a private address is only caught where the name is resolved. |
+| 6 | Videos and reels are read through Supadata: details, then the transcript. A transcript that is still being made is waited on with a durable timer (up to 20 polls, under nine minutes), so no compute is charged while waiting. Audio is transcribed only for videos up to 20 minutes; longer ones use captions that already exist. | PRD 3.7 and 10.3. Transcribing audio costs credits by the minute. |
+| 7 | Web pages are read by the worker itself (`@mozilla/readability` on `linkedom`). Only a page with almost no text of its own, usually one drawn by a script, goes to Supadata's page reader. | The PRD left the reader to pick. Reading it ourselves costs no credits and keeps the fetch behind our own guard. |
+| 8 | What a read cost in the reader's credits is written to `job_log.credits`. When the month's credits are used up the save fails with "Scribe has read as many links as it can this month." and can be retried later. | The free tier is 100 a month. |
+| 9 | Caption fragments are joined into lines a person can read: a line ends at the end of a sentence once it has some length, otherwise by time (30 s) or size, and keeps the time of its first words. "[Music]" and the like are dropped. | Captions arrive a few words at a time. |
+| 10 | The transcript's lines are kept in `raw_text` with their times, and that is what the transcript view shows. `item_chunks` holds the same words in search-sized parts, each with its start time and no overlap, so a search hit points at one moment. | The PRD keeps the transcript in `item_chunks`. Search parts are too long to read as lines, and reading lines from one column is one query. |
+| 11 | New columns: `places.t_seconds`, `job_log.credits`, and the check on `devices.capture_token_hash`. No new table, function or grant. | The app already owns its `devices` and `places` rows through row-level security. |
+| 12 | Places are found on the phone when a map opens (`modules/place-search`, a small Swift module around MapKit's `MKLocalSearch`): the name near its neighborhood first; if that fails, the neighborhood alone gives an approximate (hollow) pin; if that fails too, "Not on the map yet". Each place is looked for near the save's places already found, and of Maps' answers the nearest to them is taken. A neighborhood is asked for three ways, in this order: with the region of the places already found ("Jimbocho, Tokyo"; the region comes from the phone's own reverse lookup), then as its station within 60 km of them, then by its name alone wherever that is. The first neighborhood of a save has nothing to be near, so it is looked at again once two others are found. | PRD 7.1: `expo-maps` and `expo-location` have no point-of-interest search. |
+| 13 | The numbered pins are pictures made once by `scripts/build-pins.swift` (1 to 30; solid and hollow; each also in its chosen state) in `assets/images/pins/`. | `expo-maps` draws a marker from an image, not from a view. |
+| 14 | One player (`src/components/save/playback.tsx`) in a web view for all three sites: YouTube's IFrame API (seeks), TikTok's embed player (seeks), Instagram's embed (plays from the start). The page it loads is given a real origin, which YouTube requires of an embedded player. | PRD 3.7. Scribe never downloads a linked video. |
+| 15 | The share card has no React Native in it: five Swift files. It reads `share/config.json` in the App Group (the project address, the publishable key, the token, the region and the Areas with their emoji), and keeps a link it could not send in `share/outbox/`. Scribe sends what is there when it next comes to the front. A card that is pulled away after a chip or the note was changed leaves its choice there too, and Scribe files the save under it then. | PRD 6.14: keep the extension small. |
+| 16 | From iOS 26 the sheet iOS puts a share extension in has a filled backing. The card clears the background of every view between it and the window, so the app underneath shows through (plain `superview` and `backgroundColor`, nothing private). | Without it the card sat on a grey sheet instead of floating over the other app. |
+| 17 | The Ask places card counts the places that are on the map ("All 6 on the map"), and its footer opens the map view. A search hit on a video carries its time, so "Jump to 2:14" comes from the search and not from the seed. | The footer used to say "as an article". |
+| 18 | The seed gives the `demo` account's Tokyo reel its seven places with times and the harness video its chapters and transcript, and every seeded link its site, as `capture` writes it. The local worker has stand-in thumbnails for links. | The screen tests and the side-by-side comparison need the boards' content. |
+| 19 | Test builds (`EXPO_PUBLIC_E2E=1`) have two more stand-ins on the + sheet: "Test: link" (a link on the clipboard) and "Test: share" (leaves a link in the outbox exactly as the card does). A Debug build of the card reads `share/debug-seconds.txt` to lengthen its two seconds for hand tests. | Maestro can neither fill the simulator's clipboard nor drive another app's share sheet. Release builds have neither. |
+| 20 | New packages: `@bacons/apple-targets` (the extension target), and in the workers `@mozilla/readability` and `linkedom`. The App Group `group.com.percemato.scribe` is on the app and the extension. | A new development build is needed. |
+| 21 | When a token is dropped while the server cannot be told (signing out with no connection, or a session that ends by itself), the phone keeps the row's id and its owner's id, never the token, in its own folder, and removes the row the next time that person is signed in here. | Otherwise the server would know that token for good. Nothing on the phone holds it, but a copy taken earlier, from a backup for one, would still have worked. |
+| 22 | A token cannot read a save by sending its id again: the answer for a repeated share is given only for a link made in the last ten minutes. The words sent with a link are held to the length of a context note (4,000 characters). | Both were found by a security read of the M5 code before the pull request, and both have tests. |
+| 23 | No daily limit on saves yet. Each capture is counted (`usage_daily`), and the limit itself is M9 (PRD 14), as it has been since M1. | Links make it matter more than before: every video read spends the reader's shared monthly credits. Until M9 the only stop is the month's credits running out (item 8). |
+| 24 | Whether the clipboard holds a link is asked by a small Swift module (`modules/clipboard-link`): a link copied as a link, or words that read like one (`UIPasteboard`'s pattern detection). | `expo-clipboard` only sees a link copied as a link, as Safari does it. Most apps' "Copy link" copies plain words, and the row never appeared for those. Neither question reads the clipboard, so iOS still shows no paste notice. |
+| 25 | The card's screen is very nearly clear (black at 2%), not clear, and a tap beside the card is read by a plain tap recogniser on that screen. | iOS hands an extension no touch where its screen is fully see-through, so a clear screen could not tell that the person had tapped away. The 2% cannot be seen against the dimming iOS already puts behind an extension. |
+| 26 | Deleting Scribe from a phone leaves that phone's `devices` row behind: the token went with the app, so nothing can use the row, and nothing removes it. | Sign-out removes the row (item 1) and a dropped token is tidied later (item 21); a deleted app can do neither. A sweep of rows unused for a long time can go in with the limits in M9. |
+
+### For Perce to confirm (visible choices made in M5)
+
+No board settles these. Each is small; say the word and I will change it.
+
+1. **A time chip inside the article** ("2:14") scrolls to the Original and plays there. In the transcript view the video docks under the search field instead, with a close button where the thumbnail was; the page moves down to make room.
+2. **A save with any places can be shown as a map** ("Show as…"), not only one that opens as a map.
+3. **"Remind me" on a place card** adds "Go to Tsukemen Roku" at the time Scribe suggested for the save, or with no day when it suggested none. The button then shows that time, and a second tap takes the reminder away.
+4. **A web page's Original** is a card with its thumbnail, "Article, Dec 28" and its address; a tap opens the page in the browser inside Scribe. Its source line names no author ("From a web page, saved Dec 28").
+5. **The card names the site from the link** ("Link from YouTube", "Link from en.wikipedia.org"), not from the app that shared it: iOS does not tell an extension which app opened it.
+6. **Leaving the note field** (the keyboard's Return, or a tap outside it) finishes the card at once; there is also a Done button that only VoiceOver reads, because a two-second bar is too short to use by ear.
+7. **iOS's own share sheet stays visible behind the card** until the card closes. That is how iOS presents an extension; the board draws the card alone over the app.
+8. **Messages not on a board:** "That doesn’t look like a link.", "Couldn’t read this link.", "Couldn’t read this chat link. Paste the conversation instead.", "This link is taking too long to read. Try again in a while.", "Scribe has read as many links as it can this month.", "This video can’t be played here.", "Couldn’t open Maps.", and on the card "Saved on this iPhone" (no connection) and "Sign in to Scribe first" (signed out).
+9. **An AI-chat share link** is read through Supadata's page reader. When that returns nothing the row says so and asks for the pasted conversation.
+10. **`appleTeamId`** is not in `app.json`. It is needed, with the App Group, the first time the app and its extension are signed for Perce's iPhone; a free Personal Team may refuse App Groups (PRD risk 7).
+
+Still to come, as the PRD has them: the Area map and Places (M8), and the transcript's notes, audio bar and "Transcribe again" (M6).
+
+### Walked by hand on the simulator (28 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack, the `demo` library, with the stand-in reader (any YouTube link becomes the agent-harness video, any Instagram link the Tokyo reel, any TikTok link a short mobility video, anything else a web article). Screenshots are in `docs/walkthrough/m5/`.
+
+- **Clipboard row.** With a link copied, the + sheet opened with "Paste link · Link on your clipboard" above the tiles; Apple's Paste button saved it and the review card came up: two taps, and no paste question from iOS.
+- **Paste a link.** Save stays dimmed until the field holds a link. A YouTube link was saved as a video, an Instagram link as a reel, a TikTok link as a video, a web address as an article (with `utm_…` gone from the stored address) and a ChatGPT share link as a chat. Each row was checked in the database.
+- **The harness video** opened on the transcript view: summary, key points, chapters, the transcript with its times, search with "1 of 3" and previous and next. A chapter scrolled the transcript and moved the player; the bar's Article button reached the article in one tap.
+- **The Tokyo reel** opened on the map with six numbered pins in Tokyo. The Places sheet at its three heights; a place card with its note, the "only the neighborhood is known" line on a hollow pin, the time chip, "Open in Maps" and "Remind me"; "Not on the map yet" with "Find in Maps", which opened Maps.
+- **Playing in place.** YouTube played where the poster was and moved to 2:14 from a chip; TikTok played and a chip moved it; Instagram played from the start; "Open in Instagram" is there. A video the site refuses to play shows "This video can’t be played here." with "Open in YouTube".
+- **Ask.** "Japan places" ended in "All 6 on the map", which opened the map. "Agent harness video" gave a media card that played in place from 2:14.
+- **The share card, from Safari** (a Wikipedia page). The card came up over Safari with the icon, "Saved to Scribe", "Link from en.wikipedia.org", School selected and Career beside it, "Add context (optional)" and the bar at its foot; then the pill "In Scribe, under School". Safari stayed in front and the save was in School. With the field in focus the card sat just above the keyboard and the bar was gone; Career added and Return gave "In Scribe, under School and Career", and the database agreed. A tap beside the card settled it at once.
+- **Pulled away.** With Career added and the sheet swiped down, the choice was in the App Group's outbox; opening Scribe emptied the outbox and the save was under School and Career.
+- **Back in Scribe.** With the local worker stopped, a share's row in School read "Reading… · Article · just now"; with the worker running again it became the article.
+- **Signed out and in again.** Signing out removed this phone's `devices` row and the card's file. Sharing then showed the pill "Sign in to Scribe first" and saved nothing. Signing in again made a new row and a new file.
+- **Accessibility.** With Increase Contrast, Reduce Transparency and Reduce Motion on, the card and the pill are solid with an outline, and they still read clearly over the page.
+
+Found and fixed on the way:
+
+- **The clipboard row never appeared for a link copied as plain words**, which is how most apps copy one (technical item 24).
+- **The Paste button** was drawn smaller than a finger and in iOS's blue. It is 84 × 44 now, in the sheet's own grey.
+- **Places were pinned in other cities** when a neighborhood's name exists in more than one. Each place is now looked for near the ones already found (item 12).
+- **A player that never started stayed a black box.** After 15 seconds of silence, or when its web process stops, the box becomes "This video can’t be played here." with "Open in YouTube / TikTok / Instagram".
+- **The Places sheet** kept a dim band across the list after it was dragged (iOS 26 dims the edge of a scroll view from where it was first drawn), and a lowered sheet stayed scrolled. The sheet is moved by its bottom edge now, and the list goes back to its top when lowered.
+- **A tap beside the share card did nothing** (item 25).
+- **Areas chosen on a card that was then pulled away were lost.** The link was already saved, so when Scribe sent it again the server answered with where it was filed and took nothing new. Scribe now files the save under the kept choice (`areasStillToFile`, with tests).
+- **A pill that says a share could not be saved was timed from before the card was on screen.** On a cold start iOS took about a second to bring the card up, out of the pill's 1.6 (item 3).
+- **The same page saved twice gave Ask two identical starter chips**, and a warning in the development build. A repeated chip is dropped, in the stand-in and for the model's answer.
+- From a security read before the pull request: a token could have read an older save by sending its id again, and the words sent with a link had no limit (item 22).
+
+Seen on the simulator and not a fault of the app: once, every embedded player went black because the simulator's own web process crashed at launch (its crash reports name `dyld_sim`). Restarting the simulator cured it, and the "can’t be played here" card is what showed meanwhile. An earlier note that TikTok could not play in the simulator was this fault; it plays and seeks there.
+
+Not checked on the simulator: VoiceOver on the card, and what is listed under "Only Perce can check" at the end of this section.
+
+### Found by the screen tests (Maestro, Release build)
+
+Eight new flows (49 to 56) cover the "Paste a link" step, the clipboard row, a video that opens as chapters with a transcript and its search, a reel that opens as a map with its sheet and place card, playing in place with the time chips and "Open in Instagram", a web page link, the Ask footer that opens the map with the media card playing, and a shared link kept on the phone and sent when Scribe comes back to the front.
+
+- A button with a spoken name is one element to Maestro, and its text is that name. The flows therefore read the sheet's title as "Places, 6 places", a row as "1. Sushi Nami, Yurakucho, under the tracks", the place card's chip as "Play from 0:14 in the reel" and the Original of a web page as "Open example.com/notes/spaced-repetition".
+- The seeded reels had no site stored (`source_platform`), so "Open in Instagram" was missing on them. The seed now writes the site for every link, as `capture` does.
+- A web page's Original did not show its address, and nothing said where a tap would go. It now shows the address and is read as "Open" with the address (item 4 above).
+- The sheet counted every place, the unnamed one included ("7 places"). It counts the pins, as the board does.
+- The stand-in for a shared link is a TikTok link, so its row ("Three hip openers before you lift", in Sports) cannot be mistaken for the web page that flow 54 saves.
+- In the transcript view a chapter can sit half under the playback bar; flow 51 brings it clear of the bar before tapping it, as a thumb would.
+
+### Compared with the design (28 Dec 2026)
+
+The design link was re-read at the end of the build. It is at version `1798356495-999a`; the plan was written from `1798212220-1b8d`. The boards compared are the newer version's, so whatever moved between the two is in what was compared.
+
+The M5 boards were drawn at 393 × 852 from the design's own files and set beside the simulator with the same seed data: Capture · link on clipboard, Capture · paste link, Share · the card, Back in Scribe · Reading…, Map · all six pins, · one place selected, · list expanded, Transcript · top of page, · search, Article · Original, Ask · media card and Share menu · Show as…. Nothing in the design was edited.
+
+They match in layout and copy. What differs:
+
+- The clipboard row has no address (decision 5).
+- The bar shows the start of the title ("Six count…") where two boards draw a short name ("Tokyo"); the same as every save page since M2.
+- iOS's share sheet is visible behind the card, and iOS dims the app behind an extension (item 7 under "For Perce to confirm").
+- The card is a little more solid than the board draws it, so its words read over a busy page.
+- The seeded reel is 0:34 long with its third place at 0:19, and its article says "half a minute"; the board draws 0:42, 0:21 and "forty seconds". The seed has had the shorter reel since M2.
+- The Ask media card plays YouTube's own player, so while it plays the frame, the time and the scrubber are YouTube's.
+
+### Only Perce can check
+
+On his iPhone, with a build signed for it:
+
+- Sharing from the real Instagram, TikTok and YouTube apps. On the simulator the card was driven from Safari only; those apps cannot be installed there.
+- App Groups on a free Personal Team (PRD risk 7). Without the App Group the card has no token and says "Sign in to Scribe first".
+- Playing and seeking over mobile data, and Instagram's embed for a reel from a private or restricted account.
+- VoiceOver on the card (the Done button in place of the two-second bar).
 
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 

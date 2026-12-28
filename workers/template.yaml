@@ -182,7 +182,8 @@ Resources:
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-url
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
-            # Decrypt only through Parameter Store, and only for the two SecureString parameters above.
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supadata-api-key
+            # Decrypt only through Parameter Store, and only for the SecureString parameters above.
             - Sid: DecryptScribeSecrets
               Effect: Allow
               Action: kms:Decrypt
@@ -193,6 +194,7 @@ Resources:
                   kms:EncryptionContext:PARAMETER_ARN:
                     - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supabase-service-role-key
                     - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/openai-api-key
+                    - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/scribe/supadata-api-key
 
   # ------------------------------------------------------------------ the Edge Functions' identity
   # May send to scribe-jobs and nothing else. The access key is created by CLI at deploy time and

@@ -25,7 +25,7 @@ export const ENV: Record<string, string> = {
 };
 
 type Row = Record<string, unknown>;
-const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections']);
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices']);
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
 const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'], areas: ['id'] };
 
@@ -42,6 +42,15 @@ export const FUN = 'a0000003-0000-4000-8000-000000000000';
 export const SCHOOL = 'a0000001-0000-4000-8000-000000000000';
 
 export type Triage = { status?: number; delayMs?: number; body?: (prompt: string) => unknown };
+/** What YouTube or TikTok say about a link before it is read. */
+export type Preview = { status?: number; delayMs?: number; title?: string; author?: string };
+
+/** The capture token of a phone, and the SHA-256 hash the database keeps of it. */
+export const CAPTURE_TOKEN = 'c4pture-token-of-phone-a-0123456789abcdefghijklmnop';
+export async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 export function backend(options: { env?: Record<string, string>; triage?: Triage; triageTimeoutMs?: number } = {}) {
   const tables: Record<string, Row[]> = {
@@ -55,12 +64,13 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     items: [],
     item_areas: [],
     reminders: [],
+    devices: [],
     job_log: [],
     usage_daily: [],
   };
   const files = new Set<string>();
   const calls: { request: Request; body: string }[] = [];
-  const state = { triage: options.triage ?? {}, sqsStatus: 200 };
+  const state: { triage: Triage; sqsStatus: number; preview: Preview } = { triage: options.triage ?? {}, sqsStatus: 200, preview: {} };
   let counter = 0;
 
   const who = (request: Request): { role: 'service' } | { role: 'user'; id: string } | { role: 'none' } => {
@@ -154,8 +164,10 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
         const clash = keys.length > 0 && table.some((existing) => keys.every((key) => existing[key] === row[key]));
         if (clash && ignore) continue;
         if (clash) return Response.json({ message: 'duplicate key' }, { status: 409 });
-        table.push({ ...row });
-        inserted.push(row);
+        // The database stamps a new row; the stand-in does the same for the one table where it matters.
+        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, ...row } : { ...row };
+        table.push(stored);
+        inserted.push(stored);
       }
       return wantsRows ? Response.json(inserted, { status: 201 }) : new Response(null, { status: 201 });
     }
@@ -207,6 +219,19 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     if (url.host === `sqs.${REGION}.amazonaws.com`) {
       return state.sqsStatus === 200 ? Response.json({ MessageId: 'message-1' }) : Response.json({ __type: 'com.amazonaws.sqs#QueueDoesNotExist' }, { status: state.sqsStatus });
     }
+    if ((url.host === 'www.youtube.com' || url.host === 'www.tiktok.com') && url.pathname === '/oembed') {
+      const { status = 200, delayMs = 0, title = 'What an agent harness actually does', author = 'Agent Lab' } = state.preview;
+      if (delayMs > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, delayMs);
+          request.signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        });
+      }
+      return status === 200 ? Response.json({ title, author_name: author, type: 'video' }) : new Response('not found', { status });
+    }
     if (url.origin !== new URL(options.env?.SUPABASE_URL ?? SUPABASE_URL).origin) return new Response('unexpected host', { status: 599 });
     if (url.pathname === '/auth/v1/user') {
       const caller = who(request);
@@ -243,9 +268,10 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
   };
 }
 
-export function post(body: unknown, token: string | null = TOKEN_A, init: { method?: string; raw?: string } = {}): Request {
+export function post(body: unknown, token: string | null = TOKEN_A, init: { method?: string; raw?: string; captureToken?: string } = {}): Request {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', apikey: PUBLISHABLE_KEY };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (init.captureToken) headers['x-capture-token'] = init.captureToken;
   const method = init.method ?? 'POST';
   return new Request(`${SUPABASE_URL}/functions/v1/capture`, {
     method,
@@ -274,6 +300,19 @@ export const shot = (over: Record<string, unknown> = {}) => ({
   triage_image: 'QUJDRA==',
   ...over,
 });
+
+export const link = (url: string, over: Record<string, unknown> = {}) => ({
+  action: 'create',
+  id: ITEM,
+  captured_at: '2026-12-24T14:59:58.000Z',
+  timezone: 'America/New_York',
+  type: 'article',
+  url,
+  ...over,
+});
+
+/** As the share card calls: the project's publishable key and the phone's capture token, no session. */
+export const share = (body: unknown, captureToken: string = CAPTURE_TOKEN) => post(body, null, { captureToken });
 
 /** Collects everything written to the console while `run` is in flight. */
 export async function withConsole<T>(run: () => Promise<T>): Promise<{ result: T; output: string }> {

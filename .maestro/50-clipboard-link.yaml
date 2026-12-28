@@ -1,0 +1,34 @@
+appId: com.percemato.scribe
+name: 50-clipboard-link
+---
+- runFlow: common/sign-in.yaml
+
+# With a link on the clipboard (test builds have a stand-in for it) the sheet offers it in a row
+# above the tiles. The row shows no address, and Paste saves it at once.
+- tapOn:
+    id: capture-button
+- assertNotVisible:
+    id: clipboard-row
+- tapOn:
+    id: e2e-clip
+- assertVisible:
+    id: clipboard-row
+- assertVisible: 'Paste link. Link on your clipboard'
+- tapOn:
+    id: clip-paste
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- assertVisible: 'Video · just now'
+- tapOn:
+    id: review-done
+- assertNotVisible:
+    id: review-card
+
+# The row is gone once its link has been saved.
+- tapOn:
+    id: capture-button
+- assertNotVisible:
+    id: clipboard-row

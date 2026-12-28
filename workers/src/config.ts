@@ -7,6 +7,7 @@ import type { SupabaseConfig } from './job-log';
 export const SUPABASE_URL_PARAMETER = '/scribe/supabase-url';
 export const SERVICE_KEY_PARAMETER = '/scribe/supabase-service-role-key';
 export const OPENAI_KEY_PARAMETER = '/scribe/openai-api-key';
+export const SUPADATA_KEY_PARAMETER = '/scribe/supadata-api-key';
 
 export type GetParameters = (
   input: GetParametersCommandInput,
@@ -76,3 +77,9 @@ export const loadOpenAiKey = createSecretLoader((input) => {
   client ??= new SSMClient({});
   return client.send(new GetParametersCommand(input));
 }, OPENAI_KEY_PARAMETER);
+
+/** The link reader's key. Read only when a link is being read. */
+export const loadSupadataKey = createSecretLoader((input) => {
+  client ??= new SSMClient({});
+  return client.send(new GetParametersCommand(input));
+}, SUPADATA_KEY_PARAMETER);

@@ -1,0 +1,51 @@
+appId: com.percemato.scribe
+name: 54-web-article-link
+---
+- runFlow: common/sign-in.yaml
+
+# Any other page is an article, read from the page itself.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-link
+- tapOn:
+    id: link-input
+- inputText: 'https://example.com/notes/spaced-repetition?utm_source=newsletter'
+- tapOn:
+    id: link-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 10000
+- assertVisible: 'Article · just now'
+- tapOn:
+    id: review-done
+
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Spaced repetition, explained.*Article · Today'
+    timeout: 20000
+- tapOn: 'Spaced repetition, explained.*Article · Today'
+- assertVisible:
+    id: headline
+- assertVisible: 'From a web page, saved .*'
+
+# The Original is the page: its address without what only tracked the share. It opens in the
+# browser inside Scribe.
+- scrollUntilVisible:
+    element:
+      id: original-open
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: original-open
+    text: 'Open example.com/notes/spaced-repetition'
+- tapOn:
+    id: original-open
+- extendedWaitUntil:
+    visible:
+      id: OpenInSafariButton
+    timeout: 10000
