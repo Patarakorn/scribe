@@ -1,0 +1,44 @@
+appId: com.percemato.scribe
+name: 55-ask-map-and-media
+---
+- runFlow: common/open-ask-demo.yaml
+
+# The places card's footer opens the save on its map.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'where should I eat in Tokyo'
+- scrollUntilVisible:
+    element:
+      id: places-more
+    direction: UP
+    centerElement: true
+- assertVisible: 'All 6 on the map'
+- tapOn:
+    id: places-more
+- assertVisible:
+    id: map-view
+- assertVisible:
+    id: places-sheet
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: composer-input
+
+# The media card plays in the thread, from the moment the answer is about.
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'that YouTube video on agent harnesses'
+- scrollUntilVisible:
+    element:
+      id: media-jump
+    direction: UP
+    centerElement: true
+- assertVisible: 'Jump to 2:14'
+- tapOn:
+    id: media-jump
+- extendedWaitUntil:
+    visible:
+      id: player
+    timeout: 10000

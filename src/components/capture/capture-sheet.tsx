@@ -2,29 +2,34 @@ import { useCameraPermissions } from 'expo-camera';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { AppState, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Easing, useAnimatedStyle } from 'react-native-reanimated';
 
 import { CameraStep } from '@/components/capture/camera-step';
+import { ClipboardRow, LinkStep } from '@/components/capture/link-step';
 import { TextStep } from '@/components/capture/text-step';
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton } from '@/components/sheet';
-import { SOURCES, type Source } from '@/lib/capture-logic';
+import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { usePresence } from '@/lib/presence';
+import { keepSharedLinkForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
+import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
+
+import { clipboardHasLink } from '../../../modules/clipboard-link/src/ClipboardLink';
 
 const GROW_EASING = Easing.bezier(0.2, 0.9, 0.25, 1.06);
 const START_SCALE = 0.14;
@@ -56,14 +61,20 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
   );
 }
 
-/** Test builds only: stand-ins for the system pickers and for losing the connection. */
-function TestStrip() {
+/** Test builds only: stand-ins for the system pickers, the clipboard and for losing the connection. */
+/** What the test builds find in the share card's outbox: a video no other flow saves, so its row can be told apart. */
+const E2E_SHARED_LINK = 'https://www.tiktok.com/@hips.daily/video/7301234567890123456';
+
+function TestStrip({ onClipboard }: { onClipboard: () => void }) {
   const { colors } = useTheme();
   const { savePictures, saveDocument, closeSheet } = useCapture();
+  const { session } = useAuth();
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
     <Press key={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={id} style={{ flex: 1, minHeight: layout.minTouch, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: 12, color: colors.t3 }}>{label}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, color: colors.t3 }}>
+        {label}
+      </Text>
     </Press>
   );
   const pictures = async (set: 'grocery' | 'six' | 'flyer') => {
@@ -76,6 +87,12 @@ function TestStrip() {
       {button('e2e-six', 'Test: six', () => void pictures('six'))}
       {button('e2e-flyer', 'Test: flyer', () => void pictures('flyer'))}
       {button('e2e-pdf', 'Test: PDF', () => void fixtureFiles('pdf').then(([file]) => file && saveDocument(file)))}
+      {button('e2e-clip', 'Test: link', onClipboard)}
+      {button('e2e-share', 'Test: share', () => {
+        // As the share card leaves a link it could not send: Scribe sends it when it next comes forward.
+        if (session) keepSharedLinkForTest(session.user.id, E2E_SHARED_LINK);
+        closeSheet();
+      })}
       {button('e2e-offline', offline ? 'Test: online' : 'Test: offline', () => {
         setPretendOffline(!offline);
         setOffline(!offline);
@@ -112,7 +129,7 @@ function CameraPrompt({ open, onNo, onYes }: { open: boolean; onNo: () => void; 
 
 /**
  * The capture sheet (PRD 6.2): dark glass that grows out of the + button, with the eight sources,
- * and the camera, note and AI chat steps inside it. Dragging the grabber down, or a tap outside, closes it.
+ * a row for a link on the clipboard, and the camera, link, note and AI chat steps inside it. Dragging the grabber down, or a tap outside, closes it.
  */
 export function CaptureSheet() {
   const capture = useCapture();
@@ -123,17 +140,50 @@ export function CaptureSheet() {
   const [permission, requestPermission] = useCameraPermissions();
   const [asking, setAsking] = useState(false);
   // What has been typed survives Back, and is cleared each time the sheet opens.
-  const [drafts, setDrafts] = useState({ note: '', chat: '' });
+  const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
   const typed = useRef(drafts);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setDrafts({ note: '', chat: '' });
+    if (open) setDrafts({ note: '', chat: '', link: '' });
   }
   useEffect(() => {
-    if (open) typed.current = { note: '', chat: '' };
+    if (open) typed.current = { note: '', chat: '', link: '' };
   }, [open]);
+
+  // A link on the clipboard gets a row of its own. Asking whether there is one does not read it,
+  // so iOS shows no "Allow Paste?" question. Once pasted, the row stays away until the person has
+  // left the app and come back: that is the only way a new link gets onto the clipboard.
+  const [clipboard, setClipboard] = useState(false);
+  const pasted = useRef(false);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') pasted.current = false;
+    });
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    if (E2E || pasted.current || process.env.EXPO_OS !== 'ios') setClipboard(false);
+    else
+      void clipboardHasLink().then(
+        (has) => current && setClipboard(has),
+        () => current && setClipboard(false),
+      );
+    return () => {
+      current = false;
+    };
+  }, [open]);
+  const pasteClipboard = (text: string) => {
+    if (!capture.saveLink(text)) {
+      toast.show({ text: NOT_A_LINK });
+      return;
+    }
+    pasted.current = true;
+    setClipboard(false);
+  };
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
 
   const { mounted, progress } = usePresence(open, { in: motion.sheet.in, out: motion.sheet.out, easingIn: GROW_EASING });
@@ -189,7 +239,7 @@ export function CaptureSheet() {
     if (source.key === 'camera') openCamera();
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
-    else if (source.key === 'note' || source.key === 'chat') setStep(source.key);
+    else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
   };
 
   if (!mounted) return null;
@@ -212,6 +262,7 @@ export function CaptureSheet() {
               </View>
               {step === 'home' ? (
                 <View style={{ gap: 16 }}>
+                  {clipboard ? <ClipboardRow onPaste={pasteClipboard} /> : null}
                   {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
                     <View key={row[0].key} style={{ flexDirection: 'row', gap: 4 }}>
                       {row.map((source) => (
@@ -219,10 +270,21 @@ export function CaptureSheet() {
                       ))}
                     </View>
                   ))}
-                  {E2E ? <TestStrip /> : null}
+                  {E2E ? <TestStrip onClipboard={() => setClipboard(true)} /> : null}
                 </View>
               ) : step === 'camera' ? (
                 <CameraStep />
+              ) : step === 'link' ? (
+                <LinkStep
+                  text={drafts.link}
+                  onChangeText={(text) => {
+                    typed.current = { ...typed.current, link: text };
+                    setDrafts(typed.current);
+                  }}
+                  onSave={() => {
+                    if (!capture.saveLink(typed.current.link)) toast.show({ text: NOT_A_LINK });
+                  }}
+                />
               ) : (
                 <TextStep
                   key={step}

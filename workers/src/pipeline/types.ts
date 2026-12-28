@@ -1,6 +1,7 @@
 // What the pipeline needs from the outside world, as small interfaces: a database, a model
 // and a clock. The deployed function gets the real ones; tests and local runs swap them.
 import type { ItemType } from '@scribe/shared/items';
+import type { Link, ResolvedLink } from '@scribe/shared/links';
 import type { PromptGoal } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
 
@@ -42,6 +43,9 @@ export type UnderstandCall = {
   goals: readonly PromptGoal[];
   today: string;
   hasTurns: boolean;
+  /** True when the text has timed lines (a transcript). */
+  timed?: boolean;
+  durationSeconds?: number | null;
   width: number | null;
   height: number | null;
 };
@@ -61,9 +65,24 @@ export type Ai = {
   paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };
 
+/** A job at the link reader that is still running, and when to ask about it again. Only ids and counts: it is checkpointed. */
+export type LinkPending = { kind: 'transcript' | 'extract'; job_id: string; polls: number; wait_seconds: number };
+/** What reading a link has produced so far. `media.credits` is what this one call cost. */
+export type LinkStep = { status: 'done'; media: ResolvedLink } | { status: 'waiting'; media: ResolvedLink; pending: LinkPending };
+
+/** Reads links: videos through the transcript service, pages through a guarded fetch (PRD 3.6). */
+export type MediaResolver = {
+  read(link: Link): Promise<LinkStep>;
+  /** Asks again about a job `read` or an earlier `resume` left running. `known` is everything read so far. */
+  resume(link: Link, pending: LinkPending, known: ResolvedLink): Promise<LinkStep>;
+  /** A thumbnail, fetched through the same guard as a page. Null when there is none to be had. */
+  picture(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
+};
+
 export type PipelineDeps = {
   db: Db;
   ai: Ai;
+  links: MediaResolver;
   /** ISO time. */
   now: () => string;
 };

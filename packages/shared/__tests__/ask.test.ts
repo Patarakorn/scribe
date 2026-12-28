@@ -272,7 +272,7 @@ describe('the thinking timeline', () => {
       title: 'Six counters',
       meta: '6 places',
       total: 6,
-      more: 'All 6, as an article',
+      more: 'All 6 on the map',
       rows: ['Yurakucho, under the tracks', 'Shinjuku, west exit', 'Ebisu', 'Shimokitazawa'].map((neighborhood, n) => ({ name: `Place ${n}`, neighborhood, lat: null, lng: null })),
       neighborhoods: 6,
     };

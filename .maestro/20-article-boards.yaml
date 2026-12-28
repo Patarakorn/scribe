@@ -8,6 +8,11 @@ name: 20-article-boards
     id: area-travel
 - tapOn:
     id: save-582fb94d-c48a-460b-a04b-4026d4464e8b
+# It opens on its map (flow 52); the article is one tap away.
+- assertVisible:
+    id: map-view
+- tapOn:
+    id: other-view
 - assertVisible:
     id: kicker
 - assertVisible: 'Six counters worth the wait in Tokyo'
@@ -64,6 +69,13 @@ name: 20-article-boards
     id: area-building
 - tapOn:
     id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+# It opens on its transcript (flow 51); the article is one tap away.
+- assertVisible:
+    id: transcript-view
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: headline
 - scrollUntilVisible:
     element: 'The loop'
     direction: DOWN

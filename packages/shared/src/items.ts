@@ -4,16 +4,16 @@ import { shortDate } from './dates';
 export const ITEM_TYPES = ['reel', 'video', 'screenshot', 'photo', 'document', 'chat', 'recording', 'note', 'article'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
-/** What the capture sheet can create in M1. Links and recordings arrive with their milestones. */
-export const CAPTURE_TYPES = ['screenshot', 'photo', 'document', 'note', 'chat'] as const;
+/** What the capture sheet and the share card can create. Recordings arrive with their milestone. */
+export const CAPTURE_TYPES = ['screenshot', 'photo', 'document', 'note', 'chat', 'reel', 'video', 'article'] as const;
 export type CaptureType = (typeof CAPTURE_TYPES)[number];
 
 export const ITEM_STATUSES = ['queued', 'extracting', 'understanding', 'embedding', 'ready', 'failed'] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
-/** The views the pipeline can choose in M1. The rest arrive with their milestones. */
-export const M1_VIEWS = ['article', 'list', 'thread', 'event', 'media_only'] as const;
-export type M1View = (typeof M1_VIEWS)[number];
+/** The views the pipeline can choose. The rest (follow-along, deck) arrive with their milestones. */
+export const PIPELINE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map'] as const;
+export type PipelineView = (typeof PIPELINE_VIEWS)[number];
 
 const LABELS: Record<ItemType, string> = {
   reel: 'Reel',
@@ -48,4 +48,6 @@ export function sourceLine(type: ItemType, capturedAt: string, timeZone: string)
   return `${SOURCES[type]}, saved ${shortDate(new Date(capturedAt), timeZone)}`;
 }
 
+export const isLinkType = (type: string): type is 'reel' | 'video' | 'article' => type === 'reel' || type === 'video' || type === 'article';
+export const isVideoType = (type: string): type is 'reel' | 'video' => type === 'reel' || type === 'video';
 export const isImageType = (type: string): type is 'screenshot' | 'photo' => type === 'screenshot' || type === 'photo';

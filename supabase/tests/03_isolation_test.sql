@@ -98,7 +98,7 @@ select lives_ok($$ insert into public.memory_facts (text) values ('Wants places 
 select lives_ok($$ insert into public.conversations (id, title) values ('c0000000-0000-4000-8000-000000000001', 'Tokyo food') $$, 'owner inserts a conversation');
 select lives_ok($$ insert into public.messages (id, conversation_id, role, parts) values ('d0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'user', '[]') $$, 'owner inserts a message');
 select lives_ok($$ insert into public.corrections (item_id, message_id, kind, note) values ('10000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'area', 'wrong area') $$, 'owner inserts a correction');
-select lives_ok($$ insert into public.devices (capture_token_hash) values ('hash-a') $$, 'owner inserts a device');
+select lives_ok($$ insert into public.devices (capture_token_hash) values (repeat('a', 64)) $$, 'owner inserts a device');
 
 select throws_ok($$ insert into public.usage_daily (user_id, day) values ('00000000-0000-4000-8000-00000000000a', current_date) $$, '42501', null, 'usage_daily is not writable by its owner');
 select throws_ok($$ insert into public.job_log (user_id, stage) values ('00000000-0000-4000-8000-00000000000a', 'ping') $$, '42501', null, 'job_log is not writable by its owner');

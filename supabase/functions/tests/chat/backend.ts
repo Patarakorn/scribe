@@ -120,7 +120,9 @@ export function backend(options: { env?: Record<string, string>; steps?: FakeCha
       ['Curry Hatch', 'Shimokitazawa', 35.6617, 139.6681],
       ['Kissa Lune', 'Jimbocho', 35.6959, 139.7577],
       ['Onigiri Tomo', 'Asakusa', 35.7148, 139.7967],
-    ].map(([name, neighborhood, lat, lng], ord) => ({ id: `f00000${hex(ord + 1)}-0000-4000-8000-000000000000`, item_id: TOKYO1, user_id: USER_A, ord, name, neighborhood, note: null, address: null, lat, lng, geocode_status: 'found' })),
+      // Shown in the reel and never named: in the save's list, on no map.
+      ['A standing soba stall', 'Named only as “by the station”', null, null],
+    ].map(([name, neighborhood, lat, lng], ord) => ({ id: `f00000${hex(ord + 1)}-0000-4000-8000-000000000000`, item_id: TOKYO1, user_id: USER_A, ord, name, neighborhood, note: null, address: null, lat, lng, geocode_status: lat === null ? 'not_found' : 'found' })),
     reminders: [],
     reminder_areas: [],
     conversations: [],

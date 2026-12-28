@@ -2,6 +2,7 @@
 // asks for new ones, never more than ten generations a day, and never at the cost of the save.
 import { describe, expect, it, vi } from 'vitest';
 
+import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
 import { firstCovers, regenerateCover } from '../src/pipeline/cover';
 import { runPipeline } from '../src/pipeline/run';
@@ -48,7 +49,7 @@ function setup(seed: Record<string, Row[]> = {}, ai: Partial<Ai> = {}) {
   const fake = createFakeAi();
   const model: Ai = { ...fake, ...ai };
   const paint = vi.spyOn(model, 'paint');
-  const deps: PipelineDeps = { db: store.db, ai: model, now: () => NOW };
+  const deps: PipelineDeps = { db: store.db, ai: model, links: createFakeResolver(), now: () => NOW };
   const fun = () => store.table('areas').find((row) => row.id === FUN)!;
   const covers = () => Object.keys(store.files).filter((path) => path.startsWith('covers/'));
   return { store, deps, paint, fun, covers };

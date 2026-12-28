@@ -2,6 +2,7 @@
 // save stays readable, and what the person edited by hand stays theirs.
 import { describe, expect, it } from 'vitest';
 
+import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
 import { runRewrite } from '../src/pipeline/rewrite';
 import type { Ai, PipelineDeps, Row } from '../src/pipeline/types';
@@ -52,7 +53,7 @@ function setup(over: Row = {}, seed: Record<string, Row[]> = {}, ai: Partial<Ai>
     job_log: [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'rewrite', status: 'queued' }],
     ...seed,
   });
-  const deps: PipelineDeps = { db: store.db, ai: { ...createFakeAi(), ...ai }, now: () => NOW };
+  const deps: PipelineDeps = { db: store.db, ai: { ...createFakeAi(), ...ai }, links: createFakeResolver(), now: () => NOW };
   return { store, deps, item: () => store.table('items')[0] };
 }
 

@@ -1,0 +1,301 @@
+import { clockLabel } from '@scribe/shared/links';
+import type { TranscriptData } from '@scribe/shared/understand';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+
+import { EdgeFade } from '@/components/edge-fade';
+import { Glass } from '@/components/glass';
+import { Icon } from '@/components/icon';
+import { Press } from '@/components/press';
+import { Kicker } from '@/components/save/article';
+import { SaveFooter } from '@/components/save/footer';
+import { savePicture } from '@/components/save/original';
+import { Label, Picture, tabular } from '@/components/save/parts';
+import { Player, usePlayback } from '@/components/save/playback';
+import { serif } from '@/lib/fonts';
+import { useFrame } from '@/lib/frame';
+import { dismissKeyboard } from '@/lib/keyboard';
+import type { AreaRow } from '@/lib/library-logic';
+import { playerHeight } from '@/lib/player-logic';
+import type { SaveDetail } from '@/lib/save-logic';
+import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, type Hit, type Line } from '@/lib/transcript-logic';
+import { motion } from '@/lib/tokens';
+import { useTheme } from '@/providers/theme';
+
+export const TRANSCRIPT_SIDE = 20;
+/** The search bar sits under the glass bar; the page starts under both. */
+const SEARCH_TOP = 106;
+const PAGE_TOP = 166;
+/** A line that is scrolled to lands this far under the top of the screen, clear of the search bar. */
+const LINE_TOP = 190;
+const MARK = 'rgba(157,168,245,0.34)';
+
+type LineRowProps = { line: Line; index: number; hits: readonly Hit[]; current: number; spoken: boolean; onTime: (seconds: number) => void; onPlace: (index: number, y: number) => void };
+
+/** One moment of the transcript: its time, which plays the video from there, and what is said. */
+function LineRow({ line, index, hits, current, spoken, onTime, onPlace }: LineRowProps) {
+  const { colors } = useTheme();
+  const parts = splitLine(line.text, index, hits, current);
+  return (
+    <View onLayout={(event) => onPlace(index, event.nativeEvent.layout.y)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+      <Press
+        onPress={() => onTime(line.t)}
+        hitSlop={{ top: 10, bottom: 10, left: 8, right: 4 }}
+        accessibilityRole="button"
+        accessibilityLabel={`Play from ${clockLabel(line.t)}`}
+        testID={`line-time-${line.t}`}
+        style={{ width: 50, paddingTop: 4 }}>
+        <Text style={[tabular, { fontSize: 12.5, fontWeight: spoken ? '600' : '400', color: spoken ? colors.accent : colors.t3 }]}>{clockLabel(line.t)}</Text>
+      </Press>
+      <Text selectable style={{ flex: 1, minWidth: 0, fontSize: 17, lineHeight: 25.5, color: colors.t1 }} testID={`line-${index}`}>
+        {parts.map((part, at) =>
+          part.hit ? (
+            <Text key={at} style={{ backgroundColor: part.current ? colors.accent : MARK, color: part.current ? colors.ink : colors.t1 }}>
+              {part.text}
+            </Text>
+          ) : (
+            part.text
+          ),
+        )}
+      </Text>
+    </View>
+  );
+}
+
+type TranscriptViewProps = {
+  detail: SaveDetail;
+  data: TranscriptData;
+  areas: readonly AreaRow[];
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+};
+
+/**
+ * A long video as its transcript (PRD 7.5): what it says in short, its chapters, and every line
+ * with its time. The search bar finds words in it; a chapter or a time plays the video from there,
+ * in the site's own player under the search bar.
+ */
+export function TranscriptView({ detail, data, areas, onScroll }: TranscriptViewProps) {
+  const { colors, reduceMotion } = useTheme();
+  const frame = useFrame();
+  const screen = useWindowDimensions();
+  const playback = usePlayback();
+  const { item } = detail;
+  const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
+  const [query, setQuery] = useState('');
+  const [current, setCurrent] = useState(0);
+  const hits = useMemo(() => searchHits(lines, query), [lines, query]);
+  const searching = query.trim().length > 0;
+
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const page = useRef(0);
+  const block = useRef(0);
+  const rows = useRef<number[]>([]);
+
+  // A wide video is docked across the page; an upright one stays narrow, so the lines beside it can still be read.
+  const upright = playback.media !== null && playback.media.kind !== 'youtube';
+  const dockWidth = screen.width - 32;
+  const dockSize = upright ? { width: 158, height: 280 } : { width: dockWidth, height: playerHeight('youtube', dockWidth) };
+  const dockTop = frame.top(SEARCH_TOP + 52);
+  // The page makes room for a docked video, so its top can still be read and a line asked for lands under the video.
+  const covered = playback.active && !upright ? dockSize.height + 12 : 0;
+
+  const reveal = (line: number) => {
+    const y = rows.current[line];
+    if (line < 0 || y === undefined) return;
+    scroll.current?.scrollTo({ y: Math.max(0, page.current + block.current + y - frame.top(LINE_TOP) - covered), animated: !reduceMotion });
+  };
+
+  const search = (text: string) => {
+    setQuery(text);
+    setCurrent(0);
+    const [first] = searchHits(lines, text);
+    if (first) reveal(first.line);
+  };
+  const step = (direction: 1 | -1) => {
+    if (hits.length === 0) return;
+    const next = stepHit(current, hits.length, direction);
+    setCurrent(next);
+    reveal(hits[next].line);
+  };
+  const clear = () => {
+    setQuery('');
+    setCurrent(0);
+    dismissKeyboard();
+  };
+  const openChapter = (start: number) => {
+    dismissKeyboard();
+    playback.playAt(start);
+    reveal(chapterLine(lines, start));
+  };
+
+  const spoken = playback.active ? activeLine(lines, playback.current) : -1;
+  const length = playback.duration;
+  const share = length ? Math.min(100, Math.max(0, (playback.current / length) * 100)) : 0;
+  const picture = savePicture(detail);
+  const place = (index: number, y: number) => {
+    rows.current[index] = y;
+  };
+
+  return (
+    <View style={{ flex: 1 }} testID="transcript-view">
+      <ScrollView
+        ref={scroll}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP) + covered, paddingHorizontal: TRANSCRIPT_SIDE, paddingBottom: frame.bottom(playback.media ? 190 : 150) }}>
+        <View onLayout={(event) => (page.current = event.nativeEvent.layout.y)}>
+          <Kicker detail={detail} areas={areas} />
+          <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 16 }} testID="transcript-headline">
+            {item.title}
+          </Text>
+
+          {data.summary.length > 0 || data.key_points.length > 0 ? (
+            <View style={{ backgroundColor: colors.s1, borderRadius: 20, borderCurve: 'continuous', paddingTop: 16, paddingHorizontal: 16, paddingBottom: 14 }} testID="transcript-summary">
+              <Label style={{ marginBottom: 8 }}>Summary</Label>
+              <View style={{ gap: 9 }}>
+                {data.summary.map((paragraph, index) => (
+                  <Text key={index} selectable style={{ fontSize: 15.5, lineHeight: 23.25, color: colors.t1 }}>
+                    {paragraph}
+                  </Text>
+                ))}
+              </View>
+              {data.key_points.length > 0 ? (
+                <View style={{ gap: 7, marginTop: data.summary.length > 0 ? 14 : 0, paddingTop: data.summary.length > 0 ? 12 : 0, borderTopWidth: data.summary.length > 0 ? 1 : 0, borderTopColor: colors.s3 }}>
+                  {data.key_points.map((point, index) => (
+                    <View key={index} style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.accent, marginTop: 8 }} />
+                      <Text style={{ flex: 1, fontSize: 14.5, lineHeight: 20.3, color: colors.t2 }}>{point}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {data.chapters.length > 0 ? (
+            <>
+              <Label style={{ marginTop: 26, marginBottom: 6 }}>Chapters</Label>
+              <View style={{ backgroundColor: colors.s1, borderRadius: 22, borderCurve: 'continuous', paddingVertical: 2, overflow: 'hidden' }} testID="transcript-chapters">
+                {data.chapters.map((chapter) => (
+                  <Press
+                    key={`${chapter.t_start}-${chapter.title}`}
+                    onPress={() => openChapter(chapter.t_start)}
+                    flashRadius={0}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${chapter.title}, play from ${clockLabel(chapter.t_start)}`}
+                    testID={`chapter-${chapter.t_start}`}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 58 }}>
+                    <View style={{ height: 28, paddingHorizontal: 9, borderRadius: 14, backgroundColor: colors.s3, justifyContent: 'center', marginTop: 1 }}>
+                      <Text style={[tabular, { fontSize: 12.5, fontWeight: '500', color: colors.t1 }]}>{clockLabel(chapter.t_start)}</Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={{ fontSize: 15.5, fontWeight: '600', lineHeight: 19.4, color: colors.t1 }}>{chapter.title}</Text>
+                      {chapter.summary ? <Text style={{ fontSize: 13, lineHeight: 17.5, color: colors.t3 }}>{chapter.summary}</Text> : null}
+                    </View>
+                  </Press>
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {lines.length > 0 ? (
+            <>
+              <Label style={{ marginTop: 26, marginBottom: 10 }}>Transcript</Label>
+              <View onLayout={(event) => (block.current = event.nativeEvent.layout.y)} style={{ gap: 14 }} testID="transcript-lines">
+                {lines.map((line, index) => (
+                  <LineRow key={`${line.t}-${index}`} line={line} index={index} hits={hits} current={current} spoken={index === spoken} onTime={playback.playAt} onPlace={place} />
+                ))}
+              </View>
+            </>
+          ) : null}
+          <SaveFooter itemId={item.id} side={TRANSCRIPT_SIDE} />
+        </View>
+      </ScrollView>
+      <EdgeFade edge="top" height={frame.top(170)} />
+      <EdgeFade edge="bottom" height={frame.bottom(120)} />
+
+      <View style={{ position: 'absolute', top: frame.top(SEARCH_TOP), left: 16, right: 16 }}>
+        <Glass radius={22} style={{ height: 44, flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 4, gap: 8 }} testID="transcript-search">
+          <Icon name="search" small color={colors.t3} />
+          <TextInput
+            value={query}
+            onChangeText={search}
+            onSubmitEditing={() => step(1)}
+            submitBehavior="submit"
+            returnKeyType="search"
+            placeholder="Search the transcript"
+            placeholderTextColor={colors.t3}
+            selectionColor={colors.accent}
+            keyboardAppearance="dark"
+            autoCorrect={false}
+            autoCapitalize="none"
+            accessibilityLabel="Search the transcript"
+            testID="transcript-search-input"
+            style={{ flex: 1, height: 40, padding: 0, fontSize: 15.5, color: colors.t1 }}
+          />
+          {searching ? (
+            <>
+              <Text accessibilityLiveRegion="polite" style={[tabular, { fontSize: 13, color: colors.t3 }]} testID="transcript-search-count">
+                {hitLabel(hits.length, current)}
+              </Text>
+              <Press onPress={() => step(-1)} disabled={hits.length === 0} accessibilityRole="button" accessibilityLabel="Previous match" testID="transcript-search-prev" style={{ minWidth: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ transform: [{ rotate: '180deg' }] }}>
+                  <Icon name="chevDown" small color={colors.t1} />
+                </View>
+              </Press>
+              <Press onPress={() => step(1)} disabled={hits.length === 0} accessibilityRole="button" accessibilityLabel="Next match" testID="transcript-search-next" style={{ minWidth: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="chevDown" small color={colors.t1} />
+              </Press>
+              <Press onPress={clear} accessibilityRole="button" accessibilityLabel="Clear search" testID="transcript-search-clear" style={{ minWidth: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="x" small color={colors.t3} />
+              </Press>
+            </>
+          ) : null}
+        </Glass>
+      </View>
+
+      {playback.active ? (
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
+          exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+          style={{ position: 'absolute', top: dockTop, right: 16, ...dockSize, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#000', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
+          testID="transcript-dock">
+          <Player style={{ flex: 1 }} />
+        </Animated.View>
+      ) : null}
+
+      {playback.media ? (
+        <View style={{ position: 'absolute', left: 12, right: 12, bottom: frame.bottom(98) }}>
+          <Glass radius={24} style={{ paddingVertical: 6, paddingLeft: 6, paddingRight: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }} testID="transcript-bar">
+            <Press
+              onPress={playback.toggle}
+              accessibilityRole="button"
+              accessibilityLabel={playback.playing ? 'Pause' : 'Play'}
+              testID="transcript-play"
+              style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={playback.playing ? 'pause' : 'play'} color={colors.t1} />
+            </Press>
+            {playback.active ? (
+              <Press onPress={playback.stop} accessibilityRole="button" accessibilityLabel="Close video" testID="transcript-close-video" style={{ width: 58, height: 36, borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="x" small color={colors.t1} />
+              </Press>
+            ) : picture ? (
+              <Picture bucket={picture.bucket} path={picture.path} style={{ width: 58, height: 36, borderRadius: 7 }} />
+            ) : null}
+            <Text style={[tabular, { fontSize: 12.5, color: colors.t2 }]} testID="transcript-time">
+              {clockLabel(playback.current)}
+            </Text>
+            <View accessible accessibilityLabel={length ? `At ${clockLabel(playback.current)} of ${clockLabel(length)}` : undefined} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+              <View style={{ width: `${share}%`, height: 4, borderRadius: 2, backgroundColor: colors.t1 }} />
+            </View>
+            {length ? <Text style={[tabular, { fontSize: 12.5, color: colors.t2 }]}>{clockLabel(length)}</Text> : null}
+          </Glass>
+        </View>
+      ) : null}
+    </View>
+  );
+}

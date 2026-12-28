@@ -2,7 +2,7 @@
 // wraps each one in a checkpointed step and waits with a durable timer; the local worker and
 // the tests run them inline.
 import { firstCovers } from './cover';
-import { embed, extract, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
+import { embed, extract, extractPoll, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
 import type { PipelineDeps } from './types';
 
 export { SETTLE_AFTER_SECONDS };
@@ -38,7 +38,14 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
   const stage = <T>(name: string, run: (deps: PipelineDeps) => Promise<T>) => runner.step(name, async () => run(await getDeps()));
 
   try {
-    passed(await stage('extract', (deps) => extract(job, deps)));
+    let read = passed(await stage('extract', (deps) => extract(job, deps)));
+    // A link whose transcript is still being made: wait with a timer, then ask again. The link
+    // reader gives up after its own limit, so this loop ends.
+    for (let round = 0; read.pending; round++) {
+      const pending = read.pending;
+      await runner.wait(`extract-wait-${round}`, pending.wait_seconds);
+      read = passed(await stage(`extract-poll-${round}`, (deps) => extractPoll(job, deps, pending)));
+    }
     let understood = passed(await stage('understand', (deps) => understand(job, deps)));
     passed(await stage('embed', (deps) => embed(job, deps)));
     const finished = passed(await stage('finish', (deps) => finish(job, deps, understood.context)));

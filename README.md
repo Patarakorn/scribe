@@ -10,10 +10,12 @@ Built with Expo (React Native) and Supabase, with AWS for background work. See `
 | --- | --- |
 | `src/app` | Screens (Expo Router). `sign-in`, and the four tabs under `(tabs)` |
 | `src/components`, `src/providers`, `src/lib` | Glass, tab bar, toast and other shared pieces; sign-in, theme and toast state; tokens and helpers |
-| `packages/shared` | Code shared by the app, the Edge Functions and the workers: model IDs and queue message shapes |
+| `packages/shared` | Code shared by the app, the Edge Functions and the workers: model IDs, queue message shapes, what a link is and how a save is read |
+| `targets/share` | The iOS share extension: the card that saves a link from another app (Swift, added to the build by `@bacons/apple-targets`) |
+| `modules` | Small native modules of our own: the emoji keyboard, place search through MapKit, and whether the clipboard holds a link |
 | `supabase/migrations`, `supabase/tests` | The database, its access rules, and the tests that prove one person cannot reach another's data |
-| `supabase/functions` | Edge Functions. `capture` takes a save in, `chat` answers a question in Ask (search, tools, a streamed answer), `pipeline-ping` proves the Supabase → AWS → Supabase round trip |
-| `workers` | AWS Lambda functions and their SAM template (queue, dead-letter queue, dispatcher, durable worker) |
+| `supabase/functions` | Edge Functions. `capture` takes a save in (from the app, or from the share card with its capture token), `chat` answers a question in Ask (search, tools, a streamed answer), `pipeline-ping` proves the Supabase → AWS → Supabase round trip |
+| `workers` | AWS Lambda functions and their SAM template (queue, dead-letter queue, dispatcher, durable worker). `workers/src/links` reads links: the guarded fetch, the page reader and the Supadata client |
 | `docs/DEVIATIONS.md` | Where the build differs from the PRD or the design, and why |
 
 ## Run the app
@@ -31,7 +33,7 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | Command | What it checks |
 | --- | --- |
 | `npm run typecheck` and `npm run lint` | Types and lint |
-| `npm test` | Unit tests: design tokens, sign-in, toast, capture, review card, batch card and outbox logic, the Ask thread and its cards, reminders (repeat rules, lists and counts, the reminder sheet, date words, which alerts wait on the phone), shared schemas, queue messages, the ingest stages |
+| `npm test` | Unit tests: design tokens, sign-in, toast, capture, review card, batch card and outbox logic, links, the players, the transcript and map views, the share card's files, the Ask thread and its cards, reminders (repeat rules, lists and counts, the reminder sheet, date words, which alerts wait on the phone), shared schemas, queue messages, the ingest stages, the link reader and its guard against private addresses |
 | `npm run test:functions` | Edge Function tests (Deno) |
 | `supabase start` then `npm run test:db` | Migrations and row-level security, on a local database |
 | `npm run e2e` | Screen tests (Maestro) on a simulator, against the local database |
@@ -40,6 +42,7 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | `node scripts/acceptance-m2.mjs --local` | Saves a grocery screenshot, a pasted AI chat and a flyer on the local stack and checks that they open as a list, a thread and an event, that the first save in a new Area paints its cover, and that a new context note rewrites a save. Without `--local` it does the same against the hosted project with the real models, and paints one real cover |
 | `node scripts/acceptance-m3.mjs --local` | Asks the reference questions on the local stack as the `demo` account and checks the cards, the steps, the source labels, that context chips keep the search inside them, stop, and that location is stored nowhere. Without `--local` it makes its own saves on the hosted project, asks with the real models and web search, and removes what it made |
 | `node scripts/acceptance-m4.mjs --local` | Completes a weekly reminder on the local stack and checks that the finished occurrence is kept and the reminder moves to its next day, that sending the same completion twice changes nothing, that a second person can neither read nor move it, and that a capture suggests no reminder while "Suggest reminders from captures" is off. Without `--local` it does the same against the hosted project and asks the real model to "remind me every Monday at 7am" |
+| `node scripts/acceptance-m5.mjs --local` | Saves a YouTube, an Instagram, a TikTok and a web link on the local stack and checks that each becomes the right kind of save, that the long video opens as a transcript with chapters and the reel as a map with six places, that the share card's capture token can save a link and settle it and nothing else, that a wrong or revoked token is refused, that a second person's token cannot reach the first's saves, and that addresses that are not public pages are refused. Without `--local` it reads real links on the hosted project (a few link-reader credits) and removes what it made |
 | `node scripts/seed-demo.mjs` | Fills the local `demo` account with the design's library (six Areas, 35 saves, their search passages, five past conversations and the Reminders boards' nine reminders). `npm run e2e` runs it first. Local only |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
@@ -60,6 +63,12 @@ npm run e2e
 ```
 
 Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro` (plain `brew install maestro` is a different program). `npm run e2e` finds Homebrew's Java by itself. For the length of the run it turns password AutoFill off on the simulator, because Maestro cannot dismiss the system's "Save Password?" sheet. The flows expect the on-screen keyboard, so in the Simulator app leave I/O → Keyboard → Connect Hardware Keyboard off.
+
+### The share card
+
+The share card is its own target, so a change to `targets/share` needs a native build (`npx expo run:ios`), not a reload. It talks to the `capture` function with a capture token that Scribe makes at sign-in and removes at sign-out; the server keeps only the token's hash. To try it on a simulator, sign in to Scribe, open a page in Safari, choose Share, then Scribe.
+
+The Supadata key that reads videos and reels lives in Parameter Store. Store it with `node workers/scripts/wire-secrets.mjs supadata`. The local worker uses a stand-in reader unless `SUPADATA_API_KEY` is set.
 
 ## Accounts
 

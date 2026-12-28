@@ -9,20 +9,23 @@ import {
   kickerLine,
   moveActionable,
   openView,
+  placeReminder,
   removeActionable,
   reminderFor,
   splitDone,
   suggestionState,
   toggleActionable,
+  transcriptOf,
   viewLabel,
   type Actionable,
   type SaveDetail,
 } from '@/lib/save-logic';
+import type { MapPlace } from '@/lib/map-logic';
 import { codeSegments, collapsed, threadCaption } from '@/lib/thread-logic';
 import { calendarDetails, mapsUrl } from '@/lib/event-logic';
 
 const act = (id: string, ord: number, over: Partial<Actionable> = {}): Actionable => ({ id, ord, text: id, detail: null, url: null, reminder_title: null, done: false, user_edited: false, reminder_id: null, ...over });
-const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[] = [], reminders: SaveDetail['reminders'] = []): SaveDetail => ({
+const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[] = [], reminders: SaveDetail['reminders'] = [], places: MapPlace[] = []): SaveDetail => ({
   item: {
     id: 'i1',
     type: 'screenshot',
@@ -37,6 +40,9 @@ const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[
     rewriting: false,
     source_line: 'From a screenshot, saved Dec 18',
     source_url: null,
+    source_platform: null,
+    source_author: null,
+    duration_seconds: null,
     original_path: 'u/i1/original.jpg',
     original_name: null,
     original_mime: 'image/jpeg',
@@ -48,7 +54,10 @@ const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[
   },
   actionables,
   reminders,
+  places,
 });
+const spot = (ord: number, over: Partial<MapPlace> = {}): MapPlace => ({ id: `p${ord}`, ord, name: `Place ${ord}`, neighborhood: null, address: null, note: null, lat: 35.6, lng: 139.7, geocode_status: 'found', t_seconds: null, ...over });
+const TRANSCRIPT = { summary: ['The talk is about the loop around the model.'], key_points: ['The harness decides what the model sees.'], chapters: [{ t_start: 42, title: 'The loop', summary: 'Propose, run, read.' }] };
 const THREAD = { assistant_name: 'ChatGPT', takeaways: ['Start read-only.'], turns: [{ role: 'user', text: 'How?' }, { role: 'assistant', text: 'Like this.' }] };
 const EVENT = { title: 'Winter concert', organizer: 'University Symphony', starts_at: '2027-01-16T20:00:00', ends_at: null, timezone: 'America/New_York', venue: 'Sanders Theatre', address: '45 Quincy St, Cambridge', lat: null, lng: null, url: null, details: [{ label: 'Price', value: 'Students $10' }] };
 
@@ -67,18 +76,62 @@ describe('views a save can be shown as', () => {
     expect(openView(detail({ view: 'list' }))).toBe('article');
     expect(openView(detail({ view: 'thread', view_data: EVENT }))).toBe('article');
     expect(openView(detail({ view: 'map' }))).toBe('article');
+    expect(openView(detail({ view: 'transcript' }))).toBe('article');
     expect(openView(detail({ view: 'media_only', article: null }))).toBe('media_only');
     expect(openView(detail({ view: 'article', view_data: EVENT }))).toBe('article');
   });
 
   it('names each view as the design does', () => {
-    expect(['article', 'list', 'thread', 'event'].map((view) => viewLabel(view as never))).toEqual(['Article', 'List', 'Thread', 'Event']);
+    expect(['article', 'list', 'thread', 'event', 'transcript', 'map'].map((view) => viewLabel(view as never))).toEqual(['Article', 'List', 'Thread', 'Event', 'Transcript', 'Map']);
+  });
+
+  it('shows a long video as its transcript, with the article one tap away', () => {
+    const video = detail({ type: 'video', view: 'transcript', view_data: TRANSCRIPT, source_url: 'https://www.youtube.com/watch?v=t00lperm123' });
+    expect(transcriptOf(video)?.chapters[0].title).toBe('The loop');
+    expect(availableViews(video)).toEqual(['transcript', 'article']);
+    expect(openView(video)).toBe('transcript');
+    // "Show as… Article" is remembered, and the transcript stays on offer.
+    expect(openView(detail({ type: 'video', view: 'article', view_data: TRANSCRIPT }))).toBe('article');
+    expect(availableViews(detail({ type: 'video', view: 'article', view_data: TRANSCRIPT }))).toEqual(['transcript', 'article']);
+    // Chapters belong to something with a running time.
+    expect(transcriptOf(detail({ type: 'screenshot', view: 'transcript', view_data: TRANSCRIPT }))).toBeNull();
+    expect(transcriptOf(detail({ type: 'video', view: 'transcript', view_data: THREAD }))).toBeNull();
+  });
+
+  it('shows a save of places as a map', () => {
+    const reel = detail({ type: 'reel', view: 'map' }, [], [], [spot(0), spot(1), spot(2)]);
+    expect(availableViews(reel)).toEqual(['map', 'article']);
+    expect(openView(reel)).toBe('map');
+    // Before any place has been found there is still a list of them to show.
+    expect(openView(detail({ type: 'reel', view: 'map' }, [], [], [spot(0, { lat: null, lng: null, geocode_status: 'pending' })]))).toBe('map');
+    // A save with a place or two offers the map without opening on it.
+    const flyer = detail({ view: 'event', view_data: EVENT }, [act('a', 0)], [], [spot(0)]);
+    expect(availableViews(flyer)).toEqual(['event', 'map', 'list', 'article']);
+    expect(openView(flyer)).toBe('event');
   });
 
   it('writes the kicker from the Areas, the type and the day', () => {
     expect(kickerLine(['Fun'], 'screenshot', '2026-12-18T17:00:00.000Z', 'America/New_York')).toBe('Fun · Screenshot · Saved Dec 18');
     expect(kickerLine(['Travel', 'Fun'], 'reel', '2026-12-18T17:00:00.000Z', 'America/New_York')).toBe('Travel, Fun · Reel · Saved Dec 18');
     expect(kickerLine([], 'note', '2026-12-18T17:00:00.000Z', 'America/New_York')).toBe('Note · Saved Dec 18');
+  });
+});
+
+describe('a reminder to go to a place', () => {
+  const suggestion = { id: 'r1', title: 'Plan the Tokyo trip', due_date: '2026-12-22', due_time: '19:00:00', status: 'suggested', created_via: 'suggestion' };
+
+  it('is offered at the time Scribe suggested for the save, or with no time when there is none', () => {
+    expect(placeReminder(detail({}, [], [suggestion]), 'Sushi Nami', '2026-12-21')).toEqual({ set: false, reminderId: null, label: 'Remind me', title: 'Go to Sushi Nami', due_date: '2026-12-22', due_time: '19:00:00' });
+    expect(placeReminder(detail(), 'Sushi Nami', '2026-12-21')).toMatchObject({ set: false, label: 'Remind me', due_date: null, due_time: null });
+  });
+
+  it('shows its time once set, and belongs to that place only', () => {
+    const own = { id: 'r2', title: 'Go to Sushi Nami', due_date: '2026-12-22', due_time: '19:00:00', status: 'open', created_via: 'manual' };
+    const set = detail({}, [], [suggestion, own]);
+    expect(placeReminder(set, 'Sushi Nami', '2026-12-21')).toMatchObject({ set: true, reminderId: 'r2', label: 'Tomorrow 7 PM' });
+    expect(placeReminder(set, 'Kissa Lune', '2026-12-21')).toMatchObject({ set: false, label: 'Remind me' });
+    expect(placeReminder(detail({}, [], [{ ...own, due_date: null, due_time: null }]), 'Sushi Nami', '2026-12-21')).toMatchObject({ set: true, label: 'Reminder set' });
+    expect(placeReminder(detail({}, [], [{ ...own, status: 'done' }]), 'Sushi Nami', '2026-12-21')).toMatchObject({ set: false });
   });
 });
 

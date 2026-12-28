@@ -16,6 +16,10 @@
 //     and the ingest Lambda can read saves. Run it yourself in a terminal: the key is typed
 //     once, never shown, never stored in a file inside the repository.
 //
+//   node workers/scripts/wire-secrets.mjs supadata [--dry-run]
+//     asks for the Supadata API key (typing is hidden)  ->  Parameter Store
+//     (/scribe/supadata-api-key, SecureString), so the ingest Lambda can read links.
+//
 // Values are read from one CLI and handed to the other in memory. Nothing secret is printed,
 // passed as a command-line argument or written inside the repository. The Supabase CLI only
 // takes secrets as arguments or as a file, so that one step uses a file readable by you alone,
@@ -35,6 +39,7 @@ const STACK = 'scribe-workers';
 const URL_PARAMETER = '/scribe/supabase-url';
 const KEY_PARAMETER = '/scribe/supabase-service-role-key';
 const OPENAI_PARAMETER = '/scribe/openai-api-key';
+const SUPADATA_PARAMETER = '/scribe/supadata-api-key';
 
 const [command, ...flags] = process.argv.slice(2);
 const dryRun = flags.includes('--dry-run');
@@ -197,9 +202,25 @@ async function openai() {
   say('set Edge Function secret: OPENAI_API_KEY');
 }
 
-const commands = { 'supabase-to-aws': supabaseToAws, 'aws-to-supabase': awsToSupabase, openai };
+// Only the workers read links, so this key lives in Parameter Store alone: no Edge Function sees it.
+async function supadata() {
+  const key = await askHidden('Paste the Supadata API key and press Return (nothing is shown): ');
+  if (!/^[A-Za-z0-9_.-]{20,200}$/.test(key)) throw new Error('that does not look like a Supadata API key (20 or more letters, digits, dashes or underscores, no spaces)');
+  if (dryRun) {
+    say(`dry run: would write ${SUPADATA_PARAMETER} (SecureString, ${key.length} characters)`);
+    return;
+  }
+  const { PutParameterCommand, SSMClient } = await import('@aws-sdk/client-ssm');
+  const ssm = new SSMClient({ region: REGION });
+  const { Version } = await ssm.send(
+    new PutParameterCommand({ Name: SUPADATA_PARAMETER, Type: 'SecureString', Value: key, Overwrite: true, Description: 'Scribe Supadata API key (link reader in the ingest pipeline)' }),
+  );
+  say(`wrote ${SUPADATA_PARAMETER} (SecureString), version ${Version}`);
+}
+
+const commands = { 'supabase-to-aws': supabaseToAws, 'aws-to-supabase': awsToSupabase, openai, supadata };
 if (!commands[command]) {
-  console.error('usage: node workers/scripts/wire-secrets.mjs <supabase-to-aws | aws-to-supabase | openai> [--dry-run] [--rotate]');
+  console.error('usage: node workers/scripts/wire-secrets.mjs <supabase-to-aws | aws-to-supabase | openai | supadata> [--dry-run] [--rotate]');
   process.exit(2);
 }
 commands[command]().catch((error) => {

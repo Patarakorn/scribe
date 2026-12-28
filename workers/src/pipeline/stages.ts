@@ -10,21 +10,26 @@
 //   * A failure the person should be told about is returned as { failed: message }; anything
 //     else is thrown, and the caller decides whether to try again.
 import { findSimilarArea } from '@scribe/shared/areas';
-import { BUCKET_ORIGINALS } from '@scribe/shared/capture';
+import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
-import { chunkText } from '@scribe/shared/chunk';
+import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate } from '@scribe/shared/dates';
-import { isImageType, type ItemType, sourceLine } from '@scribe/shared/items';
+import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
+import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
 import { normalizeUnderstand } from '@scribe/shared/understand';
 
-import { type PipelineDeps, PermanentError, type Row, type Usage } from './types';
+import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
 
 /** The review card stays up for 10 seconds. The pipeline files an unplaced save only after that. */
 export const SETTLE_AFTER_SECONDS = 15;
 export const FAILED = 'Something went wrong while reading this.';
+export const LINK_UNREADABLE = 'Couldn’t read this link.';
+/** Ends the text kept for a link while its reader is still working: what is there is only part of it. */
+export const READING_MARK = '\n\n[[reading]]';
+const LINK_READER = 'link-reader';
 const FALLBACK_AREA: ProposedArea = { name: 'Unsorted', emoji: '📁' };
 
 export type Understood = { area_ids: string[]; new_area: ProposedArea | null; context: string };
@@ -46,13 +51,18 @@ type Item = {
   original_name: string | null;
   original_width: number | null;
   original_height: number | null;
+  source_url: string | null;
+  source_platform: string | null;
+  source_author: string | null;
+  duration_seconds: number | null;
+  thumb_path: string | null;
   triage: { areas?: { area_id?: string }[]; new_area?: unknown } | null;
   captured_at: string;
   created_at: string;
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,thumb_path,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -62,7 +72,7 @@ export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | nul
 
 const owned = (job: Job) => ({ id: job.item_id, user_id: job.user_id });
 
-export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null): Promise<void> {
+export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null, credits: number | null = null): Promise<void> {
   const finished = deps.now();
   await deps.db.insert('job_log', {
     user_id: job.user_id,
@@ -72,6 +82,7 @@ export async function logStage(job: Job, deps: PipelineDeps, stage: string, star
     model: usage?.model ?? null,
     input_tokens: usage?.input_tokens ?? null,
     output_tokens: usage?.output_tokens ?? null,
+    ...(credits === null ? {} : { credits }),
     duration_ms: Math.max(0, Date.parse(finished) - startedMs),
     finished_at: finished,
   });
@@ -96,8 +107,57 @@ function fingerprint(text: string | null): string {
 
 // ------------------------------------------------------------------ extract
 
-export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<{ chars: number }>> {
-  return guarded<{ chars: number }>(async () => {
+/** A save made from a link: a reel, a video, a web page, or a shared AI chat with nothing pasted. */
+const isLinkSave = (item: Item) => Boolean(item.source_url) && (isLinkType(item.type) || (item.type === 'chat' && (!item.raw_text?.trim() || item.raw_text.endsWith(READING_MARK))));
+const linkOf = (item: Item) => (item.source_url ? parseLink(item.source_url) : null);
+/** What the row holds of a link read so far: the inverse of `keepLink`. */
+function knownLink(item: Item): ResolvedLink {
+  const raw = (item.raw_text ?? '').replace(READING_MARK, '');
+  return { ...readLinkRawText(raw), duration_seconds: item.duration_seconds, thumbnail_url: null, credits: 0 };
+}
+
+export type Extracted = { chars: number; pending?: LinkPending };
+
+/**
+ * Writes down what the link reader has so far. While it is still working the text ends with
+ * READING_MARK, so a run that starts over knows the text is partial and reads the link again.
+ */
+async function keepLink(job: Job, deps: PipelineDeps, item: Item, step: LinkStep, started: number): Promise<StageResult<Extracted>> {
+  const { media } = step;
+  // A shared chat is kept as its turns, exactly like a pasted one.
+  const text = item.type === 'chat' && step.status === 'done' ? (media.text ?? '') : linkRawText(media);
+  const patch: Row = { raw_text: step.status === 'waiting' ? text + READING_MARK : text };
+  if (media.author) patch.source_author = media.author.slice(0, 200);
+  if (media.duration_seconds !== null) patch.duration_seconds = media.duration_seconds;
+  if (media.thumbnail_url && !item.thumb_path) {
+    const picture = await deps.links.picture(media.thumbnail_url);
+    if (picture) {
+      const path = `${job.user_id}/${job.item_id}/thumb.jpg`;
+      await deps.db.upload(BUCKET_DERIVED, path, picture.bytes, picture.contentType);
+      patch.thumb_path = path;
+    }
+  }
+  await deps.db.update('items', owned(job), patch);
+  await logStage(job, deps, 'extract', started, { model: LINK_READER, input_tokens: 0, output_tokens: 0 }, media.credits);
+  return step.status === 'waiting' ? { ok: true, chars: text.length, pending: step.pending } : { ok: true, chars: text.length };
+}
+
+/** Asks the link reader about a job it left running. Runs after a wait, as its own step. */
+export function extractPoll(job: Job, deps: PipelineDeps, pending: LinkPending): Promise<StageResult<Extracted>> {
+  return guarded<Extracted>(async () => {
+    const item = await loadItem(job, deps);
+    if (!item) return { skipped: true };
+    const started = Date.parse(deps.now());
+    // Already finished by an earlier try of this step.
+    if (item.raw_text !== null && !item.raw_text.endsWith(READING_MARK)) return { ok: true, chars: item.raw_text.length };
+    const link = linkOf(item);
+    if (!link) throw new PermanentError(LINK_UNREADABLE);
+    return keepLink(job, deps, item, await deps.links.resume(link, pending, knownLink(item)), started);
+  });
+}
+
+export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extracted>> {
+  return guarded<Extracted>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
     const started = Date.parse(deps.now());
@@ -105,10 +165,19 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<{ cha
     await deps.db.update('items', owned(job), { status: 'extracting', error: null });
     const attempt = Math.max(1, (await deps.db.select('job_log', { item_id: job.item_id, stage: 'ingest' }, { columns: 'id' })).length);
 
-    if (item.type === 'note' || item.type === 'chat') {
-      if (!item.raw_text?.trim()) {
-        throw new PermanentError(item.type === 'chat' ? 'Links to AI chats can’t be read yet. Paste the conversation instead.' : 'This note is empty.');
+    if (isLinkSave(item)) {
+      // Already read by an earlier run: keep that text. Partial text (a wait that was cut short) is read again.
+      if (item.raw_text !== null && !item.raw_text.endsWith(READING_MARK)) {
+        await logStage(job, deps, 'extract', started, null);
+        return { ok: true, chars: item.raw_text.length };
       }
+      const link = linkOf(item);
+      if (!link) throw new PermanentError(LINK_UNREADABLE);
+      return keepLink(job, deps, item, await deps.links.read(link), started);
+    }
+
+    if (item.type === 'note' || item.type === 'chat') {
+      if (!item.raw_text?.trim()) throw new PermanentError(item.type === 'chat' ? 'This chat is empty.' : 'This note is empty.');
       deps.ai.checkText?.({ type: item.type, text: item.raw_text, attempt });
       await logStage(job, deps, 'extract', started, null);
       return { ok: true, chars: item.raw_text.length };
@@ -119,7 +188,7 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<{ cha
       await logStage(job, deps, 'extract', started, null);
       return { ok: true, chars: item.raw_text.length };
     }
-    if (!item.original_path) throw new PermanentError('The file for this save is missing.');
+    if (!item.original_path) throw new PermanentError(isLinkType(item.type) ? LINK_UNREADABLE : 'The file for this save is missing.');
     let bytes: Uint8Array;
     try {
       bytes = await deps.db.download(BUCKET_ORIGINALS, item.original_path);
@@ -160,6 +229,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const timeZone = profiles[0]?.timezone ?? 'UTC';
     const rawText = item.raw_text ?? '';
     const turns = item.type === 'chat' ? parseChatTurns(rawText) : [];
+    const link = isLinkType(item.type) ? readLinkRawText(rawText) : null;
+    // Times are only trusted when the text has them: a transcript, not a caption.
+    const timed = isVideoType(item.type) && Boolean(link?.segments?.length);
 
     const answer = await deps.ai.understand({
       type: item.type,
@@ -169,6 +241,8 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       goals,
       today: localDate(new Date(deps.now()), timeZone),
       hasTurns: turns.length > 0,
+      timed,
+      durationSeconds: item.duration_seconds,
       width: item.original_width,
       height: item.original_height,
     });
@@ -177,12 +251,16 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
     const kept = options.again && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
     const hero = saved ?? kept;
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero });
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed });
     if (!result) throw new Error('understand answer was not usable');
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
     const title = item.title_edited && item.title ? item.title : result.title;
-    const source = sourceLine(item.type, item.captured_at, timeZone);
+    const platform = item.source_platform && isLinkPlatform(item.source_platform) ? item.source_platform : 'web';
+    const source =
+      item.source_url && (link || item.type === 'chat')
+        ? linkSourceLine({ type: item.type, platform, author: item.type === 'article' ? null : item.source_author, capturedAt: item.captured_at, timeZone, basis: link && isVideoType(item.type) ? link.basis : undefined })
+        : sourceLine(item.type, item.captured_at, timeZone);
     await deps.db.update('items', owned(job), {
       title,
       dek: result.dek,
@@ -227,13 +305,15 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
 
     // A photo with nothing to read is still findable by what Scribe called it.
     const text = item.raw_text?.trim() || [item.title, item.dek].filter(Boolean).join('. ');
-    const chunks = chunkText(text);
+    // A transcript is split by its lines and never overlaps, so a search hit points at one moment.
+    const spoken = isVideoType(item.type) ? readLinkRawText(item.raw_text ?? '').segments : null;
+    const chunks = spoken ? chunkTranscript(spoken, linkPreamble(item.raw_text ?? '')) : chunkText(text);
     const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];
     if (chunks.length > 0) ({ vectors, usage } = await deps.ai.embed(chunks.map((chunk) => chunk.content)));
     await deps.db.remove('item_chunks', mine);
-    await deps.db.insert('item_chunks', chunks.map((chunk, index) => ({ ...mine, ord: chunk.ord, content: chunk.content, embedding: JSON.stringify(vectors[index]) })));
+    await deps.db.insert('item_chunks', chunks.map((chunk, index) => ({ ...mine, ord: chunk.ord, content: chunk.content, embedding: JSON.stringify(vectors[index]), ...(chunk.t_start_seconds == null ? {} : { t_start_seconds: chunk.t_start_seconds }) })));
     await logStage(job, deps, 'embed', started, usage);
     return { ok: true, chunks: chunks.length };
   });

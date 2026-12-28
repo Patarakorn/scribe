@@ -4,8 +4,9 @@ import { LocalDurableTestRunner } from '@aws/durable-execution-sdk-js-testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createIngestHandler } from '../src/ingest';
+import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
-import type { PipelineDeps, Row } from '../src/pipeline/types';
+import type { MediaResolver, PipelineDeps, Row } from '../src/pipeline/types';
 import { memory } from './helpers/memory';
 
 const USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -15,7 +16,7 @@ const FUN = 'a0000003-0000-4000-8000-000000000000';
 const config = { supabaseUrl: 'https://example.supabase.co', serviceKey: 'sb_secret_test_key_never_checkpointed' };
 const ingest = { v: 1, kind: 'ingest', job_id: JOB, item_id: ITEM, user_id: USER };
 
-function setup(over: Row = {}, itemAreas: Row[] = [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }]) {
+function setup(over: Row = {}, itemAreas: Row[] = [{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }], links: MediaResolver = createFakeResolver()) {
   const store = memory(
     {
       profiles: [{ id: USER, timezone: 'America/New_York', settings: { suggestions_on: true } }],
@@ -46,7 +47,7 @@ function setup(over: Row = {}, itemAreas: Row[] = [{ item_id: ITEM, area_id: FUN
     },
     { [`originals/${USER}/${ITEM}/original.jpg`]: new Uint8Array([1, 2, 3]) },
   );
-  const deps: PipelineDeps = { db: store.db, ai: createFakeAi(), now: () => '2026-12-24T15:00:05.000Z' };
+  const deps: PipelineDeps = { db: store.db, ai: createFakeAi(), links, now: () => '2026-12-24T15:00:05.000Z' };
   const loadPipeline = vi.fn(async () => deps);
   const loadConfig = vi.fn(async () => config);
   const handler = createIngestHandler({ loadConfig, loadPipeline, fetch: vi.fn(), now: () => '2026-12-24T15:00:05.000Z' });
@@ -97,6 +98,30 @@ describe('ingest job in the durable function', () => {
     expect(runner.getOperation('settle-wait').getStatus()).toBe('SUCCEEDED');
     expect(runner.getOperation('settle-late').getStatus()).toBe('SUCCEEDED');
     expect(t.store.table('item_areas')).toEqual([{ item_id: ITEM, area_id: FUN, user_id: USER, assigned_by: 'ai' }]);
+  });
+
+  it('waits for a link’s transcript with a durable timer, and keeps what was read out of the history', async () => {
+    const fake = createFakeResolver();
+    const link = { url: 'https://www.youtube.com/watch?v=t00lperm123', host: 'youtube.com', platform: 'youtube' as const, type: 'video' as const, videoId: 't00lperm123' };
+    const whole = await fake.read(link);
+    const links: MediaResolver = {
+      read: async () => ({ status: 'waiting', media: { ...whole.media, segments: null }, pending: { kind: 'transcript', job_id: 'supadata-job-9', polls: 0, wait_seconds: 5 } }),
+      resume: async (_link, _pending, known) => ({ status: 'done', media: { ...known, segments: whole.media.segments, basis: 'transcript', credits: 0 } }),
+      picture: async () => null,
+    };
+    const t = setup({ type: 'video', original_path: null, original_mime: null, source_url: link.url, source_platform: 'youtube' }, undefined, links);
+    const runner = new LocalDurableTestRunner({ handlerFunction: t.handler });
+    const execution = await runner.run({ payload: ingest });
+
+    expect(execution.getResult()).toEqual({ job_id: JOB, item_id: ITEM, status: 'ready' });
+    for (const name of ['extract', 'extract-wait-0', 'extract-poll-0', 'understand']) expect(runner.getOperation(name).getStatus(), name).toBe('SUCCEEDED');
+    const history = JSON.stringify(execution.getHistoryEvents()) + JSON.stringify(execution.getResult());
+    expect(String(t.store.table('items')[0].raw_text)).toContain('Here is the loop.');
+    expect(history).not.toContain('Here is the loop');
+    expect(history).not.toContain('What an agent harness actually does');
+    expect(history).not.toContain(config.serviceKey);
+    // The reader's job id is how the wait finds its way back: it is an opaque id, not a secret.
+    expect(history).toContain('supadata-job-9');
   });
 
   it('rejects an ingest job that names no owner, before loading anything', async () => {

@@ -2,11 +2,14 @@ import { CaptureRequest } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CLIPBOARD_ROW,
   SOURCES,
   WARM_EVERY_MS,
   buildCreate,
+  canSaveLink,
   canSaveText,
   captureName,
+  draftFromLink,
   draftFromText,
   pickedType,
   rawName,
@@ -33,8 +36,8 @@ describe('the eight capture tiles', () => {
     ]);
   });
 
-  it('only the M1 sources work; links and recording wait for their milestones', () => {
-    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'note', 'chat']);
+  it('everything works but the two recorders, which wait for M6', () => {
+    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'link', 'note', 'chat']);
   });
 });
 
@@ -150,5 +153,50 @@ describe('warming the capture function when the sheet opens', () => {
 
   it('warms again once the function may have gone idle', () => {
     expect(shouldWarm(1_000, 1_000 + WARM_EVERY_MS)).toBe(true);
+  });
+});
+
+describe('pasting a link', () => {
+  it('Save waits for something that is a link', () => {
+    expect(canSaveLink('')).toBe(false);
+    expect(canSaveLink('   ')).toBe(false);
+    expect(canSaveLink('https://')).toBe(false);
+    expect(canSaveLink('remember the milk')).toBe(false);
+    expect(canSaveLink('youtube.com/watch?v=ev4lsABC123')).toBe(true);
+    expect(canSaveLink(' https://learninglab.example/spaced-repetition ')).toBe(true);
+  });
+
+  it('the address decides what the save is, and who shared it is dropped from it', () => {
+    expect(draftFromLink(' https://www.youtube.com/watch?v=ev4lsABC123&utm_source=share ')).toEqual({ type: 'video', url: 'https://www.youtube.com/watch?v=ev4lsABC123' });
+    expect(draftFromLink('https://www.instagram.com/reel/C8onigiri/?igsh=abc')).toEqual({ type: 'reel', url: 'https://www.instagram.com/reel/C8onigiri/' });
+    expect(draftFromLink('https://www.tiktok.com/@mobility.min/video/7391000000000000000')?.type).toBe('video');
+    expect(draftFromLink('learninglab.example/spaced-repetition')).toEqual({ type: 'article', url: 'https://learninglab.example/spaced-repetition' });
+    expect(draftFromLink('https://chatgpt.com/share/6761-abcd')?.type).toBe('chat');
+  });
+
+  it('finds the link in what another app put on the clipboard', () => {
+    expect(draftFromLink('Six counters worth the wait https://www.instagram.com/reel/C8onigiri/ via Instagram')).toEqual({ type: 'reel', url: 'https://www.instagram.com/reel/C8onigiri/' });
+    expect(draftFromLink('no link in here')).toBeNull();
+    expect(draftFromLink('file:///etc/hosts')).toBeNull();
+  });
+
+  it('is sent as a link, which the server accepts', () => {
+    const request = buildCreate({ id: ID, type: 'video', capturedAt: AT, timezone: TZ, url: 'https://www.youtube.com/watch?v=ev4lsABC123' }, null);
+    expect(request).toMatchObject({ action: 'create', type: 'video', url: 'https://www.youtube.com/watch?v=ev4lsABC123' });
+    expect(request.text).toBeUndefined();
+    expect(CaptureRequest.safeParse(request).success).toBe(true);
+  });
+
+  it('the clipboard row says what it does without showing the address', () => {
+    expect(CLIPBOARD_ROW).toEqual({ title: 'Paste link', caption: 'Link on your clipboard' });
+  });
+
+  it('a link that has no title yet is called by its address', () => {
+    const row = { original_name: null, captured_at: AT };
+    expect(rawName({ ...row, type: 'video', source_url: 'https://www.youtube.com/watch?v=ev4lsABC123' }, TZ)).toBe('youtube.com/watch?v=ev4lsABC123');
+    expect(rawName({ ...row, type: 'article', source_url: 'https://learninglab.example/a/very/long/path/that/keeps/going/and/going' }, TZ)).toBe('learninglab.example/a/very/long/path/that/k…');
+    expect(rawName({ ...row, type: 'reel', source_url: null }, TZ)).toBe('Reel, Dec 24');
+    expect(rawName({ ...row, type: 'chat', source_url: 'https://chatgpt.com/share/6761-abcd' }, TZ)).toBe('AI chat link, Dec 24');
+    expect(typeIcon('video')).toBe('video');
   });
 });

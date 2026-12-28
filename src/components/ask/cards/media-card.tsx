@@ -2,6 +2,7 @@ import type { MediaCard as MediaCardData } from '@scribe/shared/ask';
 import type { ItemType } from '@scribe/shared/items';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { CardShell } from '@/components/ask/cards/shell';
@@ -9,9 +10,11 @@ import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
+import { PlaybackProvider, Player, usePlayback } from '@/components/save/playback';
 import { useThumbUri } from '@/components/thumb';
 import { mediaClock } from '@/lib/ask-logic';
 import { typeIcon } from '@/lib/capture-logic';
+import { playerHeight } from '@/lib/player-logic';
 import { useTheme } from '@/providers/theme';
 
 /** The link, opened at the moment the answer points to where the site understands a start time. */
@@ -30,23 +33,42 @@ export function linkAt(url: string, seconds: number | null): string {
 }
 
 /**
- * A video or recording behind an answer, with the moment it was found at. Playing inside Scribe
- * arrives with the player (M5); until then Play and "Jump to" open the link at that moment, and a
- * save without a link opens as a save.
+ * A video or recording behind an answer, with the moment it was found at. A video whose site has a
+ * player plays here, where the poster was, and "Jump to" moves it. Any other link opens at that
+ * moment in the browser, and a save without a link opens as a save.
  */
 export function MediaCard({ card, onOpen }: { card: MediaCardData; onOpen: (itemId: string) => void }) {
+  return (
+    <PlaybackProvider url={card.source_url} platform={null} duration={card.duration_seconds}>
+      <Media card={card} onOpen={onOpen} />
+    </PlaybackProvider>
+  );
+}
+
+const POSTER = 200;
+
+function Media({ card, onOpen }: { card: MediaCardData; onOpen: (itemId: string) => void }) {
   const { colors } = useTheme();
+  const playback = usePlayback();
+  const [width, setWidth] = useState(0);
   const picture = useThumbUri(card.item_id, card.thumb_path);
-  const at = card.at_seconds ?? 0;
-  const length = card.duration_seconds;
+  const shown = playback.active && playback.media !== null;
+  const at = shown ? playback.current : (card.at_seconds ?? 0);
+  const length = (shown ? playback.duration : null) ?? card.duration_seconds;
   const play = (seconds: number | null) => {
-    if (card.source_url) void WebBrowser.openBrowserAsync(linkAt(card.source_url, seconds)).catch(() => undefined);
+    if (playback.media) playback.playAt(seconds ?? 0);
+    else if (card.source_url) void WebBrowser.openBrowserAsync(linkAt(card.source_url, seconds)).catch(() => undefined);
     else onOpen(card.item_id);
   };
 
   return (
     <CardShell testID="card-media" style={{ overflow: 'hidden' }}>
-      <Press onPress={() => play(card.at_seconds)} flashRadius={0} accessibilityRole="button" accessibilityLabel="Play" testID="media-play" style={{ height: 200, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+      {shown && playback.media ? (
+        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ height: width > 0 ? playerHeight(playback.media.kind, width) : POSTER, backgroundColor: '#000' }}>
+          <Player style={StyleSheet.absoluteFill} />
+        </View>
+      ) : (
+      <Press onPress={() => play(card.at_seconds)} flashRadius={0} accessibilityRole="button" accessibilityLabel="Play" testID="media-play" style={{ height: POSTER, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
         {picture ? (
           <Image source={picture} contentFit="cover" transition={150} accessibilityIgnoresInvertColors style={StyleSheet.absoluteFill} />
         ) : (
@@ -58,6 +80,7 @@ export function MediaCard({ card, onOpen }: { card: MediaCardData; onOpen: (item
           <Icon name="play" size={26} color={colors.t1} />
         </Glass>
       </Press>
+      )}
       {length ? (
         <View accessible accessibilityLabel={`At ${mediaClock(at)} of ${mediaClock(length)}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, paddingHorizontal: 14 }}>
           <Text style={[{ fontSize: 12.5, color: colors.t2 }, tabular]}>{mediaClock(at)}</Text>
@@ -81,9 +104,10 @@ export function MediaCard({ card, onOpen }: { card: MediaCardData; onOpen: (item
             onPress={() => play(card.at_seconds)}
             hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="button"
-            accessibilityLabel={`Jump to ${mediaClock(at)}`}
+            accessibilityLabel={`Jump to ${mediaClock(card.at_seconds)}`}
+            testID="media-jump"
             style={{ height: 36, paddingHorizontal: 13, borderRadius: 18, backgroundColor: colors.s3, justifyContent: 'center' }}>
-            <Text style={[{ fontSize: 14, fontWeight: '500', color: colors.t1 }, tabular]}>Jump to {mediaClock(at)}</Text>
+            <Text style={[{ fontSize: 14, fontWeight: '500', color: colors.t1 }, tabular]}>Jump to {mediaClock(card.at_seconds)}</Text>
           </Press>
         ) : null}
       </View>

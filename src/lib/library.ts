@@ -225,8 +225,8 @@ export async function retrySave(userId: string, item: ItemRow): Promise<boolean>
 }
 
 /** A capture Scribe has accepted, as the row it will be. The server's own row replaces it when it arrives. */
-export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; file?: { name: string }; batchId?: string }): ItemRow {
-  const url = entry.type === 'chat' && entry.text && /^https?:\/\/\S+$/i.test(entry.text.trim()) ? entry.text.trim() : null;
+export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string }): ItemRow {
+  const url = entry.url ? entry.url : entry.type === 'chat' && entry.text && /^https?:\/\/\S+$/i.test(entry.text.trim()) ? entry.text.trim() : null;
   return {
     id: entry.id,
     type: entry.type,

@@ -1,0 +1,62 @@
+appId: com.percemato.scribe
+name: 52-map-view
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-582fb94d-c48a-460b-a04b-4026d4464e8b
+
+# A save that is mostly places opens on the map, with the places in a sheet.
+- assertVisible:
+    id: map-view
+- assertVisible:
+    id: places-sheet
+# The sheet's heading is one button, read as "Places, 6 places": the six on the map.
+- assertVisible:
+    id: places-sheet-header
+    text: 'Places, 6 places'
+- assertVisible: '1\. Sushi Nami, Yurakucho, under the tracks'
+
+# A row opens the place's card: what was said about it, when, and what to do next.
+- tapOn:
+    id: place-row-2
+- assertVisible:
+    id: place-card
+- assertVisible:
+    id: place-card-name
+    text: 'Tsukemen Roku'
+- assertVisible: 'Thick noodles. Ask for the hot stone at the end.'
+- assertVisible:
+    id: place-card-time
+    text: 'Play from 0:14 in the reel'
+- assertVisible: 'Open in Maps'
+- assertVisible: 'Remind me'
+- tapOn:
+    id: place-card-close
+- assertNotVisible:
+    id: place-card
+- assertVisible:
+    id: places-sheet
+
+# Pulled up, the sheet shows every place, and the one that could not be found has its own heading.
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+- scrollUntilVisible:
+    element: 'Not on the map yet'
+    direction: DOWN
+- assertVisible: 'A standing soba stall.*'
+- assertVisible: 'Find .* in Maps'
+
+# The article is one tap away, and the map one tap back.
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: headline
+- assertVisible: 'Six counters worth the wait in Tokyo'
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: map-view

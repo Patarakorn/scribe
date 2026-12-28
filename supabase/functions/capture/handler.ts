@@ -6,20 +6,29 @@
 //   rewrite   "Your context" changed: save the note and write the article again (M2)
 //   cover     Regenerate cover: paint new pictures for an Area, up to the daily limit (M2)
 //   refile    an Area was deleted: file the saves it left with no Area (M2)
+//   share_settle  the share card's two seconds ran out: its Areas and note (M5)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
 // so row-level security applies here too. The server key is used for the two things the app has
 // no right to write: the job log and the daily usage counter.
 //
+// The share card has no session (it runs outside the app). It sends the phone's capture token
+// instead (PRD 3.7): the database keeps only the token's hash, the token names its owner, and
+// it is good for two things only: saving a link and settling that save. With no session there
+// is no row-level security to lean on, so that path goes through `ownerClient`, which adds the
+// owner to every read and write.
+//
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
 import { coverJob, ingestJob, rewriteJob } from '../_shared/job-message.ts';
-import { CaptureRequest, type CaptureCreate, type CaptureReminder, storagePaths } from '../_shared/shared/capture.ts';
+import { CaptureRequest, type CaptureCreate, type CaptureReminder, type CaptureShareSettle, storagePaths } from '../_shared/shared/capture.ts';
 import { bareUrl } from '../_shared/shared/chat.ts';
 import { COVER_CLAIM_STALE_MS, COVER_DAILY_LIMIT, COVER_LIMIT_MESSAGE } from '../_shared/shared/covers.ts';
 import { localDate } from '../_shared/shared/dates.ts';
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
+import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
+import { type Link, parseLink } from '../_shared/shared/links.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
@@ -38,6 +47,11 @@ export type CaptureDeps = {
 };
 
 const TRIAGE_TIMEOUT_MS = 4000;
+/** A link's title helps file it, but the card does not wait long for it. */
+const PREVIEW_TIMEOUT_MS = 1500;
+/** The share card settles its save two seconds after making it; a share kept offline, when Scribe next opens. */
+const SETTLE_WINDOW_MS = 10 * 60_000;
+const CAPTURE_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 /** Re-filing reads a whole Area's titles in one call, so it may take longer than one triage. */
 const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
@@ -142,18 +156,58 @@ function restClient(settings: Settings, fetchImpl: typeof fetch, identity: { tok
         [options.ignoreDuplicates && 'resolution=ignore-duplicates', options.returning ? 'return=representation' : 'return=minimal'].filter(Boolean).join(','),
       ),
     update: (path: string, patch: Row, returning = false) => call('PATCH', path, patch, returning ? 'return=representation' : 'return=minimal'),
+    remove: (path: string) => call('DELETE', path),
     rpc: (name: string, args: Row) => call('POST', `rpc/${name}`, args),
   };
 }
 
 type Rest = ReturnType<typeof restClient>;
-type Context = { settings: Settings; deps: CaptureDeps; userId: string; token: string; user: Rest; server: Rest; authMs: number; bodyMs: number };
+
+/**
+ * The server's client, narrowed to one person. The capture-token path has no session, so
+ * row-level security cannot scope it: every read, change and delete here carries the owner's
+ * id, and a row for anyone else is refused before it is sent.
+ */
+function ownerClient(server: Rest, userId: string): Rest {
+  const own = (path: string) => `${path}${path.includes('?') ? '&' : '?'}${path.startsWith('profiles') ? 'id' : 'user_id'}=eq.${userId}`;
+  return {
+    headers: server.headers,
+    select: (path) => server.select(own(path)),
+    insert: (table, rows, options) => {
+      if (([] as Row[]).concat(rows).some((row) => row.user_id !== userId)) throw new Error('refused a row without its owner');
+      return server.insert(table, rows, options);
+    },
+    update: (path, patch, returning) => server.update(own(path), patch, returning),
+    remove: (path) => server.remove(own(path)),
+    rpc: () => {
+      throw new Error('not available to a capture token');
+    },
+  };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+type Context = {
+  settings: Settings;
+  deps: CaptureDeps;
+  userId: string;
+  token: string;
+  /** True when the caller is the share card with its capture token, not the app with a session. */
+  card: boolean;
+  user: Rest;
+  server: Rest;
+  authMs: number;
+  bodyMs: number;
+};
 
 export async function handleCapture(request: Request, deps: CaptureDeps): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { Allow: 'POST' });
 
+  const captureToken = request.headers.get('x-capture-token');
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
-  if (!token) return json({ error: 'unauthorized' }, 401);
+  if (captureToken === null && !token) return json({ error: 'unauthorized' }, 401);
 
   const settings = loadSettings(deps.env, request);
   if ('missing' in settings) {
@@ -162,18 +216,34 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     return json({ error: 'capture is not configured' }, 500);
   }
 
-  // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+  const server = restClient(settings, deps.fetch, 'server');
   const authStarted = performance.now();
   let userId: string | undefined;
-  try {
-    const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, {
-      headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
-    });
-    if (who.ok) userId = ((await who.json()) as { id?: unknown }).id as string | undefined;
-    else await who.body?.cancel();
-  } catch (error) {
-    console.error('could not reach Auth', { name: (error as Error).name });
-    return json({ error: 'try again' }, 503);
+  let deviceId: string | null = null;
+  if (captureToken !== null) {
+    // The share card. Its token is looked up by hash; the token itself goes no further than this line.
+    if (!CAPTURE_TOKEN.test(captureToken)) return json({ error: 'unauthorized' }, 401);
+    const found = await server.select(`devices?select=id,user_id&capture_token_hash=eq.${await sha256Hex(captureToken)}&limit=1`);
+    if (!found.ok) {
+      console.error('could not look up the capture token', { status: found.status });
+      return json({ error: 'try again' }, 503);
+    }
+    const device = found.rows[0];
+    if (!device) return json({ error: 'unauthorized' }, 401);
+    userId = String(device.user_id);
+    deviceId = String(device.id);
+  } else {
+    // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+    try {
+      const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, {
+        headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
+      });
+      if (who.ok) userId = ((await who.json()) as { id?: unknown }).id as string | undefined;
+      else await who.body?.cancel();
+    } catch (error) {
+      console.error('could not reach Auth', { name: (error as Error).name });
+      return json({ error: 'try again' }, 503);
+    }
   }
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
   const authMs = performance.now() - authStarted;
@@ -190,18 +260,28 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
   const parsed = CaptureRequest.safeParse(body);
   if (!parsed.success) return json({ error: 'invalid request' }, 400);
 
+  if (deviceId !== null) {
+    const allowed = parsed.data.action === 'share_settle' || (parsed.data.action === 'create' && parsed.data.url !== undefined);
+    if (!allowed) return json({ error: 'not allowed with a capture token' }, 403);
+    const used = await server.update(`devices?id=eq.${deviceId}`, { last_used_at: deps.now().toISOString() });
+    if (!used.ok) console.error('could not note the capture token’s use', { status: used.status });
+  }
+
   const context: Context = {
     settings,
     deps,
     userId,
-    token,
-    user: restClient(settings, deps.fetch, { token }),
-    server: restClient(settings, deps.fetch, 'server'),
+    token: deviceId === null ? token! : '',
+    card: deviceId !== null,
+    user: deviceId === null ? restClient(settings, deps.fetch, { token: token! }) : ownerClient(server, userId),
+    server,
     authMs,
     bodyMs: performance.now() - bodyStarted,
   };
   try {
     switch (parsed.data.action) {
+      case 'share_settle':
+        return await shareSettle(context, parsed.data);
       case 'create':
         return await create(context, parsed.data);
       case 'uploaded':
@@ -219,6 +299,7 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         await context.user.select('areas?select=id&limit=1');
         return json({ ok: true });
     }
+    return json({ error: 'invalid request' }, 400);
   } catch (error) {
     console.error('capture failed', {
       action: parsed.data.action,
@@ -234,18 +315,23 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
 
 async function create(context: Context, input: CaptureCreate): Promise<Response> {
   const { user, userId, deps } = context;
-  const isText = input.type === 'note' || input.type === 'chat';
-  const link = input.type === 'chat' ? bareUrl(input.text ?? '') : null;
-  const paths = input.original ? storagePaths(userId, input.id, input.original.mime) : null;
+  // A link, sent as one or pasted where a chat goes. Its address decides what it is, not the request.
+  const link = input.url !== undefined ? parseLink(input.url) : input.type === 'chat' ? parseLink(bareUrl(input.text ?? '') ?? '') : null;
+  if (input.url !== undefined && !link) return json({ error: 'invalid request' }, 400);
+  const type = link ? link.type : input.type;
+  const isText = !link && (input.type === 'note' || input.type === 'chat');
+  const paths = !link && input.original ? storagePaths(userId, input.id, input.original.mime) : null;
+  /** With a link, the words sent along are the person's note about it. */
+  const note = link && input.url !== undefined ? input.text?.trim() || null : null;
 
   const row: Row = {
     id: input.id,
     user_id: userId,
-    type: input.type,
+    type,
     status: 'queued',
     captured_at: input.captured_at,
   };
-  if (isText && link) row.source_url = link;
+  if (link) Object.assign(row, { source_url: link.url, source_platform: link.platform }, note ? { context_note: note } : {});
   else if (isText) row.raw_text = input.text;
   if (input.original && paths) {
     Object.assign(row, {
@@ -261,12 +347,13 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
   // The save itself and what triage needs to know, together.
   const saveStarted = performance.now();
-  const [inserted, areasResult, profileResult, goalsResult, correctionsResult] = await Promise.all([
+  const [inserted, areasResult, profileResult, goalsResult, correctionsResult, preview] = await Promise.all([
     user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
     user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
+    link ? linkPreview(context, link) : null,
   ]);
   if (!inserted.ok) {
     console.error('could not save the item', { item_id: input.id, status: inserted.status });
@@ -287,12 +374,12 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
-  const outcome = await triage(context, input, {
+  const outcome = await triage(context, { ...input, type }, {
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
     corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
     today,
-    link,
+    link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
   const result: TriageResult | null = outcome.result && !suggestions ? { ...outcome.result, reminder: null } : outcome.result;
   const writeStarted = performance.now();
@@ -325,8 +412,8 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       error: outcome.error,
       finished_at: deps.now().toISOString(),
     }),
-    // Text is ready to read now. A file is queued once it is in Storage (`uploaded`).
-    isText ? enqueue(context, input.id) : true,
+    // Text and links are ready to read now. A file is queued once it is in Storage (`uploaded`).
+    isText || link ? enqueue(context, input.id) : true,
   ]);
   if (areasWrite && !areasWrite.ok) console.error('could not file the save', { item_id: input.id, status: areasWrite.status });
   if (reminderWrite && !reminderWrite.ok) console.error('could not suggest a reminder', { item_id: input.id, status: reminderWrite.status });
@@ -348,6 +435,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       area_ids: areasWrite && !areasWrite.ok ? [] : filed,
       triage: result,
       reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
+      ...(link ? { type } : {}),
     },
     200,
     { 'Server-Timing': timing },
@@ -356,14 +444,19 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
 /** The same capture sent again (a retry after a dropped connection): answer from what is stored. */
 async function existing(context: Context, id: string): Promise<Response> {
-  const { user } = context;
+  const { user, deps } = context;
   const [item, filed, reminders] = await Promise.all([
-    user.select(`items?select=id,status,triage&id=eq.${id}`),
+    user.select(`items?select=id,status,triage,source_url,created_at&id=eq.${id}`),
     user.select(`item_areas?select=area_id&item_id=eq.${id}`),
     user.select(`reminders?select=id,title,due_date,due_time&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
   ]);
   // Not visible to the caller: the id belongs to someone else.
   if (item.rows.length === 0) return json({ error: 'conflict' }, 409);
+  if (context.card) {
+    // The card's token reaches the link it has just saved and nothing older: an id is not a way to read a save.
+    const age = deps.now().getTime() - Date.parse(String(item.rows[0].created_at));
+    if (typeof item.rows[0].source_url !== 'string' || !(age < SETTLE_WINDOW_MS)) return json({ error: 'conflict' }, 409);
+  }
   const reminder = reminders.rows[0];
   return json({
     id,
@@ -387,21 +480,53 @@ function correction(row: Row): AreaCorrection | null {
 }
 
 type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
+type KnownLink = { url: string; title: string | null; author: string | null; note: string | null };
+
+/** The two video sites that say what a link is without an account. The addresses are fixed; the link only ever travels as a parameter. */
+const PREVIEWS: Partial<Record<Link['platform'], string>> = { youtube: 'https://www.youtube.com/oembed', tiktok: 'https://www.tiktok.com/oembed' };
+
+/** A link's title and who posted it, to file it by. Null when the site has no such service or does not answer in time: the pipeline reads the page itself later. */
+async function linkPreview(context: Context, link: Link): Promise<{ title: string | null; author: string | null } | null> {
+  if (context.settings.ai.mode === 'fake') return { title: fakeLinkTitle(link.url), author: null };
+  const service = PREVIEWS[link.platform];
+  if (!service) return null;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), PREVIEW_TIMEOUT_MS);
+  try {
+    const response = await context.deps.fetch(`${service}?format=json&url=${encodeURIComponent(link.url)}`, { signal: abort.signal, redirect: 'error', headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const body = (await response.json()) as { title?: unknown; author_name?: unknown };
+    const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : null);
+    return { title: text(body.title), author: text(body.author_name) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function triage(
   context: Context,
   input: CaptureCreate,
-  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; today: string; link: string | null },
+  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; today: string; link: KnownLink | null },
 ): Promise<TriageOutcome> {
   const { settings, deps } = context;
   if (settings.ai.mode === 'fake') {
-    const raw = fakeTriageRaw({ type: input.type, text: input.text, width: input.original?.width, height: input.original?.height, areas: known.areas, today: known.today });
+    const raw = fakeTriageRaw({ type: input.type, text: known.link ? known.link.title : input.text, url: known.link?.url, width: input.original?.width, height: input.original?.height, areas: known.areas, today: known.today });
     return { result: normalizeTriage(raw, known.areas), usage: null, error: null };
   }
 
+  // What is known about a link before it is read: its title, who posted it, and the person's own note.
+  const about = known.link
+    ? [known.link.title && `Title: ${known.link.title}`, known.link.author && `By: ${known.link.author}`, known.link.note && `The person's note: ${known.link.note}`].filter(Boolean).join('\n') || null
+    : null;
   const prompt = triagePrompt({
     type: input.type,
-    text: input.text ?? null,
+    text: known.link ? about : (input.text ?? null),
+    url: known.link?.url ?? null,
     fileName: input.type === 'document' ? (input.original?.name ?? null) : null,
     image: input.triage_image ?? null,
     areas: known.areas,
@@ -538,6 +663,53 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
     return json({ error: 'try again' }, 503);
   }
   return json({ id, status: 'rewriting' });
+}
+
+// ------------------------------------------------------------------ share_settle (M5)
+
+/**
+ * The share card's two seconds are over: file the save where the chips were left and keep the
+ * note. Only a link saved in the last few minutes can be settled, so a capture token can finish
+ * the save it just made and reach nothing older.
+ */
+async function shareSettle(context: Context, input: CaptureShareSettle): Promise<Response> {
+  const { user, userId, deps } = context;
+  const id = input.id;
+  const found = await user.select(`items?select=id,status,source_url,created_at&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (typeof item.source_url !== 'string') return json({ error: 'not_a_link' }, 409);
+  const age = deps.now().getTime() - Date.parse(String(item.created_at));
+  if (!(age < SETTLE_WINDOW_MS)) return json({ error: 'too_late' }, 409);
+
+  const [areasResult, filedResult] = await Promise.all([user.select('areas?select=id,name&deleted_at=is.null'), user.select(`item_areas?select=area_id&item_id=eq.${id}`)]);
+  const names = new Map(areasResult.rows.map((area) => [String(area.id), String(area.name)]));
+  const wanted = [...new Set(input.area_ids)].filter((areaId) => names.has(areaId));
+  const current = filedResult.rows.map((row) => String(row.area_id));
+  const gone = current.filter((areaId) => !wanted.includes(areaId));
+  const added = wanted.filter((areaId) => !current.includes(areaId));
+
+  if (gone.length + added.length > 0) {
+    const label = (ids: string[]) => ({ areas: ids.map((areaId) => names.get(areaId)).filter((name): name is string => typeof name === 'string') });
+    const [removed, inserted] = await Promise.all([
+      gone.length > 0 ? user.remove(`item_areas?item_id=eq.${id}&area_id=in.(${gone.join(',')})`) : null,
+      added.length > 0 ? user.insert('item_areas', added.map((area_id) => ({ item_id: id, area_id, user_id: userId, assigned_by: 'user' })), { ignoreDuplicates: 'item_id,area_id' }) : null,
+      // A move teaches triage, as it does when made in the app.
+      wanted.length > 0 ? user.insert('corrections', { user_id: userId, item_id: id, kind: 'area', before: label(current), after: label(wanted) }) : null,
+    ]);
+    if ((removed && !removed.ok) || (inserted && !inserted.ok)) {
+      console.error('could not settle the share', { item_id: id, removed: removed?.status ?? null, inserted: inserted?.status ?? null });
+      return json({ error: 'try again' }, 500);
+    }
+  }
+
+  const note = input.note?.trim() || null;
+  if (note) {
+    // Usually the link is still being read and the pipeline picks the note up. A page already written is written again.
+    if (item.status === 'ready') await (await rewrite(context, id, note)).body?.cancel();
+    else await user.update(`items?id=eq.${id}`, { context_note: note });
+  }
+  return json({ id, area_ids: wanted });
 }
 
 function knownZone(zone: string): boolean {

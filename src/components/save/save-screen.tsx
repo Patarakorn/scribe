@@ -2,9 +2,9 @@ import { shortDate } from '@scribe/shared/dates';
 import { typeLabel } from '@scribe/shared/items';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Share, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { CircleButton } from '@/components/circle-button';
@@ -15,6 +15,7 @@ import { PrimaryButton } from '@/components/primary-button';
 import { Article, ARTICLE_SIDE } from '@/components/save/article';
 import { useSaveAreas } from '@/components/save/footer';
 import { GlassBar } from '@/components/save/glass-bar';
+import { PlaybackProvider, usePlayback } from '@/components/save/playback';
 import { chipsFor } from '@/lib/ask-logic';
 import { useGoToAsk } from '@/lib/routes';
 import { useAsk } from '@/providers/ask';
@@ -22,20 +23,25 @@ import { ShareMenu } from '@/components/save/share-menu';
 import { Viewer } from '@/components/save/viewer';
 import { EVENT_SIDE, EventView } from '@/components/save/views/event';
 import { LIST_SIDE, ListView } from '@/components/save/views/list';
+import { MapView } from '@/components/save/views/map';
 import { MediaView } from '@/components/save/views/media';
 import { THREAD_SIDE, ThreadView } from '@/components/save/views/thread';
+import { TranscriptView } from '@/components/save/views/transcript';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { saveHeadline, setSaveView, useSave } from '@/lib/save';
-import { availableViews, eventOf, openView, threadOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
+import { availableViews, eventOf, openView, SAVE_VIEWS, threadOf, transcriptOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
 import { motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 const BAR_AFTER = 90;
-const SIDES: Record<SaveView, number> = { article: ARTICLE_SIDE, list: LIST_SIDE, thread: THREAD_SIDE, event: EVENT_SIDE, media_only: 0 };
+// The transcript and the map lay themselves out: they have their own scrolling and floating parts.
+const SIDES: Record<SaveView, number> = { article: ARTICLE_SIDE, list: LIST_SIDE, thread: THREAD_SIDE, event: EVENT_SIDE, media_only: 0, transcript: 0, map: 0 };
+/** A moment that is jumped to lands the Original this far under the top of the screen. */
+const ORIGINAL_TOP = 120;
 
 const back = () => (router.canGoBack() ? router.back() : router.replace('/areas'));
 
@@ -62,8 +68,9 @@ function Rewriting() {
   );
 }
 
-function Opened({ detail }: { detail: SaveDetail }) {
+function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView | null }) {
   const { colors, reduceMotion } = useTheme();
+  const playback = usePlayback();
   const frame = useFrame();
   const toast = useToast();
   const userId = useAuth().session?.user.id;
@@ -74,7 +81,7 @@ function Opened({ detail }: { detail: SaveDetail }) {
 
   // The button on the bar flips between the save's own view and its article for this visit;
   // "Show as…" changes how the save opens from now on.
-  const [override, setOverride] = useState<SaveView | null>(null);
+  const [override, setOverride] = useState<SaveView | null>(startView);
   const [headline, setHeadline] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -86,14 +93,47 @@ function Opened({ detail }: { detail: SaveDetail }) {
   const special = views.find((view) => view !== 'article' && view !== 'media_only');
   const thread = threadOf(detail);
   const event = eventOf(detail);
+  const transcript = transcriptOf(detail);
+  const page = useRef<KeyboardAwareScrollViewRef>(null);
+  const originalY = useRef<number | null>(null);
+  /** A moment asked for from another view: played once the article and its Original are on screen. */
+  const waiting = useRef<number | null>(null);
   const hasBar = shown !== 'media_only';
+  /** The transcript and the map draw their own page and their own edges. */
+  const ownPage = (shown === 'transcript' && transcript !== null) || shown === 'map';
+  const hasVideo = item.type === 'reel' || item.type === 'video';
   // The other view starts at its top (the scroll view is keyed by the view), so the bar's own state starts over too.
   const flip = (view: SaveView) => {
+    // The player belongs to the view it was started in.
+    playback.stop();
+    originalY.current = null;
     setOverride(view);
     setPast(false);
     read.set(0);
   };
   const other = shown === 'article' ? (special ? { label: viewLabel(special), onPress: () => flip(special) } : undefined) : { label: 'Article', onPress: () => flip('article') };
+
+  // A time in the article plays the video where it sits, under "Original", and brings it into view.
+  const showOriginal = () => {
+    if (originalY.current !== null) page.current?.scrollTo({ y: Math.max(0, frame.top(116) + originalY.current - frame.top(ORIGINAL_TOP)), animated: !reduceMotion });
+  };
+  const jump = (seconds: number) => {
+    if (shown === 'article') {
+      playback.playAt(seconds);
+      showOriginal();
+      return;
+    }
+    waiting.current = seconds;
+    flip('article');
+  };
+  const onOriginalLayout = (y: number) => {
+    originalY.current = y;
+    if (waiting.current === null) return;
+    const seconds = waiting.current;
+    waiting.current = null;
+    playback.playAt(seconds);
+    showOriginal();
+  };
 
   const onScroll = (scrolled: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = scrolled.nativeEvent;
@@ -118,7 +158,9 @@ function Opened({ detail }: { detail: SaveDetail }) {
   };
   const openOriginal = () => {
     setMenu(false);
-    if ((item.type === 'reel' || item.type === 'video' || item.type === 'article') && item.source_url) {
+    // A video's original is the video in its own app; a page's is the page.
+    if (hasVideo && item.source_url) return playback.openOutside();
+    if (item.type === 'article' && item.source_url) {
       void WebBrowser.openBrowserAsync(item.source_url).catch(() => toast.show({ text: 'Couldn’t open the original.' }));
       return;
     }
@@ -126,6 +168,8 @@ function Opened({ detail }: { detail: SaveDetail }) {
   };
   const showAs = (view: SaveView) => {
     setMenu(false);
+    playback.stop();
+    originalY.current = null;
     setOverride(null);
     setPast(false);
     read.set(0);
@@ -137,30 +181,37 @@ function Opened({ detail }: { detail: SaveDetail }) {
   const side = SIDES[shown];
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID={`save-${shown}`}>
-      <KeyboardAwareScrollView
-        key={shown}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        bottomOffset={40}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: hasBar ? frame.top(116) : 0, paddingHorizontal: side, paddingBottom: frame.bottom(150) }}>
-        <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
-          {shown === 'media_only' ? (
-            <MediaView detail={detail} areas={areas} onOpenOriginal={() => setViewing(true)} />
-          ) : shown === 'list' ? (
-            <ListView detail={detail} areas={areas} />
-          ) : shown === 'thread' && thread ? (
-            <ThreadView detail={detail} thread={thread} areas={areas} />
-          ) : shown === 'event' && event ? (
-            <EventView detail={detail} event={event} onOpenOriginal={() => setViewing(true)} />
-          ) : (
-            <Article detail={detail} areas={areas} headlineDraft={headline} onHeadline={setHeadline} onOpenOriginal={openOriginal} />
-          )}
-        </Animated.View>
-      </KeyboardAwareScrollView>
-      {hasBar ? <EdgeFade edge="top" height={frame.top(116)} /> : null}
-      <EdgeFade edge="bottom" height={frame.bottom(120)} />
+      {shown === 'map' ? (
+        <MapView detail={detail} onPlayAt={jump} />
+      ) : shown === 'transcript' && transcript ? (
+        <TranscriptView detail={detail} data={transcript} areas={areas} onScroll={onScroll} />
+      ) : (
+        <KeyboardAwareScrollView
+          key={shown}
+          ref={page}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          bottomOffset={40}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingTop: hasBar ? frame.top(116) : 0, paddingHorizontal: side, paddingBottom: frame.bottom(150) }}>
+          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
+            {shown === 'media_only' ? (
+              <MediaView detail={detail} areas={areas} onOpenOriginal={() => setViewing(true)} />
+            ) : shown === 'list' ? (
+              <ListView detail={detail} areas={areas} />
+            ) : shown === 'thread' && thread ? (
+              <ThreadView detail={detail} thread={thread} areas={areas} />
+            ) : shown === 'event' && event ? (
+              <EventView detail={detail} event={event} onOpenOriginal={() => setViewing(true)} />
+            ) : (
+              <Article detail={detail} areas={areas} headlineDraft={headline} onHeadline={setHeadline} onOpenOriginal={openOriginal} onJump={hasVideo ? jump : undefined} onOriginalLayout={onOriginalLayout} />
+            )}
+          </Animated.View>
+        </KeyboardAwareScrollView>
+      )}
+      {hasBar && !ownPage ? <EdgeFade edge="top" height={frame.top(116)} /> : null}
+      {ownPage ? null : <EdgeFade edge="bottom" height={frame.bottom(120)} />}
       {shown === 'article' ? (
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, backgroundColor: colors.accent, borderTopRightRadius: 2, borderBottomRightRadius: 2, transformOrigin: 'left' }, progress]} />
       ) : null}
@@ -195,7 +246,9 @@ function Opened({ detail }: { detail: SaveDetail }) {
 
 /** One opened save (PRD 6.5 to 7.9). What it shows is chosen by how Scribe read it and by "Show as…". */
 export function SaveScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, view } = useLocalSearchParams<{ id: string; view?: string }>();
+  // "All 6 on the map" in Ask opens the save on its map, whatever view it usually opens in.
+  const startView = SAVE_VIEWS.find((entry) => entry === view) ?? null;
   const { colors } = useTheme();
   const save = useSave(id);
   const detail = save.data;
@@ -209,7 +262,13 @@ export function SaveScreen() {
     return () => clearInterval(timer);
   }, [rewriting, refetch]);
 
-  if (detail) return <Opened detail={detail} />;
+  if (detail) {
+    return (
+      <PlaybackProvider url={detail.item.source_url} platform={detail.item.source_platform} duration={detail.item.duration_seconds}>
+        <Opened detail={detail} startView={startView} />
+      </PlaybackProvider>
+    );
+  }
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 40 }}>
       {detail === null ? (

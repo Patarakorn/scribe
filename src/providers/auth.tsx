@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 
 import { NO_CONNECTION, signInErrorMessage } from '@/lib/auth-logic';
 import { clearCache } from '@/lib/query';
+import { forgetShareAccess, revokeShareAccess } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 
 type Auth = {
@@ -31,8 +32,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
-      // Nothing from one account may be shown to the next.
-      if (!next) clearCache();
+      // Nothing from one account may be shown to the next, and the share card saves for nobody.
+      if (!next) {
+        clearCache();
+        forgetShareAccess();
+      }
     });
     return () => {
       live = false;
@@ -61,6 +65,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut: Auth['signOut'] = async () => {
+    // The share card's token goes first, while the session can still tell the server to forget it.
+    await revokeShareAccess();
     // `local` ends the session on this phone even when the server cannot be reached.
     await supabase.auth.signOut({ scope: 'local' });
   };

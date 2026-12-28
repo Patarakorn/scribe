@@ -96,7 +96,8 @@ export type Outcome = {
 
 export type Area = { id: string; name: string; emoji: string };
 
-type Place = { id: string; name: string; neighborhood: string | null; note: string | null; lat: number | null; lng: number | null };
+/** `lost`: looked for and not found, so it has no pin. */
+type Place = { id: string; name: string; neighborhood: string | null; note: string | null; lat: number | null; lng: number | null; lost: boolean };
 export type Save = {
   id: string;
   type: string;
@@ -194,7 +195,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
       const [items, links, places, actionables] = await Promise.all([
         user.select(`items?id=${list(missing)}&status=eq.ready&deleted_at=is.null&select=${columns}`),
         user.select(`item_areas?item_id=${list(missing)}&select=item_id,area_id`),
-        user.select(`places?item_id=${list(missing)}&select=id,item_id,ord,name,neighborhood,note,lat,lng&order=ord.asc`),
+        user.select(`places?item_id=${list(missing)}&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
         user.select(`actionables?item_id=${list(missing)}&select=id,item_id,ord,text,done&order=ord.asc`),
       ]);
       for (const item of items.rows) {
@@ -215,7 +216,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
           area_tags: areaIds.map((areaId) => ({ name: areaById.get(areaId)!.name, emoji: areaById.get(areaId)!.emoji })),
           places: places.rows
             .filter((place) => place.item_id === id)
-            .map((place) => ({ id: String(place.id), name: String(place.name), neighborhood: text(place.neighborhood), note: text(place.note), lat: number(place.lat), lng: number(place.lng) })),
+            .map((place) => ({ id: String(place.id), name: String(place.name), neighborhood: text(place.neighborhood), note: text(place.note), lat: number(place.lat), lng: number(place.lng), lost: place.geocode_status === 'not_found' })),
           list: actionables.rows.filter((row) => row.item_id === id).map((row) => ({ id: String(row.id), text: String(row.text), done: row.done === true })),
         };
         if (withBody) {
@@ -249,16 +250,19 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     const save = found.get(spec.item_id.toLowerCase());
     if (!save) return null;
     if (spec.kind === 'places' && save.places.length > 0) {
-      const total = save.places.length;
+      // A place the video never named well enough to find is in the save's list, not on its map.
+      const mapped = save.places.filter((place) => !place.lost);
+      const shown = mapped.length > 0 ? mapped : save.places;
+      const total = shown.length;
       return {
         kind: 'places',
         item_id: save.id,
         title: save.title,
         meta: `${total} ${total === 1 ? 'place' : 'places'}`,
         total,
-        neighborhoods: new Set(save.places.map((place) => place.neighborhood).filter(Boolean)).size,
-        more: total > PLACES_SHOWN ? `All ${total}, as an article` : '',
-        rows: save.places.slice(0, PLACES_SHOWN).map((place) => ({ name: place.name, neighborhood: place.neighborhood, lat: place.lat, lng: place.lng })),
+        neighborhoods: new Set(shown.map((place) => place.neighborhood).filter(Boolean)).size,
+        more: total > PLACES_SHOWN && mapped.length > 0 ? `All ${total} on the map` : '',
+        rows: shown.slice(0, PLACES_SHOWN).map((place) => ({ name: place.name, neighborhood: place.neighborhood, lat: place.lat, lng: place.lng })),
       };
     }
     if (spec.kind === 'checklist' && save.list.length > 0) return { kind: 'checklist', item_id: save.id, title: save.title, rows: save.list.slice(0, 40) };

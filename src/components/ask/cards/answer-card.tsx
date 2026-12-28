@@ -10,7 +10,7 @@ import { SourceLabel } from '@/components/ask/cards/shell';
 import { WebCard } from '@/components/ask/cards/web-card';
 
 /** One card of an answer, by its kind. A kind this version does not know is left out. */
-export function AnswerCard({ card, onOpen }: { card: Card; onOpen: (itemId: string) => void }) {
+export function AnswerCard({ card, onOpen }: { card: Card; onOpen: (itemId: string, view?: string) => void }) {
   switch (card.kind) {
     case 'label':
       return <SourceLabel text={card.text} />;

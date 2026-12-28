@@ -12,6 +12,11 @@
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.percemato.scribe"
+        ]
       }
     },
     "plugins": [
@@ -74,7 +79,8 @@
           "microphonePermission": "Scribe uses the microphone when you dictate a question.",
           "speechRecognitionPermission": "Scribe turns what you say into text on this iPhone."
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true,

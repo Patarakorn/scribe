@@ -1,0 +1,77 @@
+appId: com.percemato.scribe
+name: 51-transcript-view
+---
+- runFlow: common/sign-in-demo.yaml
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- tapOn:
+    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+
+# A long video opens on its transcript: summary, key points, chapters, then every line with its time.
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: transcript-headline
+- assertVisible: 'Summary'
+- assertVisible: 'The harness decides what the model sees, calls and remembers.'
+- assertVisible:
+    id: transcript-bar
+- assertVisible: 'At 0:00 of 14:08'
+
+# Search counts the lines that match and steps through them.
+- tapOn:
+    id: transcript-search-input
+- inputText: 'loop'
+- assertVisible:
+    id: transcript-search-count
+    text: '1 of 2'
+- assertVisible: 'Here is the loop\..*'
+- tapOn:
+    id: transcript-search-next
+- assertVisible:
+    id: transcript-search-count
+    text: '2 of 2'
+- tapOn:
+    id: transcript-search-prev
+- assertVisible:
+    id: transcript-search-count
+    text: '1 of 2'
+- tapOn:
+    id: transcript-search-clear
+- assertNotVisible:
+    id: transcript-search-count
+
+# A chapter plays the video from its start, docked under the bar, and brings its line up.
+# Back up to the chapters, then clear of the bars that float over the page's head.
+- scrollUntilVisible:
+    element:
+      id: chapter-134
+    direction: UP
+- swipe:
+    start: 50%, 40%
+    end: 50%, 60%
+- tapOn:
+    id: chapter-134
+- assertVisible:
+    id: transcript-dock
+- assertVisible:
+    id: player
+- assertVisible: 'So, tools\..*'
+- tapOn:
+    id: transcript-close-video
+- assertNotVisible:
+    id: transcript-dock
+
+# The article is one tap away, and the transcript one tap back.
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: headline
+- assertVisible: 'A 14-minute talk, as timestamped notes.'
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: transcript-view

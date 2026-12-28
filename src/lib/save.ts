@@ -7,12 +7,14 @@ import * as Crypto from 'expo-crypto';
 import { callCapture } from '@/lib/capture-api';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
+import type { MapPlace } from '@/lib/map-logic';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
 import {
   addActionable,
   editActionable,
   moveActionable,
+  placeReminder,
   reminderFor,
   removeActionable,
   toggleActionable,
@@ -28,22 +30,25 @@ import { supabase } from '@/lib/supabase';
 // A change shows at once and goes back if the server refuses it.
 
 const SAVE_COLUMNS =
-  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at';
+  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at';
 const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
+const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds';
 
 /** Null when the save is gone (deleted here or on another phone). */
 async function fetchSave(itemId: string): Promise<SaveDetail | null> {
-  const [item, actionables, reminders] = await Promise.all([
+  const [item, actionables, reminders, places] = await Promise.all([
     supabase.from('items').select(SAVE_COLUMNS).eq('id', itemId).is('deleted_at', null).maybeSingle(),
     supabase.from('actionables').select(ACTIONABLE_COLUMNS).eq('item_id', itemId).order('ord'),
     supabase.from('reminders').select(REMINDER_COLUMNS).eq('source_item_id', itemId).is('deleted_at', null),
+    supabase.from('places').select(PLACE_COLUMNS).eq('item_id', itemId).order('ord'),
   ]);
   if (item.error) throw item.error;
   if (actionables.error) throw actionables.error;
   if (reminders.error) throw reminders.error;
+  if (places.error) throw places.error;
   if (!item.data) return null;
-  return { item: item.data as unknown as SaveItem, actionables: actionables.data as Actionable[], reminders: reminders.data as SaveReminder[] };
+  return { item: item.data as unknown as SaveItem, actionables: actionables.data as Actionable[], reminders: reminders.data as SaveReminder[], places: places.data as MapPlace[] };
 }
 
 export function useSave(itemId: string | undefined) {
@@ -266,6 +271,30 @@ export async function toggleActionableReminder(itemId: string, actionableId: str
     },
   );
   return { ok, set: true };
+}
+
+/** "Remind me" on a place's card: sets a reminder to go there, or takes it away again. `label` is the time it was set for. */
+export async function togglePlaceReminder(itemId: string, placeName: string, today: string): Promise<{ ok: boolean; set: boolean; label: string }> {
+  const detail = read(itemId);
+  if (!detail) return { ok: false, set: false, label: '' };
+  const state = placeReminder(detail, placeName, today);
+  if (state.set && state.reminderId) {
+    const reminderId = state.reminderId;
+    const ok = await attempt(
+      itemId,
+      withReminders((rows) => rows.filter((entry) => entry.id !== reminderId)),
+      async () => fine(await supabase.from('reminders').update({ deleted_at: new Date().toISOString() }).eq('id', reminderId)),
+    );
+    return { ok, set: false, label: '' };
+  }
+  const reminder: SaveReminder = { id: Crypto.randomUUID(), title: state.title, due_date: state.due_date, due_time: state.due_time, status: 'open', created_via: 'manual' };
+  const ok = await attempt(itemId, withReminders((rows) => [...rows, reminder]), async () => {
+    const made = await supabase.from('reminders').insert({ ...reminder, source_item_id: itemId });
+    if (!made.error) void inheritAreas(reminder.id);
+    return !made.error;
+  });
+  const after = read(itemId);
+  return { ok, set: true, label: after ? placeReminder(after, placeName, today).label : '' };
 }
 
 /** The full-width button: Scribe's suggestion becomes a real reminder, or goes back to being a suggestion. */

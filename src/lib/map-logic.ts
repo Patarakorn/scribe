@@ -1,0 +1,227 @@
+// The map of a save (PRD 7.6): which places get a pin, how the pins are fitted on the screen, where
+// the Places sheet rests, and what a place's card says. Pure, so it is tested without a phone.
+import { clockLabel } from '@scribe/shared/links';
+
+export type MapPlace = {
+  id: string;
+  ord: number;
+  name: string;
+  neighborhood: string | null;
+  address: string | null;
+  note: string | null;
+  lat: number | null;
+  lng: number | null;
+  geocode_status: string;
+  /** When the video names it, in seconds. */
+  t_seconds: number | null;
+};
+
+export type Pin = {
+  id: string;
+  /** Counted over the places that are on the map, from 1. */
+  number: number;
+  name: string;
+  neighborhood: string | null;
+  note: string | null;
+  lat: number;
+  lng: number;
+  /** Only the neighbourhood is known: drawn hollow. */
+  approximate: boolean;
+  t_seconds: number | null;
+};
+
+const inOrder = (places: readonly MapPlace[]) => [...places].sort((a, b) => a.ord - b.ord);
+const onMap = (place: MapPlace): place is MapPlace & { lat: number; lng: number } => typeof place.lat === 'number' && typeof place.lng === 'number' && (place.geocode_status === 'found' || place.geocode_status === 'approximate');
+
+export function pinsOf(places: readonly MapPlace[]): Pin[] {
+  return inOrder(places)
+    .filter(onMap)
+    .map((place, index) => ({
+      id: place.id,
+      number: index + 1,
+      name: place.name,
+      neighborhood: place.neighborhood,
+      note: place.note,
+      lat: place.lat,
+      lng: place.lng,
+      approximate: place.geocode_status === 'approximate',
+      t_seconds: place.t_seconds,
+    }));
+}
+
+/** "Not on the map yet": places that could not be found, or are still being looked for. */
+export const lostPlaces = (places: readonly MapPlace[]): MapPlace[] => inOrder(places).filter((place) => !onMap(place));
+
+export const countLabel = (count: number): string => (count === 0 ? 'No places' : count === 1 ? '1 place' : `${count} places`);
+
+// ---------------------------------------------------------------- the camera
+
+export type Camera = { coordinates: { latitude: number; longitude: number }; zoom: number };
+type Size = { width: number; height: number };
+/** How much of the map is under something else: the glass bar at the top, the sheet or a card at the bottom. */
+type Cover = { top: number; bottom: number };
+
+const ONE_PIN_ZOOM = 15;
+const CLOSEST_ZOOM = 16;
+const PIN_ROOM = 44;
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
+
+/**
+ * The camera that shows every pin in the part of the map that is not covered. The map draws
+ * `360 / 2^zoom` degrees of longitude across its width; a degree of latitude is taller than a degree
+ * of longitude is wide by 1 / cos(latitude).
+ */
+export function fitCamera(pins: readonly Pick<Pin, 'lat' | 'lng'>[], screen: Size, cover: Cover): Camera | null {
+  if (pins.length === 0) return null;
+  const lats = pins.map((pin) => pin.lat);
+  const lngs = pins.map((pin) => pin.lng);
+  const south = Math.min(...lats);
+  const north = Math.max(...lats);
+  const west = Math.min(...lngs);
+  const east = Math.max(...lngs);
+  const middle = { latitude: (south + north) / 2, longitude: (west + east) / 2 };
+  const room = { width: Math.max(80, screen.width - PIN_ROOM * 2), height: Math.max(80, screen.height - cover.top - cover.bottom - PIN_ROOM * 2) };
+  const squeeze = Math.cos(radians(middle.latitude));
+  // Degrees of longitude the whole width must show for the pins to fit across, and to fit down.
+  const across = ((east - west) * screen.width) / room.width;
+  const down = ((north - south) * screen.width) / (room.height * squeeze);
+  const span = Math.max(across, down);
+  const zoom = span > 0 ? Math.min(CLOSEST_ZOOM, Math.log2(360 / span)) : ONE_PIN_ZOOM;
+  return { coordinates: shifted(middle, zoom, screen, cover), zoom };
+}
+
+/** The uncovered part is not centred on the screen, so the camera looks a little off the middle of the pins. */
+function shifted(middle: { latitude: number; longitude: number }, zoom: number, screen: Size, cover: Cover): Camera['coordinates'] {
+  const perDegreeLat = screen.width / (360 / 2 ** zoom) / Math.cos(radians(middle.latitude));
+  const offset = (cover.bottom - cover.top) / 2;
+  return { latitude: middle.latitude - offset / perDegreeLat, longitude: middle.longitude };
+}
+
+/** The camera for one chosen pin: in the middle of what its card leaves free, no further out than a neighbourhood. */
+export function focusCamera(pin: Pick<Pin, 'lat' | 'lng'>, currentZoom: number, screen: Size, cover: Cover): Camera {
+  const zoom = Math.max(14, currentZoom);
+  return { coordinates: shifted({ latitude: pin.lat, longitude: pin.lng }, zoom, screen, cover), zoom };
+}
+
+// ---------------------------------------------------------------- the sheet
+
+/** Where the Places sheet rests, as heights: peeking, its usual height, and up to the bar. */
+export function sheetSnaps(screenHeight: number, topInset: number): [number, number, number] {
+  return [170, 330, screenHeight - (110 + topInset - 59)];
+}
+
+/** Where a released sheet settles: the height nearest to where the finger's speed would carry it. `velocity` is in points a second, growing positive. */
+export function nearestSnap(snaps: readonly number[], height: number, velocity: number): number {
+  'worklet';
+  const carried = height + (velocity / 1000) * (0.998 / (1 - 0.998));
+  let best = snaps[0];
+  for (const snap of snaps) if (Math.abs(snap - carried) < Math.abs(best - carried)) best = snap;
+  return best;
+}
+
+// ---------------------------------------------------------------- a place's card
+
+const videoWord = (type: string): string | null => (type === 'reel' ? 'reel' : type === 'video' ? 'video' : null);
+
+/** "0:14 in the reel": when the video names the place. */
+export function placeTimeLabel(seconds: number | null, type: string): string | null {
+  const word = videoWord(type);
+  return seconds === null || !word ? null : `${clockLabel(seconds)} in the ${word}`;
+}
+
+export const approximateNote = (type: string): string => `Approximate location. The ${videoWord(type) ?? 'save'} only names the neighborhood.`;
+
+export const placeMapsUrl = (pin: Pick<Pin, 'name' | 'lat' | 'lng'>): string => `https://maps.apple.com/?q=${encodeURIComponent(pin.name)}&ll=${pin.lat},${pin.lng}`;
+
+/** A place without a pin is looked up in Maps by what is known about it. */
+export const findInMapsUrl = (place: Pick<MapPlace, 'name' | 'neighborhood' | 'address'>): string =>
+  `https://maps.apple.com/?q=${encodeURIComponent([place.name, place.address?.trim() || place.neighborhood].filter(Boolean).join(', '))}`;
+
+// ---------------------------------------------------------------- finding a place
+
+const firstPart = (text: string | null | undefined): string | null => text?.split(',')[0].trim() || null;
+
+/**
+ * What to ask Maps for: the place itself (its address when there is one, else its name with its
+ * neighbourhood), and the neighbourhood alone for an approximate pin.
+ */
+export function searchQueries(place: Pick<MapPlace, 'name' | 'neighborhood' | 'address'>): { exact: string; area: string | null } {
+  const area = firstPart(place.neighborhood);
+  const address = place.address?.trim();
+  if (address) return { exact: address, area };
+  return { exact: [place.name, area].filter(Boolean).join(', '), area };
+}
+
+const words = (text: string): string[] =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * Of Maps' answers, the one nearest the save's other places. Maps only leans towards the region it
+ * is given: a neighbourhood's name can come back first as a shop of that name in another city.
+ */
+export function nearestTo<T extends { latitude: number; longitude: number }>(hits: readonly T[], near: { latitude: number; longitude: number } | null | undefined): T | null {
+  if (hits.length === 0) return null;
+  if (!near) return hits[0]!;
+  // Close enough for ranking: degrees, with longitude narrowed for the latitude.
+  const shrink = Math.cos((near.latitude * Math.PI) / 180);
+  const far = (hit: T) => Math.hypot(hit.latitude - near.latitude, (hit.longitude - near.longitude) * shrink);
+  return hits.reduce((best, hit) => (far(hit) < far(best) ? hit : best));
+}
+
+/** Where the save's other places are: their middle, how far across to look (km), and the region they are in. */
+export type NearPlaces = { latitude: number; longitude: number; span?: number; region?: string | null };
+
+const REACH_KM = 60;
+
+/** Whether an answer lies by the save's other places. With none to go by, every answer does. */
+export function withinReach(hit: { latitude: number; longitude: number }, near: NearPlaces | null | undefined): boolean {
+  if (!near) return true;
+  const shrink = Math.cos((near.latitude * Math.PI) / 180);
+  const km = Math.hypot(hit.latitude - near.latitude, (hit.longitude - near.longitude) * shrink) * 111.2;
+  return km <= (near.span ?? REACH_KM);
+}
+
+export type AreaAsk = { query: string; kind: 'place' | 'area'; nearOnly: boolean };
+
+/**
+ * How to ask Maps for a neighbourhood, best question first. Its name alone can be answered with a
+ * namesake in another city, so it is first asked for in the region of the save's other places, then
+ * by its station near them. The name alone comes last, and is taken wherever it is: a save may go
+ * to more than one city.
+ */
+export function areaQueries(area: string, region: string | null | undefined, hasNear: boolean): AreaAsk[] {
+  const asks: AreaAsk[] = [];
+  if (hasNear) {
+    const place = region?.trim();
+    if (place && !words(area).includes(words(place)[0] ?? '')) asks.push({ query: `${area}, ${place}`, kind: 'area', nearOnly: true });
+    asks.push({ query: `${area} station`, kind: 'place', nearOnly: true });
+  }
+  asks.push({ query: area, kind: 'area', nearOnly: false });
+  return asks;
+}
+
+/** A neighbourhood's place on the map, asked for with `areaQueries` until one question is answered. */
+export async function findArea<T extends { latitude: number; longitude: number }>(
+  area: string,
+  near: NearPlaces | null | undefined,
+  ask: (query: string, kind: 'place' | 'area') => Promise<readonly T[]>,
+): Promise<T | null> {
+  for (const question of areaQueries(area, near?.region, Boolean(near))) {
+    const hits = await ask(question.query, question.kind);
+    const hit = nearestTo(question.nearOnly ? hits.filter((entry) => withinReach(entry, near)) : hits, near);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Maps answers with its best guess. It is the place only when it carries every word of the place's name. */
+export function sameName(wanted: string, found: string): boolean {
+  const need = words(wanted);
+  const have = new Set(words(found));
+  return need.length > 0 && need.every((word) => have.has(word));
+}
