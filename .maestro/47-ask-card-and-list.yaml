@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 47-ask-card-and-list
+tags:
+  - ask
+  - reminders
 ---
 - runFlow: common/open-ask-demo.yaml
 - tapOn: 'explore your memory'
@@ -9,11 +12,12 @@ name: 47-ask-card-and-list
     id: past-conversations
 - scrollUntilVisible:
     element:
-      id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+      id: conversation-${ID_CONVERSATION_GROCERY}
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
-    id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+    id: conversation-${ID_CONVERSATION_GROCERY}
 - assertVisible:
     id: card-reminder
 - assertVisible: 'Saved to Reminders'
@@ -28,20 +32,21 @@ name: 47-ask-card-and-list
     id: tile-all
 - scrollUntilVisible:
     element:
-      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+      id: reminder-${ID_REMINDER_CHAT_GROCERY}
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible:
-    id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+    id: reminder-${ID_REMINDER_CHAT_GROCERY}
     text: 'Buy hot pot groceries, .*, 5:00 PM'
 
 # Deleted in Reminders, it is gone from the card too.
 - swipe:
     from:
-      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+      id: reminder-${ID_REMINDER_CHAT_GROCERY}
     direction: LEFT
 - tapOn:
-    id: reminder-swipe-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2-action
+    id: reminder-swipe-${ID_REMINDER_CHAT_GROCERY}-action
 - assertVisible: 'Deleted'
 - tapOn:
     id: tab-ask
@@ -57,6 +62,7 @@ name: 47-ask-card-and-list
     id: reminders-back
 - scrollUntilVisible:
     element:
-      id: reminder-206057b4-32c3-4fb9-ab1c-ca1d20f1f5c2
+      id: reminder-${ID_REMINDER_CHAT_GROCERY}
     direction: DOWN
     centerElement: true
+    speed: 80

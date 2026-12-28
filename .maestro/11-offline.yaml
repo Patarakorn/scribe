@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 11-offline
+tags:
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 

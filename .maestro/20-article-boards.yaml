@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 20-article-boards
+tags:
+  - saves
 ---
 - runFlow: common/sign-in-demo.yaml
 
@@ -7,7 +9,7 @@ name: 20-article-boards
 - tapOn:
     id: area-travel
 - tapOn:
-    id: save-582fb94d-c48a-460b-a04b-4026d4464e8b
+    id: save-${ID_ITEM_TOKYO1}
 # It opens on its map (flow 52); the article is one tap away.
 - assertVisible:
     id: map-view
@@ -21,26 +23,33 @@ name: 20-article-boards
 - scrollUntilVisible:
     element: 'Sushi Nami'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Yurakucho, under the tracks'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Said in the reel at 0:21'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Frame at 0:14. The dipping broth at Tsukemen Roku.'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Then follow the smoke'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element:
       id: actionables
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element:
       id: area-chips
     direction: DOWN
+    speed: 80
 - assertVisible:
     id: member-travel
 - tapOn:
@@ -52,10 +61,11 @@ name: 20-article-boards
 - tapOn:
     id: area-sports
 - tapOn:
-    id: save-96be2f1c-bb39-4ed4-a9db-fa303d32562e
+    id: save-${ID_ITEM_WORKOUT}
 - scrollUntilVisible:
     element: 'Watch at .*'
     direction: DOWN
+    speed: 80
 - tapOn:
     id: save-back
 - tapOn:
@@ -68,7 +78,7 @@ name: 20-article-boards
 - tapOn:
     id: area-building
 - tapOn:
-    id: save-59f1570d-6a11-4ee5-a4b3-8bde496e10c5
+    id: save-${ID_ITEM_HARNESS}
 # It opens on its transcript (flow 51); the article is one tap away.
 - assertVisible:
     id: transcript-view
@@ -79,12 +89,15 @@ name: 20-article-boards
 - scrollUntilVisible:
     element: 'The loop'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'At 3:02'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'From your AI chat'
     direction: DOWN
+    speed: 80
 - tapOn:
     id: save-back
 - tapOn:
@@ -94,5 +107,5 @@ name: 20-article-boards
 - tapOn:
     id: area-career
 - tapOn:
-    id: save-7f65a9e9-7133-43ef-a9d1-01be9625e8ae
+    id: save-${ID_ITEM_PM}
 - assertVisible: 'A doc, class notes and one handwritten page, merged.'

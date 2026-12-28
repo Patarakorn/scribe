@@ -1,5 +1,9 @@
 appId: com.percemato.scribe
 name: 36-swipe-to-close
+tags:
+  - capture
+  - saves
+  - ask
 ---
 - runFlow: common/sign-in-demo.yaml
 
@@ -23,17 +27,19 @@ name: 36-swipe-to-close
 - tapOn:
     id: area-building
 - tapOn:
-    id: save-fa713a7c-2280-4f92-a92d-b6c5f1181bbb
+    id: save-${ID_ITEM_HCHAT}
 - scrollUntilVisible:
     element: 'Show more'
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn: 'Show more'
 - scrollUntilVisible:
     element:
       id: copy-code
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: copy-code
 - assertVisible:
@@ -51,7 +57,7 @@ name: 36-swipe-to-close
 - tapOn:
     id: files-images
 - tapOn:
-    id: file-1d048d57-c9c1-42d7-a937-20ca0765d27e
+    id: file-${ID_ITEM_SUNSET}
 - assertVisible:
     id: viewer
 - swipe:

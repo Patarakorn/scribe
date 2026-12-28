@@ -3,6 +3,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { NO_CONNECTION, signInErrorMessage } from '@/lib/auth-logic';
+import { testLaunchSession } from '@/lib/e2e-sign-in';
 import { clearCache } from '@/lib/query';
 import { forgetShareAccess, revokeShareAccess } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
@@ -26,7 +27,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let live = true;
     supabase.auth
       .getSession()
-      .then(({ data }) => live && setSession(data.session))
+      // Screen tests name their account at launch; in every other build this is the stored session or nothing.
+      .then(({ data }) => data.session ?? testLaunchSession())
+      .then((stored) => live && setSession(stored))
       .catch(() => undefined)
       .finally(() => live && setLoading(false));
 

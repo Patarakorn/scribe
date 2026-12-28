@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 14-areas-grid-and-menu
+tags:
+  - areas
+  - smoke
 ---
 - runFlow: common/sign-in-demo.yaml
 

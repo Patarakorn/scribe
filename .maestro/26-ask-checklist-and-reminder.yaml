@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 26-ask-checklist-and-reminder
+tags:
+  - ask
 ---
 - runFlow: common/open-ask-demo.yaml
 - runFlow:
@@ -10,6 +12,7 @@ name: 26-ask-checklist-and-reminder
 - scrollUntilVisible:
     element: 'This is the list you screenshotted.*'
     direction: UP
+    speed: 80
 - assertVisible:
     id: card-checklist
 
@@ -23,11 +26,12 @@ name: 26-ask-checklist-and-reminder
 # The save itself shows the same tick.
 - scrollUntilVisible:
     element:
-      id: card-save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+      id: card-save-${ID_ITEM_GROCERY}
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
-    id: card-save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+    id: card-save-${ID_ITEM_GROCERY}
 - assertVisible:
     id: list-view
 - extendedWaitUntil:

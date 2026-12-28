@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 39-new-reminder
+tags:
+  - reminders
+  - smoke
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -44,6 +47,7 @@ name: 39-new-reminder
     element: 'Call the ryokan, .*, 9:00 AM, flagged'
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: '.*Sports'
 - tapOn:
     id: reminders-back

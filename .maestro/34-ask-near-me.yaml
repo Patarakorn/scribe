@@ -1,22 +1,18 @@
 appId: com.percemato.scribe
 name: 34-ask-near-me
+tags:
+  - ask
 ---
 - launchApp:
     clearState: true
     clearKeychain: true
+    arguments:
+      e2eAccount: ${DEMO_ACCOUNT}
     permissions:
       location: unset
 - setLocation:
     latitude: 35.6738
     longitude: 139.7595
-- tapOn:
-    id: email
-- inputText: ${DEMO_EMAIL}
-- tapOn:
-    id: password
-- inputText: ${DEMO_PASSWORD}
-- tapOn:
-    id: sign-in-button
 - assertVisible: 'explore your memory'
 
 # Scribe asks in its own words before iOS does.
@@ -44,6 +40,7 @@ name: 34-ask-near-me
     element: '1\. Sushi Nami.* m'
     direction: UP
     centerElement: true
+    speed: 80
 - assertVisible:
     id: card-near
 
@@ -53,6 +50,7 @@ name: 34-ask-near-me
       id: thinking-row
     direction: UP
     centerElement: true
+    speed: 80
 - assertVisible: 'The closest place you saved is Sushi Nami.*'
 - tapOn:
     id: thinking-row

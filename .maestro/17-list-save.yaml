@@ -1,11 +1,13 @@
 appId: com.percemato.scribe
 name: 17-list-save
+tags:
+  - saves
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-fun
 - tapOn:
-    id: save-46cd600f-2cb4-4bda-acf9-5fc9cd1762e0
+    id: save-${ID_ITEM_GROCERY}
 
 # The grocery save opens as a checkable list.
 - assertVisible:
@@ -29,6 +31,7 @@ name: 17-list-save
       id: remind-suggestion
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: remind-suggestion
 - assertVisible: 'Reminder set for today, 6:00 PM'
@@ -38,6 +41,7 @@ name: 17-list-save
     element:
       id: list-edit-toggle
     direction: UP
+    speed: 80
 - tapOn:
     id: list-edit-toggle
 - scrollUntilVisible:
@@ -45,6 +49,7 @@ name: 17-list-save
       id: add-item
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: add-item
 - inputText: 'Dumplings'
@@ -54,11 +59,13 @@ name: 17-list-save
     element:
       id: list-edit-toggle
     direction: UP
+    speed: 80
 - tapOn:
     id: list-edit-toggle
 - scrollUntilVisible:
     element: 'Dumplings'
     direction: DOWN
+    speed: 80
 
 # The same save as an article.
 - tapOn:
@@ -66,5 +73,6 @@ name: 17-list-save
 - scrollUntilVisible:
     element: 'Eight things, sorted the way the store is laid out.'
     direction: UP
+    speed: 80
 - assertVisible:
     id: headline

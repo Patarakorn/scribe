@@ -1,21 +1,18 @@
 appId: com.percemato.scribe
 name: 48-profile-notifications
+tags:
+  - profile
+  - reminders
 ---
 # Notifications start unasked here, so the app's own question is shown.
 - launchApp:
     clearState: true
     clearKeychain: true
+    arguments:
+      e2eAccount: ${DEMO_ACCOUNT}
     permissions:
       calendar: unset
       notifications: unset
-- tapOn:
-    id: email
-- inputText: ${DEMO_EMAIL}
-- tapOn:
-    id: password
-- inputText: ${DEMO_PASSWORD}
-- tapOn:
-    id: sign-in-button
 - assertVisible: 'explore your memory'
 - tapOn: 'explore your memory'
 - tapOn:
@@ -25,6 +22,7 @@ name: 48-profile-notifications
       id: alerts-sample
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: 'Alert me when a reminder is due'
 - assertVisible: 'Suggest reminders from captures'
 

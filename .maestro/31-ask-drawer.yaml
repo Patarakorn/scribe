@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 31-ask-drawer
+tags:
+  - ask
 ---
 - runFlow: common/open-ask-demo.yaml
 - tapOn: 'explore your memory'
@@ -12,35 +14,40 @@ name: 31-ask-drawer
 - assertVisible: 'Today'
 - scrollUntilVisible:
     element:
-      id: conversation-8c8c1e17-1348-4d6b-aaf8-7be6c7ba1483
+      id: conversation-${ID_CONVERSATION_TOKYO}
     direction: DOWN
+    speed: 80
 - assertVisible: 'Eating in Tokyo, Six places from four reels'
 - scrollUntilVisible:
     element: 'This week'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Agent harness notes, .*'
     direction: DOWN
+    speed: 80
 - scrollUntilVisible:
     element: 'Earlier'
     direction: DOWN
+    speed: 80
 # "Earlier" can be the last thing on screen, with its row cut by the bottom edge: bring the end of the list up.
 - swipe:
     start: 40%, 70%
     end: 40%, 35%
 - scrollUntilVisible:
     element:
-      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+      id: conversation-${ID_CONVERSATION_PM}
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible: 'PM interview prep, .*'
 
 # Holding a conversation opens the iOS menu with Delete, then Undo.
 - longPressOn:
-    id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+    id: conversation-${ID_CONVERSATION_PM}
 - tapOn: 'Delete'
 - assertNotVisible:
-    id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+    id: conversation-${ID_CONVERSATION_PM}
 - assertVisible: 'Deleted'
 - tapOn: 'Undo'
 # It comes back where it was, at the end of the list. The list moved up when its last row went, so
@@ -50,19 +57,21 @@ name: 31-ask-drawer
     end: 40%, 35%
 - scrollUntilVisible:
     element:
-      id: conversation-86ca88cc-e6a4-4880-a305-5e0e69f77aee
+      id: conversation-${ID_CONVERSATION_PM}
     direction: DOWN
+    speed: 80
 - assertVisible: 'Earlier'
 - assertVisible: 'PM interview prep, Three sources, one guide'
 
 # Opening one brings its thread back where it was left, at its end, cards and all.
 - scrollUntilVisible:
     element:
-      id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+      id: conversation-${ID_CONVERSATION_GROCERY}
     direction: UP
     centerElement: true
+    speed: 80
 - tapOn:
-    id: conversation-679afafa-736f-45de-aa0a-9ef46caba3e9
+    id: conversation-${ID_CONVERSATION_GROCERY}
 - assertNotVisible: 'Conversations'
 - assertVisible:
     id: title-pill
@@ -74,6 +83,7 @@ name: 31-ask-drawer
       id: checklist-count
     direction: UP
     centerElement: true
+    speed: 80
 
 # New conversation starts an empty thread.
 - tapOn:

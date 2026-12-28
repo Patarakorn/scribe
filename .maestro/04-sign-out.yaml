@@ -1,9 +1,9 @@
 appId: com.percemato.scribe
 name: 04-sign-out
+tags:
+  - auth
 ---
-- launchApp
-- assertVisible: 'Hi, Perce'
-- tapOn: 'explore your memory'
+- runFlow: common/sign-in.yaml
 - tapOn:
     id: tab-profile
 - scrollUntilVisible:
@@ -11,6 +11,7 @@ name: 04-sign-out
       id: sign-out
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: sign-out
 - assertVisible: 'Scribe is invitation only.'

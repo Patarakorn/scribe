@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 54-web-article-link
+tags:
+  - links
 ---
 - runFlow: common/sign-in.yaml
 
@@ -40,6 +42,7 @@ name: 54-web-article-link
       id: original-open
     direction: DOWN
     centerElement: true
+    speed: 80
 - assertVisible:
     id: original-open
     text: 'Open example.com/notes/spaced-repetition'

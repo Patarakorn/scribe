@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 06-ai-chat
+tags:
+  - capture
 ---
 - runFlow: common/sign-in.yaml
 - tapOn:

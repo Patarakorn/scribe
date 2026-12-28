@@ -1,5 +1,7 @@
 appId: com.percemato.scribe
 name: 43-delete-reminder
+tags:
+  - reminders
 ---
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
@@ -9,20 +11,21 @@ name: 43-delete-reminder
 # Bring the row clear of the floating tab bar first.
 - scrollUntilVisible:
     element:
-      id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+      id: reminder-${ID_REMINDER_BOARD_R7}
     direction: DOWN
     centerElement: true
+    speed: 80
 
 # A row swipes left to Delete. Undo puts the reminder back.
 - swipe:
     from:
-      id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+      id: reminder-${ID_REMINDER_BOARD_R7}
     direction: LEFT
 - tapOn:
-    id: reminder-swipe-28cbf347-492a-4dfd-a47a-bbfd3194c895-action
+    id: reminder-swipe-${ID_REMINDER_BOARD_R7}-action
 - assertVisible: 'Deleted'
 - assertNotVisible:
-    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    id: reminder-${ID_REMINDER_BOARD_R7}
 - tapOn: 'Undo'
 - assertVisible:
-    id: reminder-28cbf347-492a-4dfd-a47a-bbfd3194c895
+    id: reminder-${ID_REMINDER_BOARD_R7}

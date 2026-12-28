@@ -47,6 +47,30 @@
       "display_name": "Perce Mato",
       "about": "Filled by scripts/seed-demo.mjs with the design library: six Areas with covers and 35 saves.",
       "areas": []
+    },
+    {
+      "key": "demo2",
+      "email": "demo2@scribe.test",
+      "password": "demo2-2d3fda1ecc34",
+      "display_name": "Perce Mato",
+      "about": "A second copy of the demo library (scripts/seed-demo.mjs --account demo2). Each simulator in a side-by-side screen-test run has its own copy, so flows never share saves.",
+      "areas": []
+    },
+    {
+      "key": "demo3",
+      "email": "demo3@scribe.test",
+      "password": "demo3-402975882c2f",
+      "display_name": "Perce Mato",
+      "about": "A third copy of the demo library, for the third simulator.",
+      "areas": []
+    },
+    {
+      "key": "walk",
+      "email": "walk@scribe.test",
+      "password": "walk-aadf92849751",
+      "display_name": "Perce Mato",
+      "about": "A copy of the demo library for testing by hand (npm run seed:walk). The screen tests never touch it, so a run in the background does not change what is on screen.",
+      "areas": []
     }
   ]
 }

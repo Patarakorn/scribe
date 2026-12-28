@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 10-new-area
+tags:
+  - capture
+  - areas
 ---
 - runFlow: common/sign-in.yaml
 - tapOn:

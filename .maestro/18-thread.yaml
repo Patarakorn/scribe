@@ -1,5 +1,8 @@
 appId: com.percemato.scribe
 name: 18-thread
+tags:
+  - saves
+  - smoke
 ---
 - runFlow: common/sign-in-demo.yaml
 - swipe:
@@ -8,7 +11,7 @@ name: 18-thread
 - tapOn:
     id: area-building
 - tapOn:
-    id: save-fa713a7c-2280-4f92-a92d-b6c5f1181bbb
+    id: save-${ID_ITEM_HCHAT}
 
 # An AI chat opens as a thread: takeaways first, then the turns.
 - assertVisible:
@@ -19,17 +22,20 @@ name: 18-thread
     element:
       id: thread-caption
     direction: DOWN
+    speed: 80
 - assertVisible: 'Claude · Dec 16 · 6 messages'
 - scrollUntilVisible:
     element: 'Show more'
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn: 'Show more'
 - scrollUntilVisible:
     element:
       id: copy-code
     direction: DOWN
     centerElement: true
+    speed: 80
 - tapOn:
     id: copy-code
 - assertVisible: 'Copied'
