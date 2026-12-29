@@ -4,7 +4,7 @@
 // it was not offered.
 import { z } from 'zod';
 
-import { findSimilarArea } from './areas.ts';
+import { findSimilarArea, isMediumAreaName } from './areas.ts';
 import { isDay, isTime } from './dates.ts';
 import { CAPTURE_TYPES } from './items.ts';
 
@@ -12,7 +12,8 @@ import { CAPTURE_TYPES } from './items.ts';
 export const AREA_CONFIDENT = 0.6;
 export const MAX_AUTO_AREAS = 2;
 
-export type AreaRef = { id: string; name: string; emoji: string };
+/** `summary` is what the Area holds (M13), shown to the model beside its name. */
+export type AreaRef = { id: string; name: string; emoji: string; summary?: string | null };
 
 export const SuggestedReminder = z.object({
   title: z.string().min(1).max(200),
@@ -82,7 +83,8 @@ export function normalizeReminder(raw: unknown): SuggestedReminder | null {
 export function normalizeNewArea(raw: unknown): ProposedArea | null {
   if (!isRecord(raw)) return null;
   const name = text(raw.name, 60);
-  if (!name) return null;
+  // A name that says how the thing was saved ("Screenshots") is no name for an Area (M13).
+  if (!name || isMediumAreaName(name)) return null;
   return { name, emoji: text(raw.emoji, 16) || '📁' };
 }
 

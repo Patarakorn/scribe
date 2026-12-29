@@ -52,6 +52,31 @@ export function findSimilarArea<T extends { name: string }>(name: string, areas:
   return areas.find((area) => isNearDuplicateAreaName(area.name, name));
 }
 
+// Words that say how something was saved, not what it is about. An Area Scribe proposes is never
+// named after them (M13): on the first day of real use it made "App Screenshots", "Voice Notes"
+// and "Recordings", and each was deleted. Compared in the form `areaNameKey` gives (no plurals).
+const MEDIUM_LAST_WORDS = new Set(['screenshot', 'photo', 'picture', 'image', 'pic', 'recording', 'pdf', 'upload', 'scan', 'capture', 'clip', 'memo', 'link', 'reel', 'attachment']);
+const MEDIUM_NAMES = new Set([
+  'note', 'voice note', 'audio note', 'typed note', 'my note', 'quick note',
+  'video', 'saved video', 'my video',
+  'document', 'doc', 'my document',
+  'chat', 'ai chat', 'conversation', 'ai conversation',
+  'file', 'my file', 'save', 'my save', 'audio', 'voice', 'camera roll', 'transcript', 'article', 'web page', 'webpage', 'bookmark', 'media', 'misc', 'import',
+]);
+
+/**
+ * True for a name that says the medium ("App Screenshots", "Voice Notes", "Recordings") where an
+ * Area's name should say what its saves are about ("App Notes"). Only ever asked of a name Scribe
+ * proposes: a person may call their own Area anything.
+ */
+export function isMediumAreaName(name: string): boolean {
+  const key = areaNameKey(name);
+  if (!key) return false;
+  if (MEDIUM_NAMES.has(key)) return true;
+  const words = key.split(' ');
+  return MEDIUM_LAST_WORDS.has(words[words.length - 1]);
+}
+
 /** The emoji choices of the New Area sheet, in the order the design shows them. */
 export const AREA_EMOJI = ['📁', '🍳', '🍲', '📚', '🎧', '🌿', '💡', '🎬', '🧳', '🏡', '💰', '🎨', '🧪', '⭐'] as const;
 export const AREA_NAME_MAX = 60;

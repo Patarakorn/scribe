@@ -56,6 +56,8 @@ export const Article = z.object({
       path: z.string().nullable(),
       bucket: z.enum(['originals', 'derived']).nullable().default(null),
       item_id: z.string().nullable().default(null),
+      /** What the person wrote about this one source when they saved it (M13). */
+      note: z.string().nullable().default(null),
     }),
   ),
 });

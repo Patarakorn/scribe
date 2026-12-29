@@ -122,6 +122,11 @@ export function combinedSourceLine(capturedAt: readonly string[], timeZone: stri
 }
 
 /** The text a guide is written from: every source's words, each under its label. */
-export function combinedRawText(sources: readonly { label: string; text: string | null }[]): string {
-  return sources.map((source, index) => `Source ${index + 1} of ${sources.length}. ${source.label}\n${source.text?.trim() || '(nothing to read)'}`).join('\n\n');
+export function combinedRawText(sources: readonly { label: string; text: string | null; /** What the person wrote about this one source (M13). */ note?: string | null }[]): string {
+  return sources
+    .map((source, index) => {
+      const note = source.note?.replace(/\s+/g, ' ').trim();
+      return `Source ${index + 1} of ${sources.length}. ${source.label}\n${note ? `The person’s note on this one: ${note}\n` : ''}${source.text?.trim() || '(nothing to read)'}`;
+    })
+    .join('\n\n');
 }
