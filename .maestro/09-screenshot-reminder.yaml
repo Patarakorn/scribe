@@ -10,6 +10,11 @@ tags:
     id: capture-button
 - tapOn:
     id: e2e-grocery
+# The compose sheet comes first (M13). Context is optional: Save alone saves it as before.
+- assertVisible:
+    id: compose-sheet
+- tapOn:
+    id: compose-save
 - extendedWaitUntil:
     visible:
       id: review-title
@@ -38,6 +43,10 @@ tags:
     id: capture-button
 - tapOn:
     id: e2e-pdf
+- assertVisible:
+    id: compose-sheet
+- tapOn:
+    id: compose-save
 - extendedWaitUntil:
     visible:
       id: review-title

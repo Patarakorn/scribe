@@ -1,0 +1,97 @@
+appId: com.percemato.scribe
+name: 111-photos-as-one
+tags:
+  - capture
+  - saves
+---
+- runFlow: common/sign-in.yaml
+
+# Two pictures picked together (M13). The sheet says what Save will do, and it changes as context is written.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pair
+- assertVisible:
+    id: compose-sheet
+- assertVisible: '2 screenshots'
+- assertVisible: 'With context, these are saved as one. Without it, each photo is its own save.'
+- tapOn:
+    id: compose-context
+- inputText: 'Ideas for sports day'
+- assertVisible: 'These 2 screenshots will be saved as one.'
+
+# Saved as one, and taken back: Undo removes the save and both pictures.
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Sports'
+    timeout: 20000
+- assertVisible: '2 screenshots as one · just now'
+- tapOn:
+    id: review-undo
+- assertVisible: 'Removed'
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-sports
+- assertNotVisible: '.*in one place.*'
+- assertNotVisible: 'Trivia night at The Sinclair.*'
+- tapOn:
+    id: area-back
+
+# Again, with a line under each picture, and kept this time.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pair
+- tapOn:
+    id: compose-context
+- inputText: 'Ideas for sports day'
+- tapOn:
+    id: compose-note-p1
+- inputText: 'Shopping for the party'
+- tapOn:
+    id: compose-note-p2
+- inputText: 'The quiz is on Tuesdays'
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Sports'
+    timeout: 20000
+- tapOn:
+    id: review-done
+
+# The Area holds one save, named after what the pictures say. The two pictures are not listed beside it.
+- tapOn:
+    id: area-sports
+- extendedWaitUntil:
+    visible: 'Hot pot night, in one place.*'
+    timeout: 60000
+- assertNotVisible: 'Trivia night at The Sinclair.*'
+- assertNotVisible: 'Hot pot night groceries.*'
+- tapOn: 'Hot pot night, in one place.*'
+- extendedWaitUntil:
+    visible: 'Your context: Ideas for sports day'
+    timeout: 20000
+
+# Each picture is a page, with its own note beside it.
+- scrollUntilVisible:
+    element:
+      id: pager-label
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Screenshot: Hot pot night groceries · 1 of 2'
+- assertVisible:
+    id: pager-note
+    text: 'Shopping for the party'
+- tapOn:
+    id: pager-next
+- assertVisible: 'Screenshot: Trivia night at The Sinclair · 2 of 2'
+- assertVisible:
+    id: pager-note
+    text: 'The quiz is on Tuesdays'

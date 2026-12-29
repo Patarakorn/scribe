@@ -1,0 +1,76 @@
+appId: com.percemato.scribe
+name: 112-photos-kept-apart
+tags:
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+# Two pictures with no shared context stay two saves (M13). A line under one of them is that save's own note.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pair
+- assertVisible:
+    id: compose-sheet
+- tapOn:
+    id: compose-note-p1
+- inputText: 'For my career file'
+- assertVisible: 'With context, these are saved as one. Without it, each photo is its own save.'
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible: 'Saved 2 screenshots'
+    timeout: 10000
+- assertNotVisible:
+    id: review-card
+- tapOn:
+    id: batch-toggle
+- assertVisible:
+    id: batch-row-0
+- assertVisible:
+    id: batch-row-1
+- tapOn:
+    id: batch-done
+
+# The one with the note went where the note says. The other went where it goes by itself.
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-career
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 20000
+- assertNotVisible: 'Trivia night at The Sinclair.*'
+- tapOn:
+    id: area-back
+- tapOn:
+    id: area-fun
+- extendedWaitUntil:
+    visible: 'Trivia night at The Sinclair.*'
+    timeout: 20000
+- tapOn:
+    id: area-back
+
+# A picture can be left out. With one left, the sheet is the one for a single picture again.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pair
+- assertVisible: '2 screenshots'
+- tapOn:
+    id: compose-remove-p2
+- assertVisible: 'Add context'
+- assertVisible:
+    id: compose-preview
+
+# Cancel saves nothing.
+- tapOn:
+    id: compose-cancel
+- assertNotVisible:
+    id: compose-sheet
+- assertNotVisible:
+    id: review-card
+- assertNotVisible:
+    id: batch-card
+- assertVisible:
+    id: capture-button

@@ -1,0 +1,68 @@
+appId: com.percemato.scribe
+name: 114-context-change-moves-the-save
+tags:
+  - saves
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+# A PDF saved with a note that says nothing about where it goes: Scribe files it in School, as it would alone.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pdf
+- tapOn:
+    id: compose-context
+- inputText: 'Slides from the lecture.'
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 10000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-school
+- extendedWaitUntil:
+    visible: 'Lecture 14: Agent harnesses.*'
+    timeout: 20000
+- tapOn: 'Lecture 14: Agent harnesses.*'
+- extendedWaitUntil:
+    visible: 'Your context: Slides from the lecture.'
+    timeout: 20000
+
+# The note is changed on the save's page (M13): the save is written again around it, and because
+# Scribe filed it and the note now says where it belongs, it moves there.
+- tapOn:
+    id: context-card
+- tapOn:
+    id: context-input
+- inputText: ' Keep with the building notes.'
+- tapOn:
+    id: context-save
+- extendedWaitUntil:
+    visible: 'With your note in mind: Slides from the lecture. Keep with the building notes.'
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: add-area
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- extendedWaitUntil:
+    visible:
+      id: member-building
+    timeout: 15000
+- assertNotVisible:
+    id: member-school
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+- tapOn:
+    id: area-building
+- assertVisible: 'Lecture 14: Agent harnesses.*'

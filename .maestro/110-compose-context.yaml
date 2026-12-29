@@ -1,0 +1,54 @@
+appId: com.percemato.scribe
+name: 110-compose-context
+tags:
+  - capture
+  - saves
+---
+- runFlow: common/sign-in.yaml
+
+# A file stops at the compose sheet before it is saved (M13): room to say what it is, and Save.
+# (Test builds stand in for the file picker.)
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-pdf
+- assertVisible:
+    id: compose-sheet
+- assertVisible: 'Add context'
+- assertVisible: 'Optional. It helps Scribe file this and write it up.'
+- assertNotVisible:
+    id: review-card
+
+# What is written goes with the file, so it is filed by it. By itself this PDF goes to School (flow 09).
+- tapOn:
+    id: compose-context
+- inputText: 'Reading for my career change'
+- tapOn:
+    id: compose-save
+- assertNotVisible:
+    id: compose-sheet
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Career'
+    timeout: 10000
+- assertVisible: 'Document · just now'
+# The card no longer asks for context: that was asked before the save.
+- assertNotVisible:
+    id: review-context
+- tapOn:
+    id: review-done
+
+# The save is in Career, written with the note in hand, and the note is on its page.
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-career
+- extendedWaitUntil:
+    visible: 'Lecture 14: Agent harnesses.*'
+    timeout: 20000
+- tapOn: 'Lecture 14: Agent harnesses.*'
+- extendedWaitUntil:
+    visible: 'Your context: Reading for my career change'
+    timeout: 20000
+- assertVisible: 'With your note in mind: Reading for my career change'

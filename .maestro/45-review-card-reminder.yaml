@@ -27,6 +27,9 @@ tags:
     id: capture-button
 - tapOn:
     id: e2e-grocery
+# (The compose sheet comes first since M13; saved with nothing written.)
+- tapOn:
+    id: compose-save
 - extendedWaitUntil:
     visible:
       id: review-title

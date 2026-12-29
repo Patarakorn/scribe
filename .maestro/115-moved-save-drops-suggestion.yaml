@@ -1,0 +1,89 @@
+appId: com.percemato.scribe
+name: 115-moved-save-drops-suggestion
+tags:
+  - saves
+  - reminders
+---
+- runFlow: common/sign-in.yaml
+
+# The grocery list is filed in Fun with a suggested reminder to buy groceries.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-grocery
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Fun'
+    timeout: 10000
+- assertVisible:
+    id: review-reminder
+    text: 'Buy groceries, .*'
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-fun
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 20000
+- tapOn:
+    text: 'Hot pot night groceries.*'
+    index: 0
+- assertVisible:
+    id: list-view
+
+# Its page offers the suggestion under the list.
+- scrollUntilVisible:
+    element: 'Chili oil'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible:
+    id: remind-suggestion
+
+# Moved to School by hand (M13): the suggestion was for a night in, so it goes with the move.
+- scrollUntilVisible:
+    element:
+      id: add-area
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: add-area
+- tapOn:
+    id: add-to-school
+- assertVisible:
+    id: member-school
+- tapOn:
+    id: remove-from-fun
+- assertNotVisible:
+    id: member-fun
+- scrollUntilVisible:
+    element: 'Chili oil'
+    direction: UP
+    centerElement: true
+    speed: 40
+- extendedWaitUntil:
+    notVisible:
+      id: remind-suggestion
+    timeout: 15000
+
+# It is in School now, and still has no suggestion when it is opened again.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+- tapOn:
+    id: area-school
+- tapOn: 'Hot pot night groceries.*'
+- scrollUntilVisible:
+    element: 'Chili oil'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertNotVisible:
+    id: remind-suggestion
