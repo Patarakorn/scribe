@@ -5,7 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
 import { Share, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
@@ -18,6 +18,7 @@ import { GlassBar } from '@/components/save/glass-bar';
 import { PlaybackProvider, usePlayback } from '@/components/save/playback';
 import { ProposalCard } from '@/components/save/proposal-card';
 import { chipsFor } from '@/lib/ask-logic';
+import { FADE_IN } from '@/lib/motion';
 import { useGoToAsk } from '@/lib/routes';
 import { useAsk } from '@/providers/ask';
 import { ShareMenu } from '@/components/save/share-menu';
@@ -37,7 +38,6 @@ import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { saveHeadline, setSaveView, useSave } from '@/lib/save';
 import { availableViews, deckOf, eventOf, followOf, openView, SAVE_VIEWS, threadOf, transcriptOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
-import { motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -214,7 +214,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: hasBar ? frame.top(116) : 0, paddingHorizontal: side, paddingBottom: frame.bottom(150) }}>
-          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
+          <Animated.View entering={reduceMotion ? undefined : FADE_IN}>
             {/* Scribe's offer to combine or link sits above the save, in whichever view it opened. */}
             {shown === 'media_only' ? null : <ProposalCard itemId={item.id} />}
             {shown === 'media_only' ? (

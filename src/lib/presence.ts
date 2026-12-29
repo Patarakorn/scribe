@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Easing, ReduceMotion, useSharedValue, withTiming, type EasingFunction, type EasingFunctionFactory, type SharedValue } from 'react-native-reanimated';
+import { useSharedValue, withTiming, type EasingFunction, type EasingFunctionFactory, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+
+import { EASE_OUT, presenceEasing } from '@/lib/motion';
+import { presenceTiming } from '@/lib/motion-logic';
 
 type Timing = {
   in: number;
@@ -13,29 +16,28 @@ type Timing = {
   from?: SharedValue<number>;
 };
 
-const EASE_OUT = Easing.out(Easing.quad);
-
 /**
  * For surfaces that animate in and out (sheets): `mounted` stays true until the leaving animation
  * has finished, and `progress` runs 0 → 1 on the way in and back on the way out.
- * Reduce Motion is left to the caller, which fades instead of moving.
+ * With Reduce Motion it is there or it is not: both ways take no time (PRD section 9).
  */
-export function usePresence(open: boolean, timing: Timing): { mounted: boolean; progress: SharedValue<number> } {
+export function usePresence(open: boolean, timing: Timing, reduce: boolean): { mounted: boolean; progress: SharedValue<number> } {
   const [mounted, setMounted] = useState(open);
   const progress = useSharedValue(0);
   if (open && !mounted) setMounted(true);
 
-  const { in: inMs, out: outMs, easingIn = EASE_OUT, from } = timing;
+  const { easingIn = EASE_OUT, from } = timing;
+  const { in: inMs, out: outMs } = presenceTiming(timing, reduce);
   useEffect(() => {
     if (open) {
       const start = from?.get() ?? 0;
       if (start > progress.get()) progress.set(start);
       from?.set(0);
-      progress.set(withTiming(1, { duration: inMs, easing: easingIn, reduceMotion: ReduceMotion.Never }));
+      progress.set(withTiming(1, { duration: inMs, ...presenceEasing(easingIn) }));
       return;
     }
     progress.set(
-      withTiming(0, { duration: outMs, easing: EASE_OUT, reduceMotion: ReduceMotion.Never }, (finished) => {
+      withTiming(0, { duration: outMs, ...presenceEasing() }, (finished) => {
         if (finished) scheduleOnRN(setMounted, false);
       }),
     );

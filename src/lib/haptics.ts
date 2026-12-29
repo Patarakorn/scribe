@@ -14,9 +14,11 @@ export function haptic(event: HapticEvent): void {
       ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       : kind === 'medium'
         ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-        : kind === 'warning'
-          ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
-          : Haptics.selectionAsync();
+        : kind === 'success'
+          ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+          : kind === 'warning'
+            ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
+            : Haptics.selectionAsync();
   // A phone with haptics turned off answers with an error: there is nothing to do about it.
   sent.catch(() => undefined);
 }

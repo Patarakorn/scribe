@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { completeTiming, presenceTiming, timed } from '@/lib/motion-logic';
+import { completeTiming, presenceTiming, stackAnimation, timed } from '@/lib/motion-logic';
 import { motion } from '@/lib/tokens';
 
 // PRD section 9: curves are ease-out or a spring with a small overshoot, never ease-in, and
@@ -25,6 +25,13 @@ describe('Reduce Motion', () => {
   it('still holds a completed reminder for a moment, then removes it without a slide', () => {
     expect(completeTiming(false)).toEqual({ hold: 320, leave: 280 });
     expect(completeTiming(true)).toEqual({ hold: 320, leave: 0 });
+  });
+
+  it('brings the next screen in with no animation at all', () => {
+    expect(stackAnimation(false, 'default')).toBe('default');
+    expect(stackAnimation(false, 'fade')).toBe('fade');
+    expect(stackAnimation(true, 'default')).toBe('none');
+    expect(stackAnimation(true, 'fade')).toBe('none');
   });
 });
 

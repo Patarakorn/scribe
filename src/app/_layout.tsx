@@ -10,10 +10,11 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { startAlerts } from '@/lib/alerts';
 import { E2E } from '@/lib/env';
 import { SERIF_FONTS } from '@/lib/fonts';
+import { stackAnimation } from '@/lib/motion-logic';
 import { persistOptions, queryClient } from '@/lib/query';
 import { palettes } from '@/lib/tokens';
 import { AuthProvider, useAuth } from '@/providers/auth';
-import { ThemeProvider } from '@/providers/theme';
+import { ThemeProvider, useTheme } from '@/providers/theme';
 import { ToastProvider } from '@/providers/toast';
 
 SplashScreen.preventAutoHideAsync();
@@ -30,6 +31,7 @@ const NAVIGATION_THEME = {
 function Screens() {
   const { loading, session } = useAuth();
   const signedIn = Boolean(session);
+  const { reduceMotion } = useTheme();
 
   // The article serif is read from the bundle. If it cannot be, the app opens anyway with the system serif.
   const [fontsLoaded, fontsFailed] = useFonts(SERIF_FONTS);
@@ -43,7 +45,7 @@ function Screens() {
   if (waiting) return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: BACKGROUND }, animation: 'fade' }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: BACKGROUND }, animation: stackAnimation(reduceMotion, 'fade') }}>
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" />
       </Stack.Protected>

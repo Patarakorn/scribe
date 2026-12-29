@@ -10,12 +10,11 @@ import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { ReminderRow } from '@/components/reminders/reminder-row';
 import { Label } from '@/components/save/parts';
-import { closeOpenRow, rowPress } from '@/components/swipe-row';
+import { closeOpenRow, rowOpens } from '@/components/swipe-row';
 import { useFrame } from '@/lib/frame';
 import { goalReminders, goalSaves, goalSubline } from '@/lib/goals-logic';
 import { editMemory, useGoals } from '@/lib/memory';
 import { useReminders } from '@/lib/reminders';
-import { useOpenSave } from '@/lib/routes';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -37,7 +36,6 @@ export function GoalScreen() {
   const goals = useGoals(userId);
   const reminders = useReminders(userId).data ?? [];
   const { library, libraryReady } = useCapture();
-  const openSave = useOpenSave();
   const toast = useToast();
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -98,7 +96,7 @@ export function GoalScreen() {
             <>
               <Label style={{ marginTop: 24, marginBottom: 2 }}>Saves</Label>
               {saves.map((item) => (
-                <SaveRow key={item.id} row={{ item, kind: 'ready' }} onRetry={() => undefined} onOpen={rowPress(() => openSave(item.id))} />
+                <SaveRow key={item.id} row={{ item, kind: 'ready' }} onRetry={() => undefined} open={{ id: item.id, when: rowOpens }} />
               ))}
             </>
           ) : null}

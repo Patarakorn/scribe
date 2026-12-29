@@ -1,6 +1,5 @@
 import { dayBefore, eventDateLine, weekdayDate } from '@scribe/shared/reminder-labels';
 import type { EventData } from '@scribe/shared/understand';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { AppleMaps } from 'expo-maps';
@@ -17,6 +16,7 @@ import { PermissionSheet } from '@/components/save/permission-sheet';
 import { addToCalendar, calendarAccess, requestCalendar } from '@/lib/calendar';
 import { calendarDetails, mapsUrl } from '@/lib/event-logic';
 import { serif } from '@/lib/fonts';
+import { haptic } from '@/lib/haptics';
 import { markCalendarAdded, saveEventPlace, setEventReminder, setSuggestion } from '@/lib/save';
 import { eventReminder, type SaveDetail } from '@/lib/save-logic';
 import { useSignedUrl } from '@/lib/signed-url';
@@ -122,7 +122,7 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
       toast.show({ text: 'Couldn’t add it to Calendar. Try again.' });
       return;
     }
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptic('saved');
     void markCalendarAdded(itemId);
     toast.show({ text: 'Added to Calendar' });
   };
@@ -148,7 +148,7 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
       toast.show({ text: 'Couldn’t set the reminder. Try again.' });
       return;
     }
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptic('reminderCreated');
     toast.show({ text: 'Reminder set · the day before', durationMs: 5200, actions: [{ label: 'Undo', onPress: () => void result.undo() }, added(dayBefore(event.starts_at, event.timezone)?.due_date ?? null)] });
   };
 

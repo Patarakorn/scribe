@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { WebView } from 'react-native-webview';
 
@@ -16,17 +16,16 @@ import { Picture } from '@/components/save/parts';
 import { DismissScroll, DismissScrollView, useDragToDismiss } from '@/lib/drag-dismiss';
 import { serif } from '@/lib/fonts';
 import { useFrame } from '@/lib/frame';
+import { FADE_IN, FADE_OUT, SETTLE } from '@/lib/motion';
 import { useSave } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
 import { useSignedUrl } from '@/lib/signed-url';
 import { openInAppLabel, playable } from '@/lib/player-logic';
-import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const PAPER = '#f4f1ea';
 const PAPER_INK = '#1c1915';
-const SETTLE = { duration: 300, dampingRatio: 1 } as const;
 
 /**
  * A picture that can be pinched larger and dragged while it is. Two taps put it back.
@@ -162,8 +161,8 @@ export function Viewer({ itemId, title, meta, onClose }: ViewerProps) {
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-      exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+      entering={reduceMotion ? undefined : FADE_IN}
+      exiting={reduceMotion ? undefined : FADE_OUT}
       accessibilityViewIsModal
       onAccessibilityEscape={onClose}
       testID="viewer"

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { CameraStep } from '@/components/capture/camera-step';
 import { ClipboardRow, LinkStep } from '@/components/capture/link-step';
@@ -24,6 +24,7 @@ import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
+import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { MIC_OFF, MIC_REASON } from '@/lib/recorder/recorder-logic';
 import { keepSharedLinkForTest } from '@/lib/share';
@@ -36,7 +37,6 @@ import { useToast } from '@/providers/toast';
 
 import { clipboardHasLink } from '../../../modules/clipboard-link/src/ClipboardLink';
 
-const GROW_EASING = Easing.bezier(0.2, 0.9, 0.25, 1.06);
 const START_SCALE = 0.14;
 /** As many as iOS lets one pick comfortably in one go; each becomes its own save. */
 const PICK_LIMIT = 20;
@@ -196,7 +196,7 @@ export function CaptureSheet() {
   };
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
 
-  const { mounted, progress } = usePresence(open, { in: motion.sheet.in, out: motion.sheet.out, easingIn: GROW_EASING });
+  const { mounted, progress } = usePresence(open, { in: motion.sheet.in, out: motion.sheet.out, easingIn: SHEET_EASING }, reduceMotion);
   const { height: keyboard } = useReanimatedKeyboardAnimation();
   // A swipe down anywhere on the sheet closes it, not only on the grabber.
   const dismiss = useDragToDismiss({ direction: 'down', open, onClose: closeSheet, enabled: open });

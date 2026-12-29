@@ -1,8 +1,7 @@
 import { rowMetaLine } from '@scribe/shared/files';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { LONG_PRESS_MS } from '@/components/areas/area-card';
 import { Glass } from '@/components/glass';
@@ -10,42 +9,45 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Picture } from '@/components/save/parts';
 import { useThumbUri } from '@/components/thumb';
+import { SaveLink } from '@/components/zoom-link';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import type { AreaRow, ItemRow, SaveRow } from '@/lib/library-logic';
-import { motion } from '@/lib/tokens';
+import { FADE_IN, FADE_OUT, RISE } from '@/lib/motion';
 import { useTheme } from '@/providers/theme';
 
 const GAP = 3;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const isVideo = (item: ItemRow) => item.type === 'reel' || item.type === 'video';
 
-function Tile({ item, side, onOpen, onPreview }: { item: ItemRow; side: number; onOpen: () => void; onPreview: () => void }) {
+function Tile({ item, side, onPreview }: { item: ItemRow; side: number; onPreview: () => void }) {
   const { colors } = useTheme();
   const source = useThumbUri(item.id, item.thumb_path);
   return (
-    <Press
-      onPress={onOpen}
-      delayLongPress={LONG_PRESS_MS}
-      onLongPress={() => {
-        if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        onPreview();
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={item.title ?? 'Save'}
-      testID={`tile-${item.id}`}
-      style={{ width: side, height: side, backgroundColor: colors.s2 }}>
-      {source ? <Image source={source} contentFit="cover" transition={150} accessibilityIgnoresInvertColors style={StyleSheet.absoluteFill} /> : null}
-      {isVideo(item) ? (
-        <View style={{ position: 'absolute', right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="play" size={13} color="#fff" />
-        </View>
-      ) : null}
-    </Press>
+    <SaveLink id={item.id}>
+      <Press
+        delayLongPress={LONG_PRESS_MS}
+        onLongPress={() => {
+          haptic('held');
+          onPreview();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={item.title ?? 'Save'}
+        testID={`tile-${item.id}`}
+        style={{ width: side, height: side, backgroundColor: colors.s2 }}>
+        {source ? <Image source={source} contentFit="cover" transition={150} accessibilityIgnoresInvertColors style={StyleSheet.absoluteFill} /> : null}
+        {isVideo(item) ? (
+          <View style={{ position: 'absolute', right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="play" size={13} color="#fff" />
+          </View>
+        ) : null}
+      </Press>
+    </SaveLink>
   );
 }
 
 /** An Area's pictures, three across (PRD 6.4). A tap opens the save; a long press shows it larger first. */
-export function Gallery({ rows, onOpen, onPreview }: { rows: readonly SaveRow[]; onOpen: (item: ItemRow) => void; onPreview: (item: ItemRow) => void }) {
+export function Gallery({ rows, onPreview }: { rows: readonly SaveRow[]; onPreview: (item: ItemRow) => void }) {
   const { colors } = useTheme();
   const window = useWindowDimensions();
   const side = (window.width - GAP * 2) / 3;
@@ -55,15 +57,12 @@ export function Gallery({ rows, onOpen, onPreview }: { rows: readonly SaveRow[];
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP, paddingTop: 16 }}>
       {rows.map((row) => (
-        <Tile key={row.item.id} item={row.item} side={side} onOpen={() => onOpen(row.item)} onPreview={() => onPreview(row.item)} />
+        <Tile key={row.item.id} item={row.item} side={side} onPreview={() => onPreview(row.item)} />
       ))}
     </View>
   );
 }
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
 
 /** The card a long press on a picture shows: the picture larger, what it is, and its Areas. */
 export function GalleryPreview({ item, areas, onOpen, onClose }: { item: ItemRow; areas: readonly AreaRow[]; onOpen: () => void; onClose: () => void }) {
@@ -72,8 +71,8 @@ export function GalleryPreview({ item, areas, onOpen, onClose }: { item: ItemRow
   return (
     <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
       <Animated.View
-        entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-        exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+        entering={reduceMotion ? undefined : FADE_IN}
+        exiting={reduceMotion ? undefined : FADE_OUT}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.62)' }]}>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close preview" testID="preview-close" style={StyleSheet.absoluteFill} />
       </Animated.View>

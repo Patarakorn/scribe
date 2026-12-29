@@ -6,6 +6,7 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PillButton } from '@/components/save/parts';
 import { useFrame } from '@/lib/frame';
+import { transition } from '@/lib/motion';
 import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
@@ -39,8 +40,7 @@ export function GlassBar({ title, shown, other, onShare, onDone, onAsk }: GlassB
         left: 68,
         right: 16,
         opacity: shown ? 1 : 0,
-        transitionProperty: 'opacity',
-        transitionDuration: reduceMotion ? 0 : motion.barFade.duration,
+        ...transition('opacity', motion.barFade.duration, reduceMotion),
       }}>
       <Glass fades radius={22} testID="glass-bar" style={{ height: 44, paddingLeft: 16, paddingRight: 5, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: '600', color: colors.t1, marginRight: 4 }}>

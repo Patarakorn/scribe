@@ -136,7 +136,8 @@ final class ShareModel: ObservableObject {
     guard phase == .card, let at = chips.firstIndex(where: { $0.id == id }) else { return }
     touched = true
     chips[at].on.toggle()
-    UISelectionFeedbackGenerator().selectionChanged()
+    // A chip toggled: a light tap (PRD section 9).
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     if !held { arm() }
   }
 
@@ -249,7 +250,8 @@ final class ShareModel: ObservableObject {
     phase = next
     switch next {
     case .saved(let text):
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      // Saved: a medium one, as in the app.
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
       UIAccessibility.post(notification: .announcement, argument: text)
     case .message(let text):
       UIAccessibility.post(notification: .announcement, argument: text)

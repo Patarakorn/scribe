@@ -56,6 +56,7 @@ private struct DarkGlass: ViewModifier {
 
 /// The two seconds, running out from right to left.
 private struct Bar: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var left: CGFloat = 1
 
   var body: some View {
@@ -63,7 +64,11 @@ private struct Bar: View {
       .fill(Color.white.opacity(0.5))
       .frame(height: 3)
       .scaleEffect(x: left, y: 1, anchor: .leading)
-      .onAppear { withAnimation(.linear(duration: ShareModel.seconds)) { left = 0 } }
+      // With Reduce Motion the bar stays as it is; the card still saves when the two seconds are up.
+      .onAppear {
+        guard !reduceMotion else { return }
+        withAnimation(.linear(duration: ShareModel.seconds)) { left = 0 }
+      }
       .accessibilityHidden(true)
   }
 }
@@ -94,10 +99,20 @@ private struct ChipButton: View {
 
 private struct PressStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .scaleEffect(configuration.isPressed ? 0.955 : 1)
-      .brightness(configuration.isPressed ? 0.08 : 0)
-      .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    Pressed(configuration: configuration)
+  }
+
+  /// With Reduce Motion nothing shrinks: the button only brightens under the finger, at once.
+  private struct Pressed: View {
+    let configuration: Configuration
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+      configuration.label
+        .scaleEffect(configuration.isPressed && !reduceMotion ? 0.955 : 1)
+        .brightness(configuration.isPressed ? 0.08 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
   }
 }
 
@@ -235,7 +250,7 @@ struct ShareScreen: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .animation(.easeOut(duration: 0.26), value: model.phase)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: model.phase)
     .onPreferenceChange(CardFrame.self) { model.cardFrame = $0 }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
@@ -243,6 +258,6 @@ struct ShareScreen: View {
   }
 
   private var rise: AnyTransition {
-    reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 10))
+    reduceMotion ? .identity : .opacity.combined(with: .offset(y: 10))
   }
 }

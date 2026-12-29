@@ -1,10 +1,9 @@
 import type { FollowAlongData } from '@scribe/shared/understand';
-import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useEffect, useReducer, useState } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, FadeIn, FadeInLeft, FadeInRight, FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { CircleButton } from '@/components/circle-button';
@@ -15,7 +14,7 @@ import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Label, tabular } from '@/components/save/parts';
 import { PlaybackProvider, Player, usePlayback } from '@/components/save/playback';
-import { CLOCK_MS, ProgressBars, RestCard, RISE, SetDots, TimerButton } from '@/components/save/views/steps-controls';
+import { CLOCK_MS, ProgressBars, RestCard, SetDots, TimerButton } from '@/components/save/views/steps-controls';
 import { FinishPage } from '@/components/save/views/steps-finish';
 import { rubberband } from '@/lib/drag-logic';
 import { tickIngredient } from '@/lib/follow';
@@ -42,26 +41,17 @@ import {
 } from '@/lib/follow-logic';
 import { serif } from '@/lib/fonts';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
+import { FADE_IN, FADE_OUT, PUSH_BACK, PUSH_NEXT, RISE, SETTLE } from '@/lib/motion';
 import { playerHeight } from '@/lib/player-logic';
 import type { SaveDetail } from '@/lib/save-logic';
-import { layout, motion } from '@/lib/tokens';
+import { layout } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 type StepsPlayerProps = { detail: SaveDetail; data: FollowAlongData; startAt: number; onClose: () => void };
 
 const SIDE = 24;
-/** The boards' step change: the new step comes in from the side it lies on, 36 pt over 220 ms. */
-const PUSH = { distance: 36, duration: 220 } as const;
-const EASE = Easing.bezier(...motion.rise.bezier);
-const PUSH_NEXT = FadeInRight.duration(PUSH.duration)
-  .easing(EASE)
-  .withInitialValues({ opacity: 0, transform: [{ translateX: PUSH.distance }] });
-const PUSH_BACK = FadeInLeft.duration(PUSH.duration)
-  .easing(EASE)
-  .withInitialValues({ opacity: 0, transform: [{ translateX: -PUSH.distance }] });
-/** A swipe that did not turn the page settles back without a bounce. */
-const SETTLE = { duration: 300, dampingRatio: 1 } as const;
 /** How far a page gives under the finger: a little towards a page that is there, hardly at all at either end. */
 const GIVE = { open: 160, shut: 50 } as const;
 /** The video docks under the close button. An upright one stays narrow, so the step beside it can still be read. */
@@ -219,7 +209,7 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
   useEffect(() => {
     const ended = due(state, now);
     if (!ended.rest && ended.timers.length === 0) return;
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(ended.timers.length > 0 ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success);
+    haptic(ended.timers.length > 0 ? 'timerEnded' : 'finished');
     if (ended.rest) AccessibilityInfo.announceForAccessibility('Rest is over');
     for (const index of ended.timers) {
       // A timer goes on while another step is read; when it ends there, it says which step it was for.
@@ -247,11 +237,8 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
   const canNext = !finished;
   const canBack = canPrevious(data, state.at);
   const move = (way: 1 | -1) => {
-    if (process.env.EXPO_OS === 'ios') {
-      // Finishing is worth more than the tick of a page turning.
-      if (way === 1 && state.at === steps.length - 1) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      else void Haptics.selectionAsync();
-    }
+    // Finishing is worth more than the tick of a page turning.
+    haptic(way === 1 && state.at === steps.length - 1 ? 'finished' : 'picked');
     dispatch({ type: way === 1 ? 'next' : 'previous', now: stamp() });
   };
 
@@ -282,8 +269,8 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-      exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+      entering={reduceMotion ? undefined : FADE_IN}
+      exiting={reduceMotion ? undefined : FADE_OUT}
       accessibilityViewIsModal
       onAccessibilityEscape={onClose}
       testID="steps-player"
@@ -336,8 +323,8 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
 
       {playback.active ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-          exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+          entering={reduceMotion ? undefined : FADE_IN}
+          exiting={reduceMotion ? undefined : FADE_OUT}
           style={{ position: 'absolute', top: frame.top(DOCK_TOP), right: 16, ...dock, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#000', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
           testID="steps-dock">
           <Player style={{ flex: 1 }} />

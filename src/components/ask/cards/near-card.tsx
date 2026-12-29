@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { CardShell } from '@/components/ask/cards/shell';
 import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
+import { SaveLink } from '@/components/zoom-link';
 import { useTheme } from '@/providers/theme';
 
 const MAP_HEIGHT = 150;
@@ -21,7 +22,7 @@ function cameraFor(rows: NearCardData['rows']) {
 }
 
 /** Saved places near the phone: one map with numbered pins, then the same places as rows with their distance. */
-export function NearCard({ card, onOpen }: { card: NearCardData; onOpen: (itemId: string) => void }) {
+export function NearCard({ card }: { card: NearCardData }) {
   const { colors } = useTheme();
   if (card.rows.length === 0) return null;
   return (
@@ -43,28 +44,28 @@ export function NearCard({ card, onOpen }: { card: NearCardData; onOpen: (itemId
       {card.rows.map((row, index) => {
         const distance = row.distance_m === undefined ? null : distanceLabel(row.distance_m);
         return (
-          <Press
-            key={row.place_id}
-            onPress={() => onOpen(row.item_id)}
-            flashRadius={0}
-            accessibilityRole="button"
-            accessibilityLabel={[`${index + 1}. ${row.name}`, row.neighborhood, distance].filter(Boolean).join(', ')}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, paddingHorizontal: 16, minHeight: 54 }}>
-            <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={[{ fontSize: 13, fontWeight: '700', color: colors.ink }, tabular]}>{index + 1}</Text>
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-              <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
-                {row.name}
-              </Text>
-              {row.neighborhood ? (
-                <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
-                  {row.neighborhood}
+          <SaveLink key={row.place_id} id={row.item_id}>
+            <Press
+              flashRadius={0}
+              accessibilityRole="button"
+              accessibilityLabel={[`${index + 1}. ${row.name}`, row.neighborhood, distance].filter(Boolean).join(', ')}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, paddingHorizontal: 16, minHeight: 54 }}>
+              <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={[{ fontSize: 13, fontWeight: '700', color: colors.ink }, tabular]}>{index + 1}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
+                  {row.name}
                 </Text>
-              ) : null}
-            </View>
-            {distance ? <Text style={[{ fontSize: 14.5, fontWeight: '600', color: colors.t2 }, tabular]}>{distance}</Text> : null}
-          </Press>
+                {row.neighborhood ? (
+                  <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
+                    {row.neighborhood}
+                  </Text>
+                ) : null}
+              </View>
+              {distance ? <Text style={[{ fontSize: 14.5, fontWeight: '600', color: colors.t2 }, tabular]}>{distance}</Text> : null}
+            </Press>
+          </SaveLink>
         );
       })}
     </CardShell>

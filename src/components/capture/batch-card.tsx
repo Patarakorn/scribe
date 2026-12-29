@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { CARD_RADIUS, CardAction, CardRise } from '@/components/capture/review-card';
 import { Chip, chipTestID } from '@/components/chip';
@@ -11,6 +11,7 @@ import { Shimmer } from '@/components/shimmer';
 import { batchChips, batchStack, batchSubtitle, batchTitle } from '@/lib/batch-logic';
 import { useFrame } from '@/lib/frame';
 import { itemAreaIds } from '@/lib/library-logic';
+import { FADE_IN, transition } from '@/lib/motion';
 import { layout, motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -81,7 +82,7 @@ export function BatchCard({ lift }: { lift: number }) {
                 <Shimmer style={{ width: 132, height: 10, borderRadius: 5, marginTop: 5, marginBottom: 3 }} />
               )}
             </View>
-            <Animated.View style={{ transform: [{ rotate: batch.open ? '180deg' : '0deg' }], transitionProperty: 'transform', transitionDuration: reduceMotion ? 0 : 200, transitionTimingFunction: 'ease-out' }}>
+            <Animated.View style={{ transform: [{ rotate: batch.open ? '180deg' : '0deg' }], ...transition('transform', motion.fade.duration, reduceMotion) }}>
               <Icon name="chevDown" small color={colors.t3} />
             </Animated.View>
           </Press>
@@ -89,7 +90,7 @@ export function BatchCard({ lift }: { lift: number }) {
         </View>
 
         {batch.open ? (
-          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ flexShrink: 1 }}>
+          <Animated.View entering={reduceMotion ? undefined : FADE_IN} style={{ flexShrink: 1 }}>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 6, paddingBottom: 2, gap: 12 }}>
               {rows.map((row, index) => (
                 <View key={row.id} testID={`batch-row-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

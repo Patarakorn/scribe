@@ -2,7 +2,7 @@ import type { DeckPage } from '@scribe/shared/understand';
 import { useEffect } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDecay, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDecay, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Glass } from '@/components/glass';
@@ -11,15 +11,13 @@ import { tabular } from '@/components/save/parts';
 import { thumbOf, ThumbPicture, type ThumbLinks } from '@/components/save/views/deck-pictures';
 import { BUBBLE, bubbleLeft, coastVelocity, fitBox, maxTravel, offsetAt, SCRUB_AFTER, slideAt, slideRatio, snapTravel, STRIP, stripContentWidth, stripOf, stripTravel, stripWindow, thumbX, travelFromDrag } from '@/lib/deck-logic';
 import { useFrame } from '@/lib/frame';
-import { motion } from '@/lib/tokens';
+import { FADE_IN, FADE_OUT, GLIDE } from '@/lib/motion';
 import { useTheme } from '@/providers/theme';
 
 /** The strip floats 12 pt in from each side, 98 pt up from the foot of the board, above the page's own bar. */
 const SIDE = 12;
 const BOTTOM = 98;
 const RADIUS = 20;
-/** The strip slides to the current thumbnail in 200 ms, easing out. */
-const SETTLE = { duration: 200, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 const THUMB_TOP = (STRIP.height - STRIP.thumbHeight) / 2;
 /** What the finger is doing to the strip. */
 const IDLE = 0;
@@ -73,7 +71,7 @@ export function DeckStrip({ pages, current, scrub, thumbs, onJump, onScrub, onSc
   // When the page is turned some other way, the strip follows it. A scrub has the strip until it ends.
   useEffect(() => {
     if (scrubbing) return;
-    travel.set(reduceMotion ? rest : withTiming(rest, SETTLE));
+    travel.set(reduceMotion ? rest : withTiming(rest, GLIDE));
   }, [rest, scrubbing, reduceMotion, travel]);
 
   /** The scrub ends: the strip comes to rest on the nearest slide, and React is told which. */
@@ -81,7 +79,7 @@ export function DeckStrip({ pages, current, scrub, thumbs, onJump, onScrub, onSc
     'worklet';
     phase.set(IDLE);
     const end = snapTravel(travel.get(), strip);
-    travel.set(reduceMotion ? end : withTiming(end, SETTLE));
+    travel.set(reduceMotion ? end : withTiming(end, GLIDE));
     scheduleOnRN(onScrubEnd, slideAt(end, strip));
   };
 
@@ -144,8 +142,8 @@ export function DeckStrip({ pages, current, scrub, thumbs, onJump, onScrub, onSc
         style={{ position: 'absolute', left: bubbleLeft(screenWidth), bottom: frame.bottom(BUBBLE.bottom), width: BUBBLE.width }}>
         {previewed ? (
           <Animated.View
-            entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-            exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+            entering={reduceMotion ? undefined : FADE_IN}
+            exiting={reduceMotion ? undefined : FADE_OUT}
             style={{ borderRadius: 10, borderCurve: 'continuous', boxShadow: '0 12px 30px rgba(0,0,0,0.6)' }}>
             <View style={{ borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.s2 }}>
               <ThumbPicture source={thumbOf(thumbs, previewed)} style={{ width: BUBBLE.width, height: fitBox(slideRatio(previewed), BUBBLE.width, 126).height }} />

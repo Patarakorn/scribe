@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View, type TextInputProps } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { PrimaryButton } from '@/components/primary-button';
 import { Caption, LargeTitle } from '@/components/text';
@@ -10,7 +10,8 @@ import { ToastHost } from '@/components/toast';
 import { DELETED_TOAST, UNDO_FAILED, UNDO_LABEL, UNDO_RETRY_MS, undoLeft } from '@/lib/account-logic';
 import { canSubmit } from '@/lib/auth-logic';
 import { useFrame } from '@/lib/frame';
-import { layout, motion } from '@/lib/tokens';
+import { FADE_IN } from '@/lib/motion';
+import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -138,7 +139,7 @@ export default function SignIn() {
           onSubmitEditing={submit}
         />
         {error ? (
-          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
+          <Animated.View entering={reduceMotion ? undefined : FADE_IN}>
             <Text
               selectable
               accessibilityRole="alert"

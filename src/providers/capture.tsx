@@ -2,7 +2,6 @@ import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
 import { limitMessage } from '@scribe/shared/usage';
 import * as Crypto from 'expo-crypto';
-import * as Haptics from 'expo-haptics';
 import { usePathname } from 'expo-router';
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -12,6 +11,7 @@ import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
+import { haptic } from '@/lib/haptics';
 import { prepareDocument, prepareImage } from '@/lib/image';
 import { dismissKeyboard } from '@/lib/keyboard';
 import {
@@ -140,9 +140,6 @@ const CaptureContext = createContext<CaptureApi | null>(null);
 export const LIMIT_TOAST_MS = 5200;
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const tick = () => {
-  if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-};
 
 /**
  * Everything behind capture (PRD 6.2): the sheet, sending, the card that follows a save, and the
@@ -376,7 +373,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     toast.dismiss();
     // The step stays as it is while the sheet shrinks away; opening it again starts from the sources.
     setSheet((current) => ({ ...current, open: false }));
-    tick();
+    haptic('saved');
   };
 
   const saveText: CaptureApi['saveText'] = (type, text) => {

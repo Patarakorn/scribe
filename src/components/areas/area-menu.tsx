@@ -1,10 +1,9 @@
 import { AREA_NAME_MAX } from '@scribe/shared/areas';
-import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { EmojiKeyboard, type EmojiKeyboardRef } from '@/components/emoji-keyboard';
 import { Glass } from '@/components/glass';
@@ -13,9 +12,11 @@ import { Press } from '@/components/press';
 import { Hairline, MenuRow, Picture } from '@/components/save/parts';
 import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, uploadCover } from '@/lib/areas';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { countLabel, type AreaRow } from '@/lib/library-logic';
-import { layout, motion } from '@/lib/tokens';
+import { FADE_IN, FADE_OUT, RISE } from '@/lib/motion';
+import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -26,9 +27,6 @@ const HEIGHT = 400;
 const MENU_EMOJI = ['⭐', '📚', '🌿', '🎧', '🍜', '📌'];
 const DELETE_TOAST_MS = 6500;
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
 
 type AreaMenuProps = {
   area: AreaRow;
@@ -96,7 +94,7 @@ export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
     dismissKeyboard();
     onClose();
     if (!userId) return;
-    if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    haptic('removed');
     const result = deleteAreaAndRefile(userId, area);
     void result.done.then((ok) => {
       if (!ok) toast.show({ text: 'Couldn’t delete the Area. Try again.' });
@@ -120,8 +118,8 @@ export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
   return (
     <View accessibilityViewIsModal onAccessibilityEscape={close} style={StyleSheet.absoluteFill}>
       <Animated.View
-        entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-        exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+        entering={reduceMotion ? undefined : FADE_IN}
+        exiting={reduceMotion ? undefined : FADE_OUT}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.62)' }]}>
         <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={StyleSheet.absoluteFill} />
       </Animated.View>

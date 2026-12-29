@@ -7,9 +7,12 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
 import { Thumb } from '@/components/thumb';
+import { SaveLink } from '@/components/zoom-link';
 import { rawName } from '@/lib/capture-logic';
 import { rowMeta, type ItemRow, type SaveRow as Row } from '@/lib/library-logic';
+import { once } from '@/lib/motion';
 import { rowClock } from '@/lib/recorder/recorder-logic';
+import { motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRecorder } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
@@ -75,7 +78,17 @@ function RecordingRow({ item }: { item: ItemRow }) {
  * still on this phone, or ready (PRD 6.4). A ready row opens its save. `hint`: what Scribe offers
  * to do with this save (combine it, link a chat), in the words of the card inside (PRD 10.4).
  */
-export function SaveRow({ row, onRetry, onOpen, hint }: { row: Row; onRetry: () => void; onOpen?: () => void; hint?: string | null }) {
+type SaveRowProps = {
+  row: Row;
+  onRetry: () => void;
+  /** The row opens its save, which grows from the row. `when` is asked at the press (a row that swipes). */
+  open?: { id: string; when?: () => boolean };
+  /** Or the press does something else: the file viewer, the recorder. */
+  onOpen?: () => void;
+  hint?: string | null;
+};
+
+export function SaveRow({ row, onRetry, open, onOpen, hint }: SaveRowProps) {
   const { colors, reduceMotion } = useTheme();
   const { item, kind } = row;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -139,28 +152,30 @@ export function SaveRow({ row, onRetry, onOpen, hint }: { row: Row; onRetry: () 
   }
 
   return (
-    <Animated.View style={settles && !reduceMotion ? { animationName: SETTLE, animationDuration: 500, animationTimingFunction: 'ease-out', animationFillMode: 'both' } : null}>
-      <Press onPress={onOpen} disabled={!onOpen} accessibilityRole="button" testID={`save-${item.id}`} style={frame}>
-        <Thumb item={item} {...THUMB} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={2} style={[strong, { lineHeight: 20 }]}>
-            {item.title ?? rawName(item, zone)}
-          </Text>
-          {item.dek ? (
-            <Text numberOfLines={1} style={{ fontSize: 14, color: colors.t2 }}>
-              {item.dek}
+    <Animated.View style={settles && !reduceMotion ? once(SETTLE, motion.settle.duration) : null}>
+      <SaveLink id={open?.id} when={open?.when}>
+        <Press onPress={onOpen} disabled={!onOpen && !open} accessibilityRole="button" testID={`save-${item.id}`} style={frame}>
+          <Thumb item={item} {...THUMB} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={2} style={[strong, { lineHeight: 20 }]}>
+              {item.title ?? rawName(item, zone)}
             </Text>
-          ) : null}
-          <Text numberOfLines={1} style={meta}>
-            {rowMeta(item, kind, new Date(), zone)}
-          </Text>
-          {hint ? (
-            <Text numberOfLines={1} testID={`save-hint-${item.id}`} style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}>
-              {hint}
+            {item.dek ? (
+              <Text numberOfLines={1} style={{ fontSize: 14, color: colors.t2 }}>
+                {item.dek}
+              </Text>
+            ) : null}
+            <Text numberOfLines={1} style={meta}>
+              {rowMeta(item, kind, new Date(), zone)}
             </Text>
-          ) : null}
-        </View>
-      </Press>
+            {hint ? (
+              <Text numberOfLines={1} testID={`save-hint-${item.id}`} style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}>
+                {hint}
+              </Text>
+            ) : null}
+          </View>
+        </Press>
+      </SaveLink>
     </Animated.View>
   );
 }

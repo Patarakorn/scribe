@@ -1,12 +1,12 @@
 import { Text, View } from 'react-native';
-import Animated, { Easing, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { RecordingDot, Waveform } from '@/components/capture/waveform';
 import { Glass } from '@/components/glass';
 import { Press } from '@/components/press';
 import { useFrame } from '@/lib/frame';
+import { FADE_OUT, RISE } from '@/lib/motion';
 import { pillLabel } from '@/lib/recorder/recorder-logic';
-import { motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRecorder } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
@@ -14,10 +14,6 @@ import { useTheme } from '@/providers/theme';
 /** How much higher the toast and the cards sit while the pill shows, as on the board. */
 export const PILL_LIFT = 54;
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
-const LEAVE = FadeOut.duration(motion.fade.duration);
 
 /**
  * The recording pill (PRD 8.1): shows on every tab while a recording runs with the recorder put
@@ -33,7 +29,7 @@ export function RecordingPill({ lift }: { lift: number }) {
   const label = pillLabel(still, view.clock);
 
   return (
-    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : LEAVE} pointerEvents="box-none" style={{ position: 'absolute', right: 16, bottom: frame.bottom(lift) }}>
+    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : FADE_OUT} pointerEvents="box-none" style={{ position: 'absolute', right: 16, bottom: frame.bottom(lift) }}>
       <Press
         onPress={openRecorder}
         flashRadius={22}

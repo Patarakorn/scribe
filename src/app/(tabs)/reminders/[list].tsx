@@ -1,7 +1,7 @@
 import { isListView, listFor, type ListView, type ReminderRow as Reminder } from '@scribe/shared/reminders';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Text, View } from 'react-native';
-import Animated, { LinearTransition } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
@@ -9,6 +9,7 @@ import { ReminderRow } from '@/components/reminders/reminder-row';
 import { closeOpenRow } from '@/components/swipe-row';
 import { LargeTitle } from '@/components/text';
 import { useFrame } from '@/lib/frame';
+import { REFLOW } from '@/lib/motion';
 import { typography } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRemindersApi } from '@/providers/reminders';
@@ -43,7 +44,7 @@ export default function RemindersList() {
         keyExtractor={(entry) => entry.key}
         onScrollBeginDrag={closeOpenRow}
         showsVerticalScrollIndicator={false}
-        itemLayoutAnimation={reduceMotion ? undefined : LinearTransition.duration(280)}
+        itemLayoutAnimation={reduceMotion ? undefined : REFLOW}
         contentContainerStyle={{ paddingTop: frame.top(112), paddingBottom: frame.bottom(130) }}
         ListHeaderComponent={
           <View style={{ paddingHorizontal: SIDE, paddingBottom: 8 }}>

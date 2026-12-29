@@ -24,10 +24,15 @@ describe('which haptic an event gives', () => {
   it('keeps the system’s own feedback for what the table does not name', () => {
     expect(hapticFor('picked')).toBe('selection');
     expect(hapticFor('refused')).toBe('warning');
+    expect(hapticFor('timerEnded')).toBe('warning');
+    expect(hapticFor('finished')).toBe('success');
+    expect(hapticFor('held')).toBe('light');
+    expect(hapticFor('settled')).toBe('light');
+    expect(hapticFor('removed')).toBe('medium');
   });
 
   it('names every event once', () => {
-    expect([...HAPTIC_EVENTS].sort()).toEqual(['picked', 'refused', 'reminderCompleted', 'reminderCreated', 'saved', 'tick', 'toggle']);
+    expect([...HAPTIC_EVENTS].sort()).toEqual(['finished', 'held', 'picked', 'refused', 'reminderCompleted', 'reminderCreated', 'removed', 'saved', 'settled', 'tick', 'timerEnded', 'toggle']);
   });
 });
 

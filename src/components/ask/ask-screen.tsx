@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Composer } from '@/components/ask/composer';
@@ -29,9 +29,10 @@ import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { locationAccess, requestLocation } from '@/lib/location';
+import { FADE_IN, SETTLE } from '@/lib/motion';
 import { useProfile } from '@/lib/profile';
 import { useOpenSave } from '@/lib/routes';
-import { layout, motion } from '@/lib/tokens';
+import { layout } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -100,7 +101,7 @@ export function AskScreen() {
       if (shouldOpenDrawer(event.translationX, event.velocityX, DRAWER_WIDTH)) scheduleOnRN(openFromPull);
       else
         reveal.set(
-          withSpring(0, { duration: 300, dampingRatio: 1 }, () => {
+          withSpring(0, SETTLE, () => {
             scheduleOnRN(setPulling, false);
           }),
         );
@@ -228,7 +229,7 @@ export function AskScreen() {
                 <Image source={LOGO} accessibilityLabel="Scribe" style={{ width: 72, height: 72, borderRadius: 18, borderCurve: 'continuous' }} />
               </View>
               {greetingReady ? (
-                <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ alignItems: 'center', gap: 4, alignSelf: 'stretch' }}>
+                <Animated.View entering={reduceMotion ? undefined : FADE_IN} style={{ alignItems: 'center', gap: 4, alignSelf: 'stretch' }}>
                   <LargeTitle testID="greeting">Hi, {name}</LargeTitle>
                   <Text style={{ fontSize: 17, color: colors.t3 }}>explore your memory</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 24, paddingHorizontal: 14, minHeight: layout.chip.height }}>
@@ -281,7 +282,7 @@ export function AskScreen() {
 
         <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: layout.composer.side, right: layout.composer.side, bottom: composerBottom }, composerStyle]}>
           {away && hasThread ? (
-            <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ position: 'absolute', top: -(layout.circleButton + 12), alignSelf: 'center' }}>
+            <Animated.View entering={reduceMotion ? undefined : FADE_IN} style={{ position: 'absolute', top: -(layout.circleButton + 12), alignSelf: 'center' }}>
               <CircleButton icon="down" label="Jump to latest" testID="jump-to-latest" onPress={() => thread.current?.toLatest()} />
             </Animated.View>
           ) : null}

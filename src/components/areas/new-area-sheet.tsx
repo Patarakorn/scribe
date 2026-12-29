@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
 import { Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmojiKeyboard, type EmojiKeyboardRef } from '@/components/emoji-keyboard';
@@ -14,7 +14,8 @@ import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
 import { DismissScrollView } from '@/lib/drag-dismiss';
 import { dismissKeyboard } from '@/lib/keyboard';
-import { layout, motion, typography } from '@/lib/tokens';
+import { FADE_IN } from '@/lib/motion';
+import { layout, typography } from '@/lib/tokens';
 import { useCapture, type AreaFormState } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
@@ -100,7 +101,7 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
 
       {picking ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
+          entering={reduceMotion ? undefined : FADE_IN}
           style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, borderRadius: 18, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.08)', padding: 4 }}>
           {choices.map((choice, index) => (
             <Press

@@ -63,7 +63,6 @@ export default function Areas() {
                 key={card.area.id}
                 card={card}
                 width={width}
-                onOpen={() => router.push({ pathname: '/areas/[id]', params: { id: card.area.id } })}
                 onMenu={(anchor) => setMenu({ areaId: card.area.id, anchor })}
               />
             ))
