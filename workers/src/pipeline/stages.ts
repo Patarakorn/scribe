@@ -15,6 +15,7 @@ import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate, shortDate } from '@scribe/shared/dates';
+import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
@@ -47,12 +48,14 @@ type Item = {
   raw_text: string | null;
   context_note: string | null;
   /** `pages` is filled for a combined guide: its sources, which a rewrite keeps. */
-  article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages'] } | null;
+  article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages']; blocks?: Article['blocks']; marks?: Article['marks'] } | null;
   source_line?: string | null;
   view?: string | null;
   view_data?: unknown;
   title: string | null;
   title_edited: boolean;
+  /** The person edited the summary line or the article's words (M12): a rewrite keeps them. */
+  text_edited?: boolean;
   dek: string | null;
   original_path: string | null;
   original_mime: string | null;
@@ -72,7 +75,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -327,6 +330,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
     const title = item.title_edited && item.title ? item.title : result.title;
+    // So do the words they edited (M12): the summary line, and the article's blocks with their marks.
+    const dek = item.text_edited ? item.dek : result.dek;
+    const keptWords = item.text_edited && item.article?.blocks ? { blocks: item.article.blocks, marks: item.article.marks ?? [] } : {};
     const platform = item.source_platform && isLinkPlatform(item.source_platform) ? item.source_platform : 'web';
     const source =
       guide && item.source_line
@@ -336,11 +342,11 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
         : sourceLine(item.type, item.captured_at, timeZone);
     await deps.db.update('items', owned(job), {
       title,
-      dek: result.dek,
+      dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : viewData,
-      article: result.article ? { ...result.article, headline: title, source_line: source, pages } : null,
+      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek) : viewData,
+      article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
     });
 
@@ -402,6 +408,8 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
         ? readLinkRawText(item.raw_text ?? '').segments
         : null;
     const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
+    // Words the person edited are not in what was read, so they are chunked beside it (M12).
+    if (item.text_edited) chunks.push(...chunkText(articleWords(item)).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
     const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];

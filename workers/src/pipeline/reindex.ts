@@ -1,0 +1,39 @@
+// The `reindex` job (M12): the person edited the words of a save, so its chunks are made again
+// and Ask finds the new words. Nothing is written by a model, and the save is never anything but
+// ready while this runs: the edit itself was stored by the `capture` function before the job
+// was queued. If this fails the old chunks stay, and the next edit or rewrite makes them again.
+import type { Runner } from './run';
+import { embed, type Job, loadItem } from './stages';
+import type { PipelineDeps } from './types';
+
+export type ReindexResult = { item_id: string; status: 'ready' | 'failed' | 'skipped' };
+
+const inline: Pick<Runner, 'step'> = { step: (_name, run) => run() };
+
+export async function runReindex(job: Job, getDeps: () => Promise<PipelineDeps>, runner: Pick<Runner, 'step' | 'isStageFailure'> = inline): Promise<ReindexResult> {
+  const stage = <T>(name: string, run: (deps: PipelineDeps) => Promise<T>) => runner.step(name, async () => run(await getDeps()));
+  const close = (status: 'done' | 'failed', detail: string | null) =>
+    stage(status === 'done' ? 'reindex-done' : 'reindex-failed', (deps) => deps.db.update('job_log', { id: job.job_id }, { status, error: detail?.slice(0, 500) ?? null, finished_at: deps.now() }));
+
+  try {
+    const found = await stage('reindex-start', async (deps) => {
+      if (!(await loadItem(job, deps))) return false;
+      await deps.db.update('job_log', { id: job.job_id }, { status: 'running' });
+      return true;
+    });
+    if (!found) return { item_id: job.item_id, status: 'skipped' };
+
+    const embedded = await stage('reindex-embed', (deps) => embed(job, deps, { quiet: true }));
+    if ('skipped' in embedded) return { item_id: job.item_id, status: 'skipped' };
+    if ('failed' in embedded) {
+      await close('failed', embedded.failed);
+      return { item_id: job.item_id, status: 'failed' };
+    }
+    await close('done', null);
+    return { item_id: job.item_id, status: 'ready' };
+  } catch (error) {
+    if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    await close('failed', error instanceof Error ? error.message : 'unknown error');
+    return { item_id: job.item_id, status: 'failed' };
+  }
+}

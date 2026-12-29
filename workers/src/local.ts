@@ -1,6 +1,6 @@
 // The pipeline on this machine, for development and screen tests. There is no queue and no
 // Lambda here: `capture` (in local queue mode) leaves a queued row in job_log (ingest, cover or
-// rewrite, combine or goal, and for a recording segment or retranscribe; `account` leaves one for an
+// rewrite, reindex, combine or goal, and for a recording segment or retranscribe; `account` leaves one for an
 // account to remove), and this loop picks it up and runs the same code the functions run.
 //
 // It refuses any address that is not this machine. By default it uses the stand-in model; set
@@ -21,6 +21,7 @@ import { createRestDb } from './pipeline/rest-db';
 import { sweep, type SweepResult } from './sweeper-core';
 import { loadSegments } from './pipeline/recording';
 import { runRetranscribe } from './pipeline/retranscribe';
+import { runReindex } from './pipeline/reindex';
 import { runRewrite } from './pipeline/rewrite';
 import { runPipeline } from './pipeline/run';
 import { transcribeSegment } from './pipeline/segment';
@@ -28,7 +29,7 @@ import type { PipelineDeps } from './pipeline/types';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 type QueuedJob = { id: string; stage: string; item_id: string | null; area_id: string | null; goal_id: string | null; user_id: string | null };
-const STAGES = ['ingest', 'cover', 'rewrite', 'segment', 'retranscribe', 'combine', 'goal', 'account'] as const;
+const STAGES = ['ingest', 'cover', 'rewrite', 'reindex', 'segment', 'retranscribe', 'combine', 'goal', 'account'] as const;
 
 /**
  * A queued `segment` row here does not say which segment (the queue message does, and there is
@@ -102,6 +103,8 @@ export async function runLocalWorker(
             ? runCombine({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
           : row.stage === 'rewrite'
             ? runRewrite({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
+          : row.stage === 'reindex'
+            ? runReindex({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
             : row.stage === 'retranscribe'
               ? runRetranscribe({ job_id: row.id, item_id: subject, user_id: row.user_id }, getDeps)
               : row.stage === 'segment'

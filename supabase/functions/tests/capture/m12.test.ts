@@ -63,7 +63,8 @@ Deno.test('edit: a transcript line is changed in the kept text', async () => {
   const response = await handleCapture(edit({ lines: [{ index: 1, text: 'Today is Kruskal’s algorithm.' }] }), b.deps);
   assertEquals(response.status, 200);
   assertEquals(b.tables.items[0].raw_text, 'Title: Graphs\n\nTranscript:\n[0:00] Welcome to the lecture.\n[2:15] Today is Kruskal’s algorithm.');
-  assertEquals(b.tables.items[0].text_edited, true);
+  // The transcript is corrected where it is kept. The mark is for the summary line and the article, which this did not touch.
+  assertEquals(b.tables.items[0].text_edited, false);
   assertEquals(b.tables.job_log.filter((row) => row.stage === 'reindex').length, 1);
 });
 

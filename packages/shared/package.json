@@ -26,6 +26,7 @@
     "./openai": "./src/openai.ts",
     "./covers": "./src/covers.ts",
     "./deck": "./src/deck.ts",
+    "./edits": "./src/edits.ts",
     "./fake-deck": "./src/fake-deck.ts",
     "./files": "./src/files.ts",
     "./refile": "./src/refile.ts",

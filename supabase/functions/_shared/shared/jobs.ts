@@ -45,6 +45,16 @@ export const RewriteJob = z.object({
 });
 export type RewriteJob = z.infer<typeof RewriteJob>;
 
+/** Chunks one save again after its words were edited, so Ask finds the new ones (M12). Nothing is written again. */
+export const ReindexJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('reindex'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type ReindexJob = z.infer<typeof ReindexJob>;
+
 /** Transcribes one segment of a recording while it is still being made (PRD 7.3). */
 export const SegmentJob = z.object({
   v: z.literal(JOB_VERSION),
@@ -100,7 +110,7 @@ export const AccountJob = z.object({
 });
 export type AccountJob = z.infer<typeof AccountJob>;
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob, CombineJob, GoalJob, AccountJob]);
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, ReindexJob, SegmentJob, RetranscribeJob, CombineJob, GoalJob, AccountJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };
