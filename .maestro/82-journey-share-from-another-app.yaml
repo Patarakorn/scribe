@@ -2,13 +2,14 @@
 # sheet into the card reliably, so the link is left for Scribe exactly as the card leaves one when
 # it cannot reach the server (the stand-in of flow 56); the real sheet is walked by hand
 # (docs/walkthrough/m9). From there on everything is the real thing.
+# It uses the demo library, which every run fills afresh: flow 56 leaves the same link in `owner`'s.
 appId: com.percemato.scribe
 name: 82-journey-share-from-another-app
 tags:
   - journey
   - links
 ---
-- runFlow: common/sign-in.yaml
+- runFlow: common/sign-in-demo.yaml
 
 - tapOn:
     id: capture-button
@@ -16,7 +17,8 @@ tags:
     id: e2e-share
 - tapOn:
     id: tab-areas
-- tapOn: 'Sports'
+- tapOn:
+    id: area-sports
 - assertNotVisible: 'Three hip openers before you lift.*'
 
 # Scribe comes forward again: the link is sent, read and filed where the card said.
