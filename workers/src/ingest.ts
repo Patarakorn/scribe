@@ -8,6 +8,7 @@
 //   retranscribe  transcribes a recording's segments again and rewrites its page (M6)
 //   combine writes one guide from the saves the person chose to combine (M7)
 //   goal    tags the saves and reminders that were there before a goal was (M7)
+//   account removes a person who asked to delete their account, once the Undo has had its time (M9)
 //
 // A recording's `segment` job never comes here: the dispatcher sends it to the plain segment function.
 //
@@ -23,6 +24,7 @@ import { loadSupabaseConfig } from './config';
 import { markJobDone, type SupabaseConfig } from './job-log';
 import { loadPipeline } from './load-pipeline';
 import { pdfReader } from './pdf/lazy';
+import { runAccount } from './pipeline/account';
 import { runCombine } from './pipeline/combine';
 import { regenerateCover } from './pipeline/cover';
 import { runGoalTag } from './pipeline/goal-tag';
@@ -44,7 +46,8 @@ export type IngestResult =
   | { job_id: string; status: 'done'; finished_at: string }
   | { job_id: string; item_id: string; status: 'ready' | 'failed' | 'skipped' }
   | { job_id: string; area_id: string; status: 'ready' | 'failed' | 'skipped' }
-  | { job_id: string; goal_id: string; status: 'done' | 'failed' | 'skipped' };
+  | { job_id: string; goal_id: string; status: 'done' | 'failed' | 'skipped' }
+  | { job_id: string; user_id: string; status: 'removed' | 'kept' };
 
 // A model or network hiccup gets three tries a few seconds apart. A failure the stage knows is
 // final never reaches here: the stage returns it as a result instead of throwing.
@@ -114,6 +117,15 @@ export function createIngestHandler(deps: IngestDeps) {
           isStageFailure: (error) => error instanceof StepError,
         });
         return { job_id: job.job_id, goal_id: result.goal_id, status: result.status };
+      }
+      case 'account': {
+        // A durable timer, then one step. The step looks at the profile again, so an Undo during the
+        // wait stops it, and it can run twice: the second time there is nothing left to remove.
+        const result = await runAccount(job, deps.loadPipeline, {
+          step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          wait: (name, seconds) => context.wait(name, { seconds }),
+        });
+        return { job_id: job.job_id, ...result };
       }
       case 'segment':
         // Not retried: the dispatcher sends these to the segment function, so one here is a wiring mistake.

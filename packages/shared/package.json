@@ -30,7 +30,9 @@
     "./files": "./src/files.ts",
     "./refile": "./src/refile.ts",
     "./reminder-labels": "./src/reminder-labels.ts",
-    "./reminders": "./src/reminders.ts"
+    "./reminders": "./src/reminders.ts",
+    "./push": "./src/push.ts",
+    "./usage": "./src/usage.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

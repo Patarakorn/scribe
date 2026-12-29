@@ -6,8 +6,11 @@ import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/pro
 import type { AreaRef } from '@scribe/shared/triage';
 
 import type { PdfReader } from '../pdf/pages';
+import type { PushSender } from '../push';
 
 export type Row = Record<string, unknown>;
+
+export type { PushSender };
 /** Every condition must hold. A list means "any of these"; null means "is null"; { lt } means "before" (a row with no value never matches). */
 export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string }>;
 
@@ -24,6 +27,13 @@ export type Db = {
   discard(bucket: string, paths: readonly string[]): Promise<void>;
   /** Calls a database function and returns what it returned. */
   rpc<T = unknown>(name: string, args: Row): Promise<T>;
+  /**
+   * What is directly under a folder of a bucket ('' for the bucket's top). `folder` is true for a
+   * sub-folder. `created_at` is when a file was stored, where the store says.
+   */
+  list(bucket: string, prefix: string): Promise<{ name: string; folder: boolean; created_at?: string }[]>;
+  /** Deletes a person's account, and with it every row of theirs. Someone already gone is not an error. */
+  removeUser(userId: string): Promise<void>;
 };
 
 export type Usage = { model: string; input_tokens: number; output_tokens: number };
@@ -137,6 +147,8 @@ export type PipelineDeps = {
   links: MediaResolver;
   /** Counts and draws a PDF's pages. Without one a PDF is read as text only and never becomes a deck. */
   pdf?: PdfReader;
+  /** Sends alerts to phones. Without one no alert is sent (the local worker, a build with no push). */
+  push?: PushSender;
   /** ISO time. */
   now: () => string;
 };

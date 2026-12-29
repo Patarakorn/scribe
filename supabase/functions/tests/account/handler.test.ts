@@ -32,9 +32,9 @@ Deno.test('account: leave stamps the caller’s account and queues its removal',
   assertEquals(profile(b, USER_A).delete_requested_at, NOW);
   assertEquals(profile(b, USER_B).delete_requested_at ?? null, null);
 
-  // The job row outlives the person it is about, so it names nobody.
+  // The job's row names the person until the worker is about to remove them.
   assertEquals(b.tables.job_log.length, 1);
-  assertEquals([b.tables.job_log[0].stage, b.tables.job_log[0].status, b.tables.job_log[0].user_id], ['account', 'queued', null]);
+  assertEquals([b.tables.job_log[0].stage, b.tables.job_log[0].status, b.tables.job_log[0].user_id], ['account', 'queued', USER_A]);
 
   const sent = b.sqsCalls();
   assertEquals(sent.length, 1);
@@ -68,6 +68,7 @@ Deno.test('account: when the job cannot be queued the account is left as it was'
   const { result, output } = await withConsole(() => handleAccount(call({ action: 'leave' }), b.deps));
   assertEquals(result.status, 503);
   assertEquals(profile(b, USER_A).delete_requested_at ?? null, null);
+  assertEquals(b.tables.job_log.map((row) => row.status), ['failed']);
   assertFalse(output.includes(TOKEN_A));
   assert(output.includes('could not queue'));
 });

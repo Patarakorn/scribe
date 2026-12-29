@@ -2,6 +2,7 @@
 // How a stage is run is the caller's choice: the durable function
 // wraps each one in a checkpointed step and waits with a durable timer; the local worker and
 // the tests run them inline.
+import { alert } from './alert';
 import { firstCovers } from './cover';
 import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
 import { relate } from './relate';
@@ -77,7 +78,13 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
       await runner.wait('settle-wait', first.wait_seconds);
       await stage('settle-late', (deps) => settle(job, deps, understood, true));
     }
-    // The save is ready and filed. A cover for its Area is a bonus: nothing here can fail the save.
+    // The save is ready and filed. Telling the person's phones about a suggested reminder is a
+    // bonus, as is everything after it: nothing here can fail the save.
+    try {
+      await stage('alert', (deps) => alert(job, deps));
+    } catch (error) {
+      if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    }
     try {
       await stage('cover', (deps) => firstCovers(job, deps));
     } catch (error) {

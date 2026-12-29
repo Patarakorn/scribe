@@ -18,6 +18,8 @@ function query(filter: Filter): URLSearchParams {
   return params;
 }
 
+const LIST_PAGE = 1000;
+
 export function createRestDb(config: SupabaseConfig, fetchImpl: typeof fetch = fetch): Db {
   const headers: Record<string, string> = { apikey: config.serviceKey, 'Content-Type': 'application/json' };
   // New keys (sb_secret_...) are not JWTs and go on apikey only; the legacy key is also the Bearer token.
@@ -104,6 +106,34 @@ export function createRestDb(config: SupabaseConfig, fetchImpl: typeof fetch = f
         await response.body?.cancel();
         if (!response.ok) throw new Error(`delete from ${bucket} failed with ${response.status}`);
       }
+    },
+
+    async list(bucket, prefix) {
+      // Storage lists a folder a page at a time. A sub-folder comes back with no id.
+      const found: { name: string; folder: boolean; created_at?: string }[] = [];
+      for (let offset = 0; ; offset += LIST_PAGE) {
+        const response = await fetchImpl(`${config.supabaseUrl}/storage/v1/object/list/${bucket}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ prefix: prefix ? `${prefix}/` : '', limit: LIST_PAGE, offset, sortBy: { column: 'name', order: 'asc' } }),
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw new Error(`list of ${bucket} failed with ${response.status}`);
+        }
+        const page = (await response.json()) as { name: string; id: string | null; created_at?: string | null }[];
+        for (const entry of page) found.push({ name: entry.name, folder: entry.id === null, ...(entry.created_at ? { created_at: entry.created_at } : {}) });
+        if (page.length < LIST_PAGE) return found;
+      }
+    },
+
+    async removeUser(userId) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) throw new Error('delete of a person needs their id');
+      // Auth's admin API reads the server key as a Bearer token, whichever kind of key it is.
+      const response = await fetchImpl(`${config.supabaseUrl}/auth/v1/admin/users/${userId}`, { method: 'DELETE', headers: { ...headers, Authorization: `Bearer ${config.serviceKey}` } });
+      await response.body?.cancel();
+      // Gone already: a second run of the same job, or the sweeper coming after it.
+      if (!response.ok && response.status !== 404) throw new Error(`delete of a person failed with ${response.status}`);
     },
 
     async rpc(name, args) {

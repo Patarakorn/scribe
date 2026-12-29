@@ -463,7 +463,8 @@
   // alone also lets a project key through, and a key is not a person.
   "functions": {
     "pipeline-ping": { "verify_jwt": false },
-    "capture": { "verify_jwt": true }
+    "capture": { "verify_jwt": true },
+    "account": { "verify_jwt": true }
   },
 
   "edge_runtime": {

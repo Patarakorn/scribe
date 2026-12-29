@@ -20,7 +20,9 @@ const { runLocalWorker, runLocalSweep } = await bundleWorker('local.ts');
 if (process.argv.includes('--sweep')) {
   const at = process.argv.indexOf('--now');
   const result = await runLocalSweep({ supabaseUrl: url, serviceKey: secretKey, now: at >= 0 ? new Date(process.argv[at + 1]).toISOString() : undefined });
-  console.log(`local sweeper: audio deleted for ${result.audio_deleted}, closed ${result.closed}, removed ${result.removed}`);
+  console.log(
+    `local sweeper: audio deleted for ${result.audio_deleted}, closed ${result.closed}, removed ${result.removed}; accounts finished ${result.accounts}, purged ${result.purged}, stray files ${result.files}, phones forgotten ${result.devices}`,
+  );
   process.exit(0);
 }
 

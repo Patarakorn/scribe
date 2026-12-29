@@ -45,7 +45,7 @@ describe('the alert for a suggested reminder', () => {
       ],
     });
     const sent: PushMessage[][] = [];
-    const push: PushSender = vi.fn(async (messages) => {
+    const push = vi.fn<PushSender>(async (messages) => {
       sent.push(messages);
       return messages.map((message) => ({ token: message.to, ok: true, gone: false }));
     });
@@ -178,7 +178,7 @@ function library() {
         { id: 'dev-1', user_id: USER, push_token: TOKEN_A, last_used_at: NOW },
         { id: 'dev-9', user_id: OTHER, push_token: null, last_used_at: NOW },
       ],
-      job_log: [{ id: JOB, user_id: null, stage: 'account', status: 'queued' }],
+      job_log: [{ id: JOB, user_id: USER, stage: 'account', status: 'queued' }],
     },
     files,
   );
@@ -205,7 +205,8 @@ describe('deleting an account', () => {
     expect(store.table('items').map((row) => row.id)).toEqual(['theirs']);
     expect(store.table('devices').map((row) => row.id)).toEqual(['dev-9']);
     expect(store.table('profiles').map((row) => row.id)).toEqual([OTHER]);
-    expect(store.table('job_log')[0]).toMatchObject({ id: JOB, status: 'done' });
+    // Its own row let go of the person first, so it is still there as the record that this ran.
+    expect(store.table('job_log')).toEqual([expect.objectContaining({ id: JOB, user_id: null, status: 'done' })]);
   });
 
   it('removes the files before the person, so a run that stops halfway can finish later', async () => {

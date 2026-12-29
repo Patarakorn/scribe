@@ -53,6 +53,7 @@ import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/share
 import { audioDeleteAfter, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
+import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
@@ -353,6 +354,16 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
 
 // ------------------------------------------------------------------ create
 
+/**
+ * The answer to a capture over the day's limit. The row that was just made for it is removed for
+ * good, with the server key and only for its owner, so nothing is left to read, file or show.
+ */
+async function overLimit(context: Context, itemId: string, limit: CaptureLimit): Promise<Response> {
+  const removed = await context.server.remove(`items?id=eq.${itemId}&user_id=eq.${context.userId}`);
+  if (!removed.ok) console.error('could not take back a capture over the limit', { item_id: itemId, status: removed.status });
+  return json({ error: 'limit', limit }, 429);
+}
+
 async function create(context: Context, input: CaptureCreate): Promise<Response> {
   const { user, userId, deps } = context;
   // A link, sent as one or pasted where a chat goes. Its address decides what it is, not the request.
@@ -413,6 +424,12 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   }
   const today = localDate(deps.now(), zone);
 
+  // The day's limit (PRD 14). The save is in already, so a capture sent twice is never counted
+  // twice; a new one over the limit is taken out again before anything reads it.
+  const claim = await context.server.rpc('claim_capture', { p_user_id: userId, p_day: today, p_limit: CAPTURES_PER_DAY });
+  if (!claim.ok) console.error('could not count the capture', { item_id: input.id, status: claim.status });
+  else if (claim.data === false) return await overLimit(context, input.id, 'captures');
+
   const started = deps.now().getTime();
   const triageStarted = performance.now();
   const outcome = await triage(context, { ...input, type }, {
@@ -440,7 +457,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       ? user.insert('reminders', { ...reminder, user_id: userId, status: 'suggested', created_via: 'suggestion', source_item_id: input.id })
       : null,
     result ? user.update(`items?id=eq.${input.id}`, { triage: result }) : null,
-    context.server.rpc('bump_usage', { p_user_id: userId, p_day: today, p_captures: 1 }),
+    null,
     context.server.insert('job_log', {
       id: deps.uuid(),
       user_id: userId,
@@ -939,11 +956,19 @@ async function recordStart(context: Context, input: CaptureRecordStart): Promise
   }
   const profile = profileResult.rows[0] as { timezone?: string } | undefined;
   const zone = knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
-  const [moved] = await Promise.all([
+  const [moved, claim] = await Promise.all([
     profile && profile.timezone !== zone ? user.update(`profiles?id=eq.${userId}`, { timezone: zone }) : null,
-    context.server.rpc('bump_usage', { p_user_id: userId, p_day: localDate(deps.now(), zone), p_captures: 1 }),
+    // A recording is one capture, and none starts once the day has its eight hours (PRD 14).
+    context.server.rpc('claim_recording_start', {
+      p_user_id: userId,
+      p_day: localDate(deps.now(), zone),
+      p_capture_limit: CAPTURES_PER_DAY,
+      p_seconds_limit: RECORDING_SECONDS_PER_DAY,
+    }),
   ]);
   if (moved && !moved.ok) console.error('could not keep the time zone', { status: moved.status });
+  if (!claim.ok) console.error('could not count the recording', { item_id: input.id, status: claim.status });
+  else if (claim.data === 'captures' || claim.data === 'recording') return await overLimit(context, input.id, claim.data);
   return json({ id: input.id, status: 'recording' });
 }
 
@@ -991,15 +1016,18 @@ async function recordSegment(context: Context, input: CaptureRecordSegment): Pro
   const seconds = Math.max(0, Math.round(input.t_end - input.t_start - input.overlap));
   const [queued, counted] = await Promise.all([
     queueJob(context, jobId, 'segment', { item_id: id }, segmentJob(jobId, id, userId, ord)),
-    server.rpc('bump_recording', { p_user_id: userId, p_day: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'), p_seconds: seconds }),
+    server.rpc('count_recording', { p_user_id: userId, p_day: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'), p_seconds: seconds }),
   ]);
   if (!counted.ok) console.error('could not count the recorded seconds', { item_id: id, status: counted.status });
+  // The segment is kept whatever the count says. Once the day has its eight hours the phone is
+  // told, and stops the recording itself with everything it has (PRD 14).
+  const usedUp = counted.ok && typeof counted.data === 'number' && counted.data >= RECORDING_SECONDS_PER_DAY ? { limit: true as const } : {};
   if (!queued) {
     // The audio is safe. The read at Stop transcribes whatever is still missing.
     await server.update(`recording_segments?item_id=eq.${id}&user_id=eq.${userId}&ord=eq.${ord}`, { status: 'failed', error: 'could not be queued' });
-    return json({ id, ord, status: 'failed' });
+    return json({ id, ord, status: 'failed', ...usedUp });
   }
-  return json({ id, ord, status: 'queued' });
+  return json({ id, ord, status: 'queued', ...usedUp });
 }
 
 async function recordStop(context: Context, input: CaptureRecordStop): Promise<Response> {

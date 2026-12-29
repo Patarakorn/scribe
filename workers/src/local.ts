@@ -1,7 +1,7 @@
 // The pipeline on this machine, for development and screen tests. There is no queue and no
 // Lambda here: `capture` (in local queue mode) leaves a queued row in job_log (ingest, cover or
-// rewrite, combine or goal, and for a recording segment or retranscribe), and this loop picks it up and runs the
-// same code the functions run.
+// rewrite, combine or goal, and for a recording segment or retranscribe; `account` leaves one for an
+// account to remove), and this loop picks it up and runs the same code the functions run.
 //
 // It refuses any address that is not this machine. By default it uses the stand-in model; set
 // SCRIBE_AI=openai and OPENAI_API_KEY in your shell to try the real models against local data.
@@ -11,6 +11,7 @@ import { createFakeResolver, createMediaResolver } from './links/media-resolver'
 import { createGuardedFetch } from './links/ssrf';
 import { createSupadata } from './links/supadata';
 import { pdfReader } from './pdf/lazy';
+import { LEAVE_GRACE_SECONDS, runAccount } from './pipeline/account';
 import { createFakeAi } from './pipeline/ai-fake';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { runCombine } from './pipeline/combine';
@@ -27,7 +28,7 @@ import type { PipelineDeps } from './pipeline/types';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 type QueuedJob = { id: string; stage: string; item_id: string | null; area_id: string | null; goal_id: string | null; user_id: string | null };
-const STAGES = ['ingest', 'cover', 'rewrite', 'segment', 'retranscribe', 'combine', 'goal'] as const;
+const STAGES = ['ingest', 'cover', 'rewrite', 'segment', 'retranscribe', 'combine', 'goal', 'account'] as const;
 
 /**
  * A queued `segment` row here does not say which segment (the queue message does, and there is
@@ -44,8 +45,25 @@ async function localSegments(job: { job_id: string; item_id: string; user_id: st
   return { status: `done (${done})` };
 }
 
+/**
+ * A queued `account` row here does not say when the person asked (the queue message does), so
+ * that is read from their profile as the job is picked up. Then it is the same job: it waits
+ * out the Undo and removes the account only if the profile still holds that moment.
+ */
+async function localAccount(job: { job_id: string; user_id: string }, deps: PipelineDeps, graceSeconds: number): Promise<{ status: string }> {
+  const [profile] = await deps.db.select<{ delete_requested_at: string | null }>('profiles', { id: job.user_id }, { columns: 'delete_requested_at', limit: 1 });
+  if (!profile?.delete_requested_at) {
+    await deps.db.update('job_log', { id: job.job_id }, { status: 'done', finished_at: deps.now() });
+    return { status: 'kept' };
+  }
+  return runAccount({ v: 1, kind: 'account', ...job, requested_at: new Date(profile.delete_requested_at).toISOString() }, async () => deps, {
+    step: (_name, run) => run(),
+    wait: () => new Promise((resolve) => setTimeout(resolve, graceSeconds * 1000)),
+  });
+}
+
 export async function runLocalWorker(
-  options: SupabaseConfig & { pollMs?: number; once?: boolean; log?: (line: string) => void; samplePicture?: (prompt: string, index: number) => Promise<Uint8Array>; sampleThumb?: (platform: string) => Promise<Uint8Array | null> },
+  options: SupabaseConfig & { pollMs?: number; once?: boolean; leaveGraceSeconds?: number; log?: (line: string) => void; samplePicture?: (prompt: string, index: number) => Promise<Uint8Array>; sampleThumb?: (platform: string) => Promise<Uint8Array | null> },
 ): Promise<void> {
   const host = new URL(options.supabaseUrl).hostname;
   if (!LOCAL_HOSTS.has(host)) throw new Error(`Refusing to use ${host}: the local worker only talks to this machine.`);
@@ -67,14 +85,16 @@ export async function runLocalWorker(
   const sweep = async () => {
     const queued = await deps.db.select<QueuedJob>('job_log', { stage: STAGES, status: 'queued' }, { columns: 'id,stage,item_id,area_id,goal_id,user_id', limit: 20 });
     for (const row of queued) {
-      const subject = row.stage === 'cover' ? row.area_id : row.stage === 'goal' ? row.goal_id : row.item_id;
+      const subject = row.stage === 'account' ? row.user_id : row.stage === 'cover' ? row.area_id : row.stage === 'goal' ? row.goal_id : row.item_id;
       if (!subject || !row.user_id) continue;
       // Claimed in one statement, so a second worker cannot take the same job.
       if ((await deps.db.update('job_log', { id: row.id, status: 'queued' }, { status: 'running' })) !== 1) continue;
       const started = Date.now();
       const getDeps = async () => deps;
       const work: Promise<{ status: string }> =
-        row.stage === 'cover'
+        row.stage === 'account'
+          ? localAccount({ job_id: row.id, user_id: row.user_id }, deps, options.leaveGraceSeconds ?? LEAVE_GRACE_SECONDS)
+          : row.stage === 'cover'
           ? regenerateCover({ job_id: row.id, area_id: subject, user_id: row.user_id }, deps)
           : row.stage === 'goal'
             ? runGoalTag({ job_id: row.id, goal_id: subject, user_id: row.user_id }, getDeps)

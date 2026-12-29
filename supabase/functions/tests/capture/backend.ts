@@ -162,7 +162,7 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
       const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_limit: number };
       let row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
-      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0, recording_seconds: 0 }));
+      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0 }));
       if ((row.captures as number) >= args.p_limit) return Response.json(false);
       row.captures = (row.captures as number) + 1;
       return Response.json(true);
