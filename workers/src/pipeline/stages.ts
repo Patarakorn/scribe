@@ -21,6 +21,7 @@ import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/share
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
+import { followReminders } from './follow';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -246,7 +247,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     if (!options.again) await deps.db.update('items', owned(job), { status: 'understanding' });
 
     const [areas, goals, profiles, facts, links] = await Promise.all([
-      deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji' }),
+      deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,summary' }),
       deps.db.select<{ id: string; text: string; emoji: string | null }>('goals', { user_id: job.user_id, active: true }, { columns: 'id,text,emoji' }),
       deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
       // What the person told Scribe about themselves, and the AI chats they linked to this save.
@@ -367,7 +368,13 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // A reminder that came from this save belongs to the goal the save helps, unless it has one.
     const goalId = result.goal_ids[0] ?? null;
     if (goalId) await deps.db.update('reminders', { user_id: job.user_id, source_item_id: job.item_id, goal_id: null }, { goal_id: goalId });
-    if (result.reminder && profiles[0]?.settings?.suggestions_on !== false) {
+    // Read again (the note changed, or something was added): a reminder that is still only a
+    // suggestion was made for the save as it read before. It is dropped, and made again below
+    // or not at all (M13). One the person added or dismissed is theirs and stays.
+    if (options.again) await deps.db.remove('reminders', { user_id: job.user_id, source_item_id: job.item_id, status: 'suggested', created_via: 'suggestion', deleted_at: null });
+    // A photo that is a page of a save to come is suggested nothing: that one save gets the suggestion.
+    const [shown] = await deps.db.select<{ hidden_in_areas: boolean | null }>('items', owned(job), { columns: 'hidden_in_areas', limit: 1 });
+    if (result.reminder && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false) {
       const suggested = await deps.db.select('reminders', { user_id: job.user_id, source_item_id: job.item_id }, { columns: 'id', limit: 1 });
       if (suggested.length === 0) {
         await deps.db.insert('reminders', { user_id: job.user_id, ...result.reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
@@ -471,6 +478,8 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
 
   await deps.db.insert('item_areas', targets.map((area) => ({ ...mine, area_id: area.id, assigned_by: 'ai' })), { onConflict: 'item_id,area_id' });
   await deps.db.remove('item_areas', { ...mine, area_id: current.id });
+  // A reminder already added from this save was given the Area it is leaving: it goes along (M13).
+  await followReminders(job, deps, [current.id], targets.map((area) => area.id));
   await deps.db.update('areas', { id: current.id, user_id: job.user_id }, { deleted_at: deps.now() });
   return done;
 }

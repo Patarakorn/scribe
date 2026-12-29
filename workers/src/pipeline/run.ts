@@ -3,6 +3,7 @@
 // wraps each one in a checkpointed step and waits with a durable timer; the local worker and
 // the tests run them inline.
 import { alert } from './alert';
+import { areaSummaries } from './area-summary';
 import { firstCovers } from './cover';
 import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
 import { relate } from './relate';
@@ -93,6 +94,12 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
     // The same goes for looking at what it could be combined with or linked to.
     try {
       await stage('relate', (deps) => relate(job, deps));
+    } catch (error) {
+      if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    }
+    // And for telling each Area it landed in what it now holds (M13).
+    try {
+      await stage('area-summary', (deps) => areaSummaries(job, deps));
     } catch (error) {
       if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     }

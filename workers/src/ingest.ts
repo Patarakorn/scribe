@@ -107,6 +107,8 @@ export function createIngestHandler(deps: IngestDeps) {
       case 'combine': {
         const result = await runCombine(job, deps.loadPipeline, {
           step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          // Photos saved together are combined as soon as they are sent: the guide waits for them to be read.
+          wait: (name, seconds) => context.wait(name, { seconds }),
           isStageFailure: (error) => error instanceof StepError,
         });
         return { job_id: job.job_id, ...result };

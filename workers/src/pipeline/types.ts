@@ -1,5 +1,6 @@
 // What the pipeline needs from the outside world, as small interfaces: a database, a model
 // and a clock. The deployed function gets the real ones; tests and local runs swap them.
+import type { AreaSummaryInput } from '@scribe/shared/area-summary';
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
@@ -123,6 +124,8 @@ export type Ai = {
   matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Notes for one batch of a deck's slides. The answer is checked by normalizeDeckNotes. */
   deckNotes(input: DeckNotesCall): Promise<{ raw: unknown; usage: Usage }>;
+  /** What an Area holds, written again after a save lands in it (M13). The answer is checked by normalizeAreaSummary. */
+  summarizeArea(input: AreaSummaryInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */
   paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };
