@@ -234,6 +234,8 @@ try {
   const app = appBefore ?? (await makeArea('App Notes', '📱'));
   // Somewhere a picture of a restaurant would go by itself, so the note has something to overrule.
   if (!local && !before.some((row) => /food|restaurant|eat|places/i.test(row.name))) await makeArea('Restaurants', '🍽️');
+  // And two Areas besides App Notes, to move a save between.
+  if (!local && (await areaRows()).filter((row) => row.id !== app.id).length < 2) await makeArea('Reading', '📚');
   const areas = await areaRows();
   const fun = byName(areas, 'Fun');
   const school = byName(areas, 'School');
@@ -477,7 +479,11 @@ try {
     await quiet(rest(`reminders?source_item_id=in.(${list})`, { method: 'DELETE', headers: quietly }));
     await quiet(rest(`items?id=in.(${list})`, { method: 'DELETE', headers: quietly }));
   }
-  if (made.areas.length > 0) await quiet(rest(`areas?id=in.(${made.areas.join(',')})`, { method: 'DELETE', headers: quietly }));
+  // The Areas made here, and any the worker made for a save of this run that fitted nowhere.
+  const extra = await areaRows()
+    .then((rows) => rows.filter((row) => !before.some((known) => known.id === row.id)).map((row) => row.id))
+    .catch(() => made.areas);
+  if (extra.length > 0) await quiet(rest(`areas?id=in.(${extra.join(',')})`, { method: 'DELETE', headers: quietly }));
   if (appBefore) await quiet(rest(`areas?id=eq.${appBefore.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ summary: appBefore.summary, summary_edited: appBefore.summary_edited }) }));
   rmSync(work, { recursive: true, force: true });
 }

@@ -181,6 +181,15 @@ export function suggestionMoved(state: ReviewState, moved: MovedResponse): Revie
   return state;
 }
 
+/**
+ * Add was pressed on a suggestion the server had already taken back, because the save was moved
+ * before it was read and the reminder did not fit where it went (M13). The card stops offering it.
+ */
+export function suggestionGone(state: ReviewState, reminderId: string): ReviewState {
+  if (state.reminder?.id !== reminderId) return state;
+  return { ...state, reminder: null, reminderAdded: false };
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

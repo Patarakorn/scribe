@@ -7,7 +7,7 @@ import { summaryPatch } from '@/lib/area-summary-logic';
 import { buildCreate, noteAfterCreate } from '@/lib/capture-logic';
 import { movedRequest } from '@/lib/moved-logic';
 import { newEntry } from '@/lib/outbox-logic';
-import { addReminder, applyCapture, asksContext, reviewSubtitle, startReview, suggestionMoved } from '@/lib/review-logic';
+import { addReminder, applyCapture, asksContext, reviewSubtitle, startReview, suggestionGone, suggestionMoved } from '@/lib/review-logic';
 import { combineOutcome, combineRequest, groupOf, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
@@ -129,6 +129,15 @@ describe('the card’s suggestion after the save was moved', () => {
     expect(suggestionMoved(added, { id: id(1), followed: 0, suggestion: 'dropped', reminder: null })).toBe(added);
     // Another save's move is not this card's business.
     expect(suggestionMoved(card, { id: id(2), followed: 0, suggestion: 'dropped', reminder: null })).toBe(card);
+  });
+
+  it('stops offering a suggestion that was gone when Add was pressed', () => {
+    const pressed = addReminder(card);
+    const after = suggestionGone(pressed, card.reminder!.id);
+    expect(after.reminder).toBeNull();
+    expect(after.reminderAdded).toBe(false);
+    // An answer about a suggestion the card no longer shows changes nothing.
+    expect(suggestionGone(pressed, id(99))).toBe(pressed);
   });
 });
 

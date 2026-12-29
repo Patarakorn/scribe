@@ -222,11 +222,19 @@ export async function removeSaves(userId: string, itemIds: readonly string[]): P
 
 /** Add on the review card: the suggestion becomes a real reminder. */
 export async function acceptReminder(reminderId: string): Promise<boolean> {
-  // A suggestion can be made again while its card is up (M13): one that is gone is not "added".
+  return (await acceptSuggestion(reminderId)) === 'added';
+}
+
+/**
+ * Adds a suggested reminder, and says which way it went. A suggestion can be made again or dropped
+ * while its card is up (M13): `gone` is one that is no longer there to add.
+ */
+export async function acceptSuggestion(reminderId: string): Promise<'added' | 'gone' | 'failed'> {
   const { data, error } = await supabase.from('reminders').update({ status: 'open' }).eq('id', reminderId).select('id');
-  const ok = !error && (data?.length ?? 0) > 0;
-  if (ok) void inheritAreas(reminderId);
-  return ok;
+  if (error) return 'failed';
+  if ((data?.length ?? 0) === 0) return 'gone';
+  void inheritAreas(reminderId);
+  return 'added';
 }
 
 /**

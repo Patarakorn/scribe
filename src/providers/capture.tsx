@@ -16,7 +16,7 @@ import { haptic } from '@/lib/haptics';
 import { prepareDocument, prepareImage } from '@/lib/image';
 import { dismissKeyboard } from '@/lib/keyboard';
 import {
-  acceptReminder,
+  acceptSuggestion,
   changeLibrary,
   createArea,
   deleteArea,
@@ -53,6 +53,7 @@ import {
   savedToast,
   settlePlan,
   startReview,
+  suggestionGone,
   suggestionMoved,
   toggleArea,
   wentOffline,
@@ -630,8 +631,11 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     if (!review?.reminder || review.reminderAdded) return;
     const reminderId = review.reminder.id;
     setReview(holdReview(addReminder(review)));
-    void acceptReminder(reminderId).then((ok) => {
-      if (!ok) toastRef.current.show({ text: 'Couldn’t add the reminder. Try again.' });
+    void acceptSuggestion(reminderId).then((outcome) => {
+      if (outcome === 'added') return;
+      // Moved before it was read, and the reminder did not fit where it went (M13): it is not there to add.
+      if (outcome === 'gone') setReview((current) => (current ? suggestionGone(current, reminderId) : current));
+      toastRef.current.show({ text: outcome === 'gone' ? 'That reminder no longer fits where this save is.' : 'Couldn’t add the reminder. Try again.' });
     });
   };
 
