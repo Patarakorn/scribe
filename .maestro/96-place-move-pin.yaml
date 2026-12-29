@@ -1,0 +1,49 @@
+appId: com.percemato.scribe
+name: 96-place-move-pin
+tags:
+  - areas
+---
+# Move pin asks Apple Maps for the place, so this flow needs the simulator to reach the network.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: places-button
+- assertVisible:
+    id: places-screen
+- tapOn: 'Fun'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 2 places'
+- tapOn: 'Sanders Theatre.*'
+- assertVisible:
+    id: place-card-name
+    text: 'Sanders Theatre'
+
+# Move pin, from the three dots (M11): the search starts from the place's own words.
+- tapOn:
+    id: place-card-more
+- tapOn:
+    id: place-edit-move
+- assertVisible:
+    id: place-edit-search
+    text: 'Sanders Theatre, Cambridge'
+- assertVisible: 'Search for the place, then choose where its pin belongs.'
+- tapOn:
+    id: place-edit-search-go
+- extendedWaitUntil:
+    visible:
+      id: place-edit-hit-1
+    timeout: 20000
+# The first answer is the theatre itself, a few metres from where the pin was: the pin goes there.
+- tapOn:
+    id: place-edit-hit-1
+- assertVisible: 'Pin moved'
+- assertNotVisible:
+    id: place-edit-sheet
+- assertVisible:
+    id: place-card-name
+    text: 'Sanders Theatre'
+- tapOn:
+    id: place-card-close
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 2 places'

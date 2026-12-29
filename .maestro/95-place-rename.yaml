@@ -1,0 +1,73 @@
+appId: com.percemato.scribe
+name: 95-place-rename
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-${ID_ITEM_TOKYO1}
+- assertVisible:
+    id: map-view
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+
+# Rename, from the three dots on the place's card (M11). The card and the row take the new name at once.
+- tapOn:
+    id: place-row-5
+- assertVisible:
+    id: place-card-name
+    text: 'Kissa Lune'
+- tapOn:
+    id: place-card-more
+- tapOn:
+    id: place-edit-rename
+- assertVisible:
+    id: place-edit-name
+- inputText: ' Jimbocho'
+- tapOn:
+    id: place-edit-save
+- assertNotVisible:
+    id: place-edit-sheet
+- assertVisible:
+    id: place-card-name
+    text: 'Kissa Lune Jimbocho'
+
+# And back to the name it had, so the library is left as it was found.
+- tapOn:
+    id: place-card-more
+- tapOn:
+    id: place-edit-rename
+- eraseText: 9
+- tapOn:
+    id: place-edit-save
+- assertVisible:
+    id: place-card-name
+    text: 'Kissa Lune'
+- tapOn:
+    id: place-card-close
+- assertVisible:
+    id: place-row-5
+    text: 'Kissa Lune, Jimbocho'
+
+# A place that is not on the map yet opens the same choices from its row, with "Place on map".
+- scrollUntilVisible:
+    element: 'Not on the map yet'
+    direction: DOWN
+    speed: 80
+- tapOn:
+    id: place-lost-edit-6
+- assertVisible:
+    id: place-edit-sheet
+- assertVisible: 'A standing soba stall'
+- assertVisible: 'Rename'
+- assertVisible: 'Place on map'
+- assertVisible: 'Remove from map'
+# A tap above the sheet closes it.
+- tapOn:
+    point: 50%, 12%
+- assertNotVisible:
+    id: place-edit-sheet

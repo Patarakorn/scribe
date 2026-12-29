@@ -1,0 +1,73 @@
+appId: com.percemato.scribe
+name: 94-place-remove-undo
+tags:
+  - areas
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: places-button
+- assertVisible:
+    id: places-screen
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+- assertVisible:
+    id: place-row-2
+    text: 'Tsukemen Roku, Shinjuku, west exit'
+
+# The three dots on a place's card: rename, move pin, remove from map (M11).
+- tapOn:
+    id: place-row-2
+- assertVisible:
+    id: place-card-name
+    text: 'Tsukemen Roku'
+- tapOn:
+    id: place-card-more
+- assertVisible:
+    id: place-edit-sheet
+- assertVisible: 'Rename'
+- assertVisible: 'Move pin'
+- tapOn:
+    id: place-edit-remove
+
+# The place leaves the map and the list at once, its card closes, and Undo brings it back.
+- assertVisible: 'Removed from the map'
+- assertNotVisible:
+    id: place-card
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 15 places'
+# The next place moves up into its row. (The toast names the place, so its name is still on screen.)
+- assertVisible:
+    id: place-row-2
+    text: 'Yakitori Sumi, Ebisu'
+- tapOn: 'Undo'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+- assertVisible:
+    id: place-row-2
+    text: 'Tsukemen Roku, Shinjuku, west exit'
+
+# A row swipes left to Remove. Undo puts the place back.
+- swipe:
+    from:
+      id: place-row-2
+    direction: LEFT
+- tapOn:
+    id: place-swipe-2-action
+- assertVisible: 'Removed from the map'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 15 places'
+- tapOn: 'Undo'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+- assertVisible:
+    id: place-row-2
+    text: 'Tsukemen Roku, Shinjuku, west exit'
