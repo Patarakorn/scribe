@@ -104,6 +104,12 @@ describe('what Save sends', () => {
     const state = without(withContext(startCompose([photo(1), photo(2)]), 'Shared'), 'p1');
     expect(composePlan(state)).toEqual({ mode: 'single', context: null, saves: [{ key: 'p2', note: 'Shared' }] });
   });
+
+  it('the one photo left keeps the note written under it', () => {
+    const noted = withNote(startCompose([photo(1), photo(2)]), 'p2', 'The gate');
+    expect(composePlan(without(noted, 'p1')).saves).toEqual([{ key: 'p2', note: 'The gate' }]);
+    expect(composePlan(without(withContext(noted, 'For the trip'), 'p1')).saves).toEqual([{ key: 'p2', note: 'For the trip\nThe gate' }]);
+  });
 });
 
 describe('what the sheet says', () => {

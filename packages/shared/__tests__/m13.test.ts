@@ -260,6 +260,15 @@ describe('the stand-in model and a note', () => {
     expect(read.new_area?.name).toBe('App Screenshots');
   });
 
+  it('names a save made of photos after what the first one says, not after the note beside it', () => {
+    const rawText = combinedRawText([
+      { label: 'Screenshot: Hot pot night groceries', text: 'Hot pot night\nSaturday at mine, 7 PM', note: 'Shopping for the party' },
+      { label: 'Screenshot: Trivia night at The Sinclair', text: 'Trivia night at The Sinclair', note: null },
+    ]);
+    const guide = fakeUnderstandRaw({ type: 'document', rawText, width: null, height: null, areas: AREAS, today: TODAY, combined: 2 }) as { title: string };
+    expect(guide.title).toBe('Hot pot night, in one place');
+  });
+
   it('the full read suggests a reminder only where the person left the save', () => {
     const base = { type: 'screenshot' as const, rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY };
     expect((fakeUnderstandRaw({ ...base, filed: ['Fun'] }) as { reminder: unknown }).reminder).not.toBeNull();

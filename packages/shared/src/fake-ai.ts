@@ -296,7 +296,8 @@ function combinedAnswer(input: FakeUnderstandInput): unknown {
     ...empty,
     areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key),
     new_area: answer.areas.some((entry) => entry.confidence >= 0.6) ? null : answer.new_area,
-    title: pm ? 'Your PM interview guide, in one place' : `${firstClause(paragraphs[0] ?? 'Notes')}, in one place`,
+    // (Named after what the first source says, not after the note the person wrote beside it.)
+    title: pm ? 'Your PM interview guide, in one place' : `${firstClause(paragraphs.find((part) => !part.startsWith('The person’s note on this one:')) ?? paragraphs[0] ?? 'Notes')}, in one place`,
     dek: `${input.combined} saves about the same thing, merged.`,
     kicker: 'Guide',
     view: 'article',

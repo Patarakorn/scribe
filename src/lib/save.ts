@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
-import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
+import { changeLibrary, fileItem, onMoved, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
 import { deleteAudioFiles } from '@/lib/profile';
@@ -247,6 +247,12 @@ export async function setSaveAreas(userId: string, itemId: string, areaIds: read
   await supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
   return true;
 }
+
+// A moved save's suggested reminder is made again or dropped by the server (M13). A page that has the
+// save open reads it again, so it never offers a suggestion that is no longer there.
+onMoved((moved) => {
+  if (moved.suggestion === 'replaced' || moved.suggestion === 'dropped') void queryClient.invalidateQueries({ queryKey: saveKey(moved.id) });
+});
 
 // ---------------------------------------------------------------- delete
 

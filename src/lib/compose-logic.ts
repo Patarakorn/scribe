@@ -56,7 +56,9 @@ export type ComposePlan = { mode: 'single' | 'separate' | 'together'; context: s
 
 export function composePlan(state: ComposeState): ComposePlan {
   const context = state.context.trim() || null;
-  if (state.attachments.length <= 1) return { mode: 'single', context: null, saves: state.attachments.map((entry) => ({ key: entry.key, note: context })) };
+  // The last photo left keeps the line written under it while the others were still there.
+  const only = (entry: ComposeAttachment) => clip([context, entry.note.trim()].filter(Boolean).join('\n')) || null;
+  if (state.attachments.length <= 1) return { mode: 'single', context: null, saves: state.attachments.map((entry) => ({ key: entry.key, note: only(entry) })) };
   const saves = state.attachments.map((entry) => ({ key: entry.key, note: entry.note.trim() || null }));
   return context ? { mode: 'together', context, saves } : { mode: 'separate', context: null, saves };
 }
