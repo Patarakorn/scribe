@@ -77,7 +77,6 @@ function FactRow({ fact, onEdit, onRemove }: { fact: MemoryLine; onEdit: (text: 
       {draft === null ? (
         <Press
           onPress={() => setDraft(fact.text)}
-          flashRadius={10}
           accessibilityRole="button"
           accessibilityLabel={fact.text}
           accessibilityHint="Edit this line"
@@ -186,7 +185,6 @@ export function Goals() {
             <SwipeRow key={goal.id} label="Delete" surface={colors.s1} onAction={() => remove(goal.id)} testID={`swipe-${goal.id}`}>
               <ZoomLink href={{ pathname: '/profile/goal/[id]', params: { id: goal.id } }} when={rowOpens}>
                 <Press
-                  flashRadius={0}
                   accessibilityRole="button"
                   accessibilityLabel={`${goal.text}, ${count} linked`}
                   testID={`goal-${goal.id}`}

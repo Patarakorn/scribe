@@ -1,15 +1,15 @@
 import { useState, type Ref } from 'react';
 import { Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type StyleProp, type View, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { haptic as feel, type HapticEvent } from '@/lib/haptics';
-import { flashTiming, PRESS_EASING, transition } from '@/lib/motion';
+import { PRESS_EASING, transition } from '@/lib/motion';
 import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-/** The flash of a control that draws no shape of its own, such as words alone. */
-const PLAIN_RADIUS = 12;
+/** How far a pressed control dims. Enough to see on words alone, not so much that a card blinks. */
+const PRESSED_OPACITY = 0.62;
 
 export type PressProps = Omit<PressableProps, 'style' | 'children' | 'ref'> & {
   style?: StyleProp<ViewStyle>;
@@ -20,35 +20,28 @@ export type PressProps = Omit<PressableProps, 'style' | 'children' | 'ref'> & {
    */
   haptic?: boolean | HapticEvent;
   /**
-   * The corner radius of the white flash. It follows the `borderRadius` in `style`;
-   * set this when the shape comes from a child, such as a glass circle.
-   */
-  flashRadius?: number;
-  /**
-   * The control reacts to touch by itself, so the flash and the scale are left out. Only for
-   * interactive Liquid Glass, which swells and lights up under the finger; a second flash on top
-   * of it shows as a ring inside the glass.
+   * The control reacts to touch by itself, so the dim and the scale are left out. Only for
+   * interactive Liquid Glass, which swells and lights up under the finger.
    */
   ownFeedback?: boolean;
   ref?: Ref<View>;
 };
 
 /**
- * The app's press feedback: a white flash and a scale to 0.955, 160 ms with a small overshoot.
- * Feedback starts on touch down. With Reduce Motion the scale is dropped and the flash stays.
+ * The app's press feedback: the control dims and scales to 0.955, 160 ms with a small overshoot.
+ * Feedback starts on touch down. With Reduce Motion the scale is dropped and the dim stays: a
+ * change of brightness that says the touch was felt, with nothing moving.
  *
- * The flash is a layer inside the control, not a filter on it: a filter on an ancestor makes iOS
- * flatten the layer, and a glass child would lose its backdrop.
+ * Until M10 this was a white flash laid over the control. On words alone and on wide cards it
+ * showed as a pale block that was not part of the design, so it went (docs/DEVIATIONS.md, M10).
  */
-export function Press({ style, children, haptic = false, flashRadius, ownFeedback = false, onPressIn, onPressOut, onPress, disabled, ref, ...rest }: PressProps) {
+export function Press({ style, children, haptic = false, ownFeedback = false, onPressIn, onPressOut, onPress, disabled, ref, ...rest }: PressProps) {
   const { reduceMotion } = useTheme();
   const [pressed, setPressed] = useState(false);
   const active = pressed && !disabled && !ownFeedback;
-
-  const flash = useSharedValue(0);
-  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.get() }));
-  const shape = StyleSheet.flatten(style);
-  const radius = flashRadius ?? (typeof shape?.borderRadius === 'number' ? shape.borderRadius : PLAIN_RADIUS);
+  // A control that is already faint (a button that is off) dims from there.
+  const own = StyleSheet.flatten(style)?.opacity;
+  const resting = typeof own === 'number' ? own : 1;
 
   return (
     <AnimatedPressable
@@ -58,18 +51,10 @@ export function Press({ style, children, haptic = false, flashRadius, ownFeedbac
       pressRetentionOffset={12}
       onPressIn={(event: GestureResponderEvent) => {
         setPressed(true);
-        flash.set(withTiming(motion.flash.opacity, flashTiming(motion.flash.in)));
         onPressIn?.(event);
       }}
       onPressOut={(event: GestureResponderEvent) => {
         setPressed(false);
-        // It reaches full strength first, so a tap shorter than the way up still shows.
-        flash.set(
-          withSequence(
-            withTiming(motion.flash.opacity, flashTiming(motion.flash.in)),
-            withTiming(0, flashTiming(motion.flash.out)),
-          ),
-        );
         onPressOut?.(event);
       }}
       onPress={(event: GestureResponderEvent) => {
@@ -79,18 +64,14 @@ export function Press({ style, children, haptic = false, flashRadius, ownFeedbac
       style={[
         style,
         {
+          opacity: active ? resting * PRESSED_OPACITY : resting,
           transform: [{ scale: active && !reduceMotion ? motion.press.scale : 1 }],
-          ...transition('transform', motion.press.duration, reduceMotion, PRESS_EASING),
+          // The dim is feedback, not motion: it stays with Reduce Motion, and is at once then.
+          ...transition(['transform', 'opacity'], motion.press.duration, reduceMotion, PRESS_EASING),
         },
       ]}
       {...rest}>
       {children}
-      {ownFeedback ? null : (
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: '#ffffff', borderRadius: radius, borderCurve: shape?.borderCurve }, flashStyle]}
-        />
-      )}
     </AnimatedPressable>
   );
 }

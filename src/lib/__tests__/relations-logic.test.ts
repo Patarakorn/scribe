@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyChange, areaCards, areaRows, EMPTY_LIBRARY, fileRows, type AreaRow, type ItemRow, type Library } from '@/lib/library-logic';
-import { combiningGuide, guideOf, linkedChats, orderRelated, proposalFor, rowHint, setRelationStatus, type RelationRow } from '@/lib/relations-logic';
+import { combiningGuide, guideOf, linkedChats, orderRelated, proposalFor, proposalSaves, rowHint, setRelationStatus, type RelationRow } from '@/lib/relations-logic';
 
 const ZONE = 'America/New_York';
 const area = (id: string): AreaRow => ({ id, name: id[0].toUpperCase() + id.slice(1), emoji: '💼', cover_style: 'painting', cover_path: null, cover_status: 'none', cover_focus: null, cover_alternates: [], created_by: 'user', sort: 0, created_at: '2026-12-01T00:00:00.000Z' });
@@ -53,7 +53,8 @@ describe('proposalFor', () => {
       reason: 'Same topic as your class notes and handwritten page',
       cta: 'Combine',
     });
-    expect(proposalFor(trio, 'notes', ZONE)).toBeNull();
+    // The same offer is on the other saves of the group (M10); only the asking save's row says so.
+    expect(proposalFor(trio, 'notes', ZONE)?.itemId).toBe('page');
   });
 
   it('offers the link on the save and, in other words, on the chat', () => {
@@ -165,5 +166,23 @@ describe('live changes', () => {
   it('keeps a save’s hidden flag when its row changes', () => {
     const next = applyChange(trio, { table: 'items', eventType: 'UPDATE', new: { id: 'page', type: 'photo', status: 'ready', captured_at: '2026-12-03T17:00:00.000Z', hidden_in_areas: true }, old: {} });
     expect(next.items.find((entry) => entry.id === 'page')?.hidden_in_areas).toBe(true);
+  });
+});
+
+describe('the combine card says which saves it means (M10)', () => {
+  it('is offered on every save of the group, as the same offer', () => {
+    const asked = proposalFor(trio, 'page', ZONE)!;
+    expect(proposalFor(trio, 'notes', ZONE)).toEqual(asked);
+    expect(proposalFor(trio, 'guide-doc', ZONE)).toEqual(asked);
+  });
+  it('names the other saves, oldest first, leaving out the one being read', () => {
+    const asked = proposalFor(trio, 'page', ZONE)!;
+    expect(proposalSaves(trio, asked, 'page').map((entry) => entry.id)).toEqual(['guide-doc', 'notes']);
+    expect(proposalSaves(trio, asked, 'notes').map((entry) => entry.id)).toEqual(['guide-doc', 'page']);
+  });
+  it('names the chat on the save, and the save on the chat', () => {
+    const link = proposalFor(trio, 'video', ZONE)!;
+    expect(proposalSaves(trio, link, 'video').map((entry) => entry.id)).toEqual(['chat']);
+    expect(proposalSaves(trio, link, 'chat').map((entry) => entry.id)).toEqual(['video']);
   });
 });

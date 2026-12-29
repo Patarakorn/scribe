@@ -1,0 +1,77 @@
+appId: com.percemato.scribe
+name: 92-profile-name-and-audio
+tags:
+  - profile
+  - recording
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+
+# The name is changed where it is read: a tap turns it into a field (M10).
+- tapOn:
+    id: profile-name
+- assertVisible:
+    id: profile-name-input
+- inputText: ' Jr'
+- pressKey: Enter
+- assertNotVisible:
+    id: profile-name-input
+- assertVisible:
+    id: profile-name
+    text: '.* Jr'
+- assertVisible:
+    id: profile-picture
+
+# Audio is kept unless this switch says otherwise.
+- scrollUntilVisible:
+    element:
+      id: keep-audio
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- assertVisible: 'You can play a recording back and transcribe it again at any time.'
+- tapOn:
+    id: keep-audio
+- assertVisible: 'Audio now goes after 7 days'
+- assertVisible: 'Audio is deleted 7 days after a recording ends. The transcript is always kept.'
+
+# Off: a recording names the day its audio goes.
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-school
+- tapOn:
+    id: save-${ID_ITEM_LECREC}
+- assertVisible:
+    id: audio-bar
+- assertVisible: 'Audio is deleted on .*'
+- assertNotVisible:
+    id: delete-audio
+
+# On again: it is kept, and can be deleted by hand after a question.
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: keep-audio
+- assertVisible: 'You can play a recording back and transcribe it again at any time.'
+- tapOn:
+    id: tab-areas
+- assertNotVisible: 'Audio is deleted on .*'
+- tapOn:
+    id: delete-audio
+- assertVisible: 'Delete this recording’s audio\?'
+- assertVisible: 'The transcript stays. The audio cannot be brought back.'
+- tapOn: 'Cancel'
+- assertVisible:
+    id: audio-bar
+
+# The name is still the new one after the app starts again.
+- stopApp
+- launchApp
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: profile-name
+    text: '.* Jr'

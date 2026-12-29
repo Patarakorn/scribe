@@ -63,7 +63,6 @@ export function NearMeButton({ on, busy, onPress }: { on: boolean; busy: boolean
     <Press
       haptic
       onPress={onPress}
-      flashRadius={HEIGHT / 2}
       ownFeedback={liquid}
       accessibilityRole="button"
       accessibilityLabel="Near me"

@@ -5,6 +5,8 @@ import {
   checklistCount,
   chipsFor,
   composerAction,
+  composerRows,
+  showsNewChat,
   contextDoneLabel,
   hasChip,
   mediaClock,
@@ -258,5 +260,33 @@ describe('the saves offered in Add context', () => {
   it('leave out a save that is still being read or has no title', () => {
     const items = [item('reading', 'processing', '2026-12-26T10:00:00Z'), item('untitled', 'ready', '2026-12-26T09:00:00Z', null), item('ready', 'ready', '2026-12-20T09:00:00Z')];
     expect(recentSaves(items, 2).map((save) => save.id)).toEqual(['ready']);
+  });
+});
+
+describe('the composer on two rows (M10)', () => {
+  const ONE_LINE = 44;
+  it('stays on one row while the question fits a line', () => {
+    expect(composerRows('one', ONE_LINE, 'short')).toBe('one');
+  });
+  it('gives the question the full width once it wraps', () => {
+    expect(composerRows('one', ONE_LINE + 22, 'a question long enough to wrap onto a second line')).toBe('two');
+  });
+  it('stays on two rows while there is text, so the wider field cannot flip it back', () => {
+    expect(composerRows('two', ONE_LINE, 'a question long enough to wrap')).toBe('two');
+  });
+  it('goes back to one row when the field is emptied, whatever height was last measured', () => {
+    expect(composerRows('two', ONE_LINE + 44, '')).toBe('one');
+    expect(composerRows('two', ONE_LINE + 44, '   ')).toBe('one');
+  });
+});
+
+describe('the new-chat button (M10)', () => {
+  it('is not there on an empty Ask', () => {
+    expect(showsNewChat({ hasThread: false, draft: '', chips: 0 })).toBe(false);
+  });
+  it('is there in a conversation, and when something is typed or attached', () => {
+    expect(showsNewChat({ hasThread: true, draft: '', chips: 0 })).toBe(true);
+    expect(showsNewChat({ hasThread: false, draft: 'where', chips: 0 })).toBe(true);
+    expect(showsNewChat({ hasThread: false, draft: '', chips: 1 })).toBe(true);
   });
 });

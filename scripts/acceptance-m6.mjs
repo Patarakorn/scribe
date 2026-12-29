@@ -252,7 +252,7 @@ try {
   check(count?.status === 'ready', `the recording is read (${count?.status ?? 'missing'}${count?.error ? `: ${count.error}` : ''})`);
   check(count?.recovered_seconds === length, `it says how far it was recovered: ${count?.recovered_seconds} of ${length} seconds`);
   check(count?.view === 'transcript' && Array.isArray(count?.view_data?.chapters), `it opens as a transcript (${count?.view})`);
-  check(Boolean(count?.audio_delete_after) && Math.abs(Date.parse(count.audio_delete_after) - Date.now() - 7 * 86_400_000) < 3_600_000, 'its audio is kept for seven days');
+  check(count?.audio_delete_after == null && count?.audio_deleted_at == null, 'its audio is kept, with no day to go');
   const countLines = linesOf(count?.raw_text);
   check(countLines.length >= 3, `the transcript has timed lines (${countLines.length})`);
   if (local) {

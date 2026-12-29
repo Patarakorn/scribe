@@ -1,0 +1,31 @@
+appId: com.percemato.scribe
+name: 91-saved-toast
+tags:
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+# After the review card closes, a line says where the save went, and View goes to it (M10): to the
+# save once Scribe has read it, to its Area until then. Either way its words are on the screen.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Study for the algorithms final on Monday'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 10000
+- tapOn:
+    id: review-done
+- assertVisible: 'Saved to .*School'
+- tapOn: 'View'
+- extendedWaitUntil:
+    visible: 'Study for the algorithms final on Monday.*'
+    timeout: 20000
+- assertNotVisible: 'explore your memory'

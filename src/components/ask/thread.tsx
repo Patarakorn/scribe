@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, type ComponentRef, type Ref } from 'react';
-import { ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { KeyboardChatScrollView, type KeyboardChatScrollViewRef } from 'react-native-keyboard-controller';
 
 import { AnswerActions } from '@/components/ask/answer-actions';
 import { AnswerCard } from '@/components/ask/cards/answer-card';
@@ -103,15 +104,17 @@ type ThreadProps = Omit<AnswerProps, 'turn' | 'noted'> & {
   /** Room for the top bar and for the composer, which float over the thread. */
   top: number;
   bottom: number;
+  /** What sits between the keyboard's top and the place the composer rests: the keyboard lifts the thread by its height less this. */
+  keyboardOffset: number;
   notRight: readonly string[];
   /** The person has scrolled away from the end of the thread. */
   onAway: (away: boolean) => void;
 };
 
 /** The conversation: questions on the right, answers across the width, newest at the bottom. */
-export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...actions }: ThreadProps) {
+export function Thread({ ref, turns, opening, top, bottom, keyboardOffset, notRight, onAway, ...actions }: ThreadProps) {
   const { reduceMotion } = useTheme();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scroll = useRef<KeyboardChatScrollViewRef>(null);
   const following = useRef(false);
   const away = useRef(false);
 
@@ -136,14 +139,16 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
     if (opening) following.current = true;
   }, [opening]);
 
-  // The keyboard coming up shortens the thread; what was being read at the end stays in view.
+  // The composer growing a row shortens the thread; what was being read at the end stays in view.
+  // (The keyboard is not handled here: the scroll view below follows it frame by frame.)
   useEffect(() => {
     if (following.current) scroll.current?.scrollToEnd({ animated: !reduceMotion });
   }, [bottom, reduceMotion]);
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const gap = contentSize.height - contentOffset.y - layoutMeasurement.height;
+    const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent;
+    // With the keyboard up the end of the thread is higher by the room made for it.
+    const gap = contentSize.height + (contentInset?.bottom ?? 0) - contentOffset.y - layoutMeasurement.height;
     following.current = gap < FOLLOW_WITHIN;
     const isAway = gap > AWAY_BEYOND;
     if (isAway !== away.current) {
@@ -153,8 +158,13 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
   };
 
   return (
-    <ScrollView
+    // The thread makes room for the keyboard on the keyboard's own frames (M10). It used to be
+    // given the keyboard's height once it had moved, and then scrolled to its end: on the way
+    // down that showed as the thread dropping and bouncing back while the composer slid.
+    <KeyboardChatScrollView
       ref={scroll}
+      offset={keyboardOffset}
+      keyboardLiftBehavior="whenAtEnd"
       onScroll={onScroll}
       scrollEventThrottle={48}
       onContentSizeChange={() => {
@@ -176,6 +186,6 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
       {turns.map((turn) =>
         turn.role === 'user' ? <Question key={turn.id} turn={turn} /> : <Answer key={turn.id} turn={turn} noted={notRight.includes(turn.id)} {...actions} />,
       )}
-    </ScrollView>
+    </KeyboardChatScrollView>
   );
 }

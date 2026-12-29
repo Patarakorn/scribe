@@ -2,11 +2,11 @@ import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
 import { limitMessage } from '@scribe/shared/usage';
 import * as Crypto from 'expo-crypto';
-import { usePathname } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { batchDismissAfter, batchNoun, removedMessage, type BatchNoun } from '@/lib/batch-logic';
+import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
@@ -47,6 +47,8 @@ import {
   dismissAfter,
   holdReview,
   reminderEdited,
+  READY,
+  savedToast,
   settlePlan,
   startReview,
   toggleArea,
@@ -55,6 +57,7 @@ import {
   type ReviewState,
   type SettlePlan,
 } from '@/lib/review-logic';
+import { savePath } from '@/lib/routes';
 import { useAuth } from '@/providers/auth';
 import { useToast } from '@/providers/toast';
 
@@ -85,7 +88,8 @@ type CaptureApi = {
   /** False until the library has been read once, from the phone or the server. */
   libraryReady: boolean;
   libraryFailed: boolean;
-  reloadLibrary: () => void;
+  /** Reads the library again. Settles when it has, whether or not it worked. */
+  reloadLibrary: () => Promise<void>;
   waiting: WaitingItem[];
 
   sheetOpen: boolean;
@@ -164,6 +168,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   // Callbacks registered once (the outbox, timers) read the latest values through these.
   const toastRef = useRef(toast);
   const pendingNotes = useRef(new Map<string, string>());
+  /** The "Saved" toast on screen, so it can say "Ready" if Scribe finishes while it shows. */
+  const [savedShown, setSavedShown] = useState<{ itemId: string; text: string; sub: string; areaId: string | null } | null>(null);
   useEffect(() => {
     toastRef.current = toast;
   });
@@ -310,9 +316,39 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  /** Done, Skip, the ten seconds running out, or leaving the screen: whatever is still open is settled. */
-  const closeReview = (state: ReviewState) => {
+  /** What the toast's View opens: the save once Scribe has read it, until then the Area it went to. */
+  const savedActions = (itemId: string, areaId: string | null, ready: boolean) => {
+    const open = ready
+      ? () => router.push({ pathname: savePath(pathname), params: { id: itemId } })
+      : areaId
+        ? () => router.navigate({ pathname: '/areas/[id]', params: { id: areaId } })
+        : null;
+    return open
+      ? [
+          {
+            label: 'View',
+            onPress: () => {
+              toastRef.current.dismiss();
+              open();
+            },
+          },
+        ]
+      : [];
+  };
+
+  /**
+   * Done, Skip, the ten seconds running out, or leaving the screen: whatever is still open is
+   * settled. `say` is for the ways the card closes in front of the person: the toast that takes
+   * its place says the save is kept and where (M10), so the card going is not the only sign.
+   */
+  const closeReview = (state: ReviewState, say = false) => {
     setReview(null);
+    if (say) {
+      const ready = library.items.find((item) => item.id === state.itemId)?.status === 'ready';
+      const saved = savedToast(state, library.areas, ready);
+      setSavedShown(ready || state.phase === 'offline' ? null : { itemId: state.itemId, text: saved.text, sub: saved.sub, areaId: saved.areaId });
+      toast.show({ text: saved.text, sub: saved.sub, actions: savedActions(state.itemId, saved.areaId, ready) });
+    }
     if (!userId) return;
     keepNote(state.itemId, state.note);
     if (state.phase === 'saving' || state.phase === 'offline') return;
@@ -333,12 +369,22 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (reviewDelay === null) return;
     const timer = setTimeout(() => {
-      if (reviewRef.current) closeReview(reviewRef.current);
+      if (reviewRef.current) closeReview(reviewRef.current, true);
     }, reviewDelay);
     return () => clearTimeout(timer);
     // The timer restarts only when the card itself changes, not on every keystroke in it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewDelay, reviewKey]);
+
+  // Scribe finished while the "Saved" toast is still up: the toast says so, and View opens the save.
+  const shownReady = savedShown !== null && library.items.find((item) => item.id === savedShown.itemId)?.status === 'ready';
+  useEffect(() => {
+    if (!savedShown || !shownReady) return;
+    const current = toastRef.current.current;
+    if (current?.text !== savedShown.text || current.sub !== savedShown.sub) return;
+    toastRef.current.show({ text: savedShown.text, sub: READY, actions: savedActions(savedShown.itemId, savedShown.areaId, true) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownReady]);
 
   // If the pipeline files an unsure save while its card is open, the card follows.
   const filedIds = review?.phase === 'low' ? itemAreaIds(library, review.itemId) : [];
@@ -356,12 +402,26 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
   // ------------------------------------------------------------ the batch card
 
+  /** Done, or the card's time running out: a toast takes its place, as it does for one save. */
+  const batchRef = useRef(batch);
+  useEffect(() => {
+    batchRef.current = batch;
+  });
+  const closeBatch = () => {
+    const closing = batchRef.current;
+    setBatch(null);
+    if (!closing) return;
+    toastRef.current.show({ text: batchTitle(closing.itemIds.length, closing.noun, closing.offline), sub: closing.offline ? 'Will send when you’re back online' : 'Scribe is reading them' });
+  };
+
   const batchDelay = batch ? batchDismissAfter(batch) : null;
   const batchKey = batch ? `${batch.itemIds[0]}:${batch.open}:${batch.reopened}` : null;
   useEffect(() => {
     if (batchDelay === null) return;
-    const timer = setTimeout(() => setBatch(null), batchDelay);
+    const timer = setTimeout(() => closeBatch(), batchDelay);
     return () => clearTimeout(timer);
+    // closeBatch reads the card through a ref, so the timer need not restart with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [batchDelay, batchKey]);
 
   // ------------------------------------------------------------ capturing
@@ -545,7 +605,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     library,
     libraryReady: libraryQuery.data !== undefined,
     libraryFailed: libraryQuery.isError && libraryQuery.data === undefined,
-    reloadLibrary: () => void libraryQuery.refetch(),
+    reloadLibrary: () => libraryQuery.refetch().then(() => undefined),
     waiting,
 
     sheetOpen: sheet.open,
@@ -587,7 +647,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setReviewReminder,
     setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
     finishReview: () => {
-      if (review) closeReview(review);
+      if (review) closeReview(review, true);
     },
     undoReview: () => {
       if (!review) return;
@@ -599,7 +659,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     holdBatch: () => setBatch((current) => (current && !current.held ? { ...current, held: true } : current)),
     toggleBatch: () => setBatch((current) => (current ? { ...current, open: !current.open, reopened: current.reopened || current.open, held: true } : current)),
     moveBatchItem,
-    finishBatch: () => setBatch(null),
+    finishBatch: closeBatch,
     undoBatch: () => {
       if (!batch) return;
       setBatch(null);

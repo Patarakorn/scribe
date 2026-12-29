@@ -1,10 +1,11 @@
 import { localDate } from '@scribe/shared/dates';
 import { Image } from 'expo-image';
 import { useEffect, type ReactNode } from 'react';
-import { AccessibilityInfo, ScrollView, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, Text, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
+import { ContextField } from '@/components/capture/context-field';
 import { Chip, chipTestID } from '@/components/chip';
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
@@ -14,12 +15,11 @@ import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
 import { haptic } from '@/lib/haptics';
 import { FADE_OUT, RISE } from '@/lib/motion';
-import { reminderWhen, reviewChips, reviewSubtitle, reviewTitle, type ReviewState } from '@/lib/review-logic';
+import { asksContext, reminderWhen, reviewChips, reviewSubtitle, reviewTitle, type ReviewState } from '@/lib/review-logic';
 import { layout } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
-
 
 export const CARD_SIDE = 12;
 export const CARD_RADIUS = 28;
@@ -174,20 +174,7 @@ function ReviewBody({ review }: { review: ReviewState }) {
           </View>
         ) : null}
 
-        <TextInput
-          value={review.note}
-          onChangeText={setReviewNote}
-          onFocus={holdReviewCard}
-          onSubmitEditing={finishReview}
-          placeholder="Add context (optional)"
-          placeholderTextColor={colors.t3}
-          selectionColor={colors.accent}
-          keyboardAppearance="dark"
-          returnKeyType="done"
-          accessibilityLabel="Add context"
-          testID="review-context"
-          style={{ height: 46, borderRadius: layout.field.radius, borderCurve: 'continuous', backgroundColor: colors.field, paddingHorizontal: layout.field.paddingX, paddingVertical: 0, fontSize: 15.5, color: colors.t1 }}
-        />
+        {asksContext(review.type) ? <ContextField note={review.note} onChange={setReviewNote} onFocus={holdReviewCard} /> : null}
 
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 4, marginTop: -4 }}>
           <CardAction label="Skip" quiet onPress={finishReview} testID="review-skip" />

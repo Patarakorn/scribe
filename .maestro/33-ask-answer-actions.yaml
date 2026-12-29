@@ -38,11 +38,14 @@ tags:
 - assertVisible:
     id: answer-actions
 
-# The title pill names the conversation, and X starts a new one.
+# The title pill names the conversation, and the pencil starts a new one.
 - assertVisible:
     id: title-pill
 - tapOn:
-    id: clear-conversation
+    id: new-chat
 - assertVisible: 'explore your memory'
 - assertNotVisible:
     id: title-pill
+# With nothing asked and nothing typed there is no chat to leave, so no pencil (M10).
+- assertNotVisible:
+    id: new-chat

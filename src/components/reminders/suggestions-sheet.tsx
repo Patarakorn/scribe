@@ -1,0 +1,68 @@
+import { Text, useWindowDimensions, View } from 'react-native';
+
+import { CardAction } from '@/components/capture/review-card';
+import { Icon } from '@/components/icon';
+import { PrimaryButton } from '@/components/primary-button';
+import { Sheet, SheetTitle } from '@/components/sheet';
+import { Thumb } from '@/components/thumb';
+import { DismissScrollView } from '@/lib/drag-dismiss';
+import type { ItemRow } from '@/lib/library-logic';
+import type { SuggestionCard as Suggestion } from '@/lib/reminders-logic';
+import { useTheme } from '@/providers/theme';
+
+type Props = {
+  open: boolean;
+  cards: readonly Suggestion[];
+  items: Readonly<Record<string, ItemRow | undefined>>;
+  onAdd: (card: Suggestion) => void;
+  onDismiss: (id: string) => void;
+  onAddAll: () => void;
+  onClose: () => void;
+};
+
+/**
+ * Every reminder Scribe suggested and nobody has answered (M10): Reminders shows the first on one
+ * card, and this sheet holds them all, each with its own Add and Dismiss, and Add all for the lot.
+ */
+export function SuggestionsSheet({ open, cards, items, onAdd, onDismiss, onAddAll, onClose }: Props) {
+  const { colors } = useTheme();
+  const { height } = useWindowDimensions();
+  return (
+    <Sheet open={open} onClose={onClose} testID="suggestions-sheet" style={{ paddingTop: 22, paddingHorizontal: 16, paddingBottom: 18 }}>
+      <SheetTitle>Suggested reminders</SheetTitle>
+      <DismissScrollView style={{ maxHeight: height * 0.56 }} showsVerticalScrollIndicator={false}>
+        {cards.map((card, index) => {
+          const item = card.itemId ? items[card.itemId] : undefined;
+          return (
+            <View key={card.id} testID={`suggestion-row-${index}`} style={{ paddingTop: 12, borderTopWidth: index === 0 ? 0 : 1, borderTopColor: colors.line }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 4 }}>
+                {item ? (
+                  <Thumb item={item} size={40} radius={10} iconSize={19} />
+                ) : (
+                  <View style={{ width: 40, height: 40, borderRadius: 10, borderCurve: 'continuous', backgroundColor: colors.field, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="bell" size={19} color={colors.t2} />
+                  </View>
+                )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 15.5, lineHeight: 20, fontWeight: '600', color: colors.t1 }}>{card.text}</Text>
+                  {card.meta ? (
+                    <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3, marginTop: 2 }}>
+                      {card.meta}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2 }}>
+                <CardAction label="Dismiss" quiet onPress={() => onDismiss(card.id)} testID={`suggestion-row-dismiss-${index}`} />
+                <CardAction label="Add" onPress={() => onAdd(card)} testID={`suggestion-row-add-${index}`} />
+              </View>
+            </View>
+          );
+        })}
+      </DismissScrollView>
+      <View style={{ paddingTop: 12 }}>
+        <PrimaryButton label={cards.length === 1 ? 'Add' : `Add all ${cards.length}`} onPress={onAddAll} testID="suggestions-add-all" />
+      </View>
+    </Sheet>
+  );
+}

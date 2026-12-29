@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { EdgeFade } from '@/components/edge-fade';
@@ -10,8 +10,9 @@ import { useTheme } from '@/providers/theme';
 /**
  * A scrolling tab screen: board padding, and content fading out under the status bar and the tab bar.
  * `keyboard`: the screen has fields to type in, so it scrolls the one in use clear of the keyboard.
+ * `refresh`: pulling the screen down reloads it.
  */
-export function Screen({ children, overlay, keyboard = false }: { children: ReactNode; overlay?: ReactNode; keyboard?: boolean }) {
+export function Screen({ children, keyboard = false, refresh }: { children: ReactNode; keyboard?: boolean; refresh?: { refreshing: boolean; onRefresh: () => void } }) {
   const { colors } = useTheme();
   const frame = useFrame();
   const padding = {
@@ -26,11 +27,15 @@ export function Screen({ children, overlay, keyboard = false }: { children: Reac
           {children}
         </KeyboardAwareScrollView>
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={padding}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          // A screen that can be pulled bounces even when it is shorter than the phone.
+          alwaysBounceVertical={Boolean(refresh)}
+          refreshControl={refresh ? <RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} tintColor={colors.t3} progressViewOffset={frame.top(59)} /> : undefined}
+          contentContainerStyle={padding}>
           {children}
         </ScrollView>
       )}
-      {overlay}
       <EdgeFade edge="top" height={frame.top(70)} />
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
     </View>

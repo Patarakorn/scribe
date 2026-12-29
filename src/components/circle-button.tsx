@@ -24,7 +24,6 @@ export function CircleButton({ icon, label, onPress, color, testID }: CircleButt
     <Press
       onPress={onPress}
       disabled={!onPress}
-      flashRadius={side / 2}
       ownFeedback={liquid && Boolean(onPress)}
       accessibilityRole="button"
       accessibilityLabel={label}

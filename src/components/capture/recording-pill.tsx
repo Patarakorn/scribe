@@ -32,7 +32,6 @@ export function RecordingPill({ lift }: { lift: number }) {
     <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : FADE_OUT} pointerEvents="box-none" style={{ position: 'absolute', right: 16, bottom: frame.bottom(lift) }}>
       <Press
         onPress={openRecorder}
-        flashRadius={22}
         accessibilityRole="button"
         accessibilityLabel={still ? label : `Recording ${label}`}
         accessibilityHint="Opens the recorder"

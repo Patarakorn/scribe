@@ -200,7 +200,6 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
           <Glass variant="dark" radius={28} style={{ flex: 1, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }} testID="places-sheet">
             <Press
               onPress={() => moveTo(rest === full ? usual : full)}
-              flashRadius={28}
               accessibilityRole="button"
               accessibilityLabel={`${title}, ${countLabel(total)}`}
               accessibilityHint={rest === full ? 'Makes the list smaller' : 'Shows the whole list'}

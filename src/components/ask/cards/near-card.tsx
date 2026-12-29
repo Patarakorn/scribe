@@ -46,7 +46,6 @@ export function NearCard({ card }: { card: NearCardData }) {
         return (
           <SaveLink key={row.place_id} id={row.item_id}>
             <Press
-              flashRadius={0}
               accessibilityRole="button"
               accessibilityLabel={[`${index + 1}. ${row.name}`, row.neighborhood, distance].filter(Boolean).join(', ')}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, paddingHorizontal: 16, minHeight: 54 }}>

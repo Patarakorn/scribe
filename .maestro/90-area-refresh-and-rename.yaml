@@ -1,0 +1,59 @@
+appId: com.percemato.scribe
+name: 90-area-refresh-and-rename
+tags:
+  - areas
+---
+- runFlow: common/sign-in-demo.yaml
+
+# Pulling the grid down reloads it and leaves it where it was (M10).
+- swipe:
+    start: 50%, 35%
+    end: 50%, 75%
+- assertVisible:
+    id: area-career
+
+# An Area stays open when it is pulled down: the pull reloads it, and Back is the way out.
+- tapOn:
+    id: area-career
+- assertVisible:
+    id: area-name
+- swipe:
+    start: 50%, 45%
+    end: 50%, 85%
+- assertVisible:
+    id: area-name
+- assertVisible:
+    id: area-back
+
+# A tap on the name opens the menu with the name ready to change.
+- tapOn:
+    id: area-name
+- assertVisible:
+    id: area-menu
+- inputText: ' plans'
+# (The menu hangs from the top here, so the middle of the screen is the menu, not what closes it.)
+- tapOn:
+    point: 80%, 88%
+- assertNotVisible:
+    id: area-menu
+- assertVisible:
+    id: area-name
+    text: 'Career plans'
+
+# The button at the top right opens the same menu.
+- tapOn:
+    id: area-more
+- assertVisible: 'Regenerate cover'
+- assertVisible: 'Delete Area'
+- tapOn:
+    id: area-menu-name
+- eraseText: 6
+- tapOn:
+    point: 80%, 88%
+- assertVisible:
+    id: area-name
+    text: 'Career'
+- tapOn:
+    id: area-back
+- assertVisible:
+    id: area-career

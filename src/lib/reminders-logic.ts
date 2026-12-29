@@ -51,8 +51,24 @@ const NOUNS: Record<string, string> = { reel: 'reel', video: 'video', screenshot
 export const sourceNoun = (type: string): string => NOUNS[type] ?? 'save';
 
 export type SuggestionCard = { id: string; itemId: string | null; text: string; meta: string; toast: string };
-/** How many suggestions Reminders shows at once. The next one takes the place of one that was answered. */
-export const SUGGESTIONS_SHOWN = 2;
+
+export type SuggestionStack = { first: SuggestionCard; more: number; moreLabel: string | null };
+
+/**
+ * Reminders shows one suggestion, however many wait: the rest are a line on the same card that
+ * opens them all, so the lists below do not move down with every suggestion.
+ */
+export function suggestionStack(cards: readonly SuggestionCard[]): SuggestionStack | null {
+  const [first] = cards;
+  if (!first) return null;
+  const more = cards.length - 1;
+  return { first, more, moreLabel: more === 0 ? null : `${more} more ${more === 1 ? 'suggestion' : 'suggestions'}` };
+}
+
+/** The toast after Add all: one line for the lot. */
+export function addedAllToast(count: number): string {
+  return count === 1 ? '1 reminder added' : `${count} reminders added`;
+}
 
 /** Day, then time (none last), then when it was made: one fixed order for the cards. */
 const soonest = (row: ReminderRow) => `${row.due_date ?? '9999'} ${row.due_time ?? '99'} ${row.created_at} ${row.id}`;

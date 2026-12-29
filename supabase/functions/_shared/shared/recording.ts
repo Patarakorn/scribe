@@ -30,6 +30,14 @@ export function audioDeleteAfter(endedAt: Date): string {
   return new Date(endedAt.getTime() + AUDIO_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
 }
 
+/**
+ * When a recording's audio goes. It is kept for good unless the person turned "Keep original
+ * audio" off on Profile: then it goes seven days after the recording ends (PRD 8.4, changed in M10).
+ */
+export function audioDeleteAfterFor(endedAt: Date, settings: { keep_audio?: boolean } | null | undefined): string | null {
+  return settings?.keep_audio === false ? audioDeleteAfter(endedAt) : null;
+}
+
 export type RecorderKind = 'record' | 'voice';
 
 /** "Recording Dec 20" (PRD 6.3) and "Voice note, Dec 20" (the design's saved name). */

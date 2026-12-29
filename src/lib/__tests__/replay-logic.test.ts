@@ -172,3 +172,17 @@ describe('the two recorders on the capture sheet', () => {
     expect(step).toBe('record');
   });
 });
+
+describe('keeping the original audio (M10)', () => {
+  const ended = new Date('2026-12-21T15:00:00.000Z');
+  it('sets no date unless the person turned keeping off', async () => {
+    const { audioDeleteAfterFor } = await import('@scribe/shared/recording');
+    expect(audioDeleteAfterFor(ended, undefined)).toBeNull();
+    expect(audioDeleteAfterFor(ended, {})).toBeNull();
+    expect(audioDeleteAfterFor(ended, { keep_audio: true })).toBeNull();
+    expect(audioDeleteAfterFor(ended, { keep_audio: false })).toBe('2026-12-28T15:00:00.000Z');
+  });
+  it('counts audio with no date as kept', () => {
+    expect(audioState({ type: 'recording', audio_delete_after: null, audio_deleted_at: null }, true, ended)).toBe('kept');
+  });
+});

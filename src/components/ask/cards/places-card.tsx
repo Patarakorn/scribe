@@ -22,7 +22,6 @@ export function PlacesCard({ card }: { card: PlacesCardData }) {
       {card.rows.map((row, index) => (
         <SaveLink key={`${row.name}:${index}`} id={card.item_id}>
           <Press
-            flashRadius={0}
             accessibilityRole="button"
             accessibilityLabel={[`${index + 1}. ${row.name}`, row.neighborhood].filter(Boolean).join(', ')}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7, paddingHorizontal: 16, minHeight: 60 }}>
@@ -47,7 +46,6 @@ export function PlacesCard({ card }: { card: PlacesCardData }) {
       {card.more ? (
         <SaveLink id={card.item_id} view="map">
           <Press
-            flashRadius={0}
             accessibilityRole="button"
             accessibilityLabel={card.more}
             testID="places-more"

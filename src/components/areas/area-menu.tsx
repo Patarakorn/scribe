@@ -32,14 +32,17 @@ type AreaMenuProps = {
   area: AreaRow;
   /** The card's top-left corner on the screen. */
   anchor: { x: number; y: number };
+  /** Opened to rename: the name field takes the keyboard at once. */
+  renaming?: boolean;
   onClose: () => void;
 };
 
 /**
- * The menu a long press on an Area opens (PRD 6.3): rename, emoji, cover, delete. It sits beside
+ * The menu of an Area (PRD 6.3): rename, emoji, cover, delete. A long press on its card opens it,
+ * and so do the three dots and the name on the Area's own page (M10). It sits beside
  * the card it belongs to, over a dimmed screen, and moves clear of the keyboard while the name is typed.
  */
-export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
+export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuProps) {
   const { colors, reduceMotion } = useTheme();
   const userId = useAuth().session?.user.id;
   const toast = useToast();
@@ -129,6 +132,7 @@ export function AreaMenu({ area, anchor, onClose }: AreaMenuProps) {
             value={name}
             onChangeText={setName}
             onSubmitEditing={close}
+            autoFocus={renaming}
             maxLength={AREA_NAME_MAX}
             selectionColor={colors.accent}
             keyboardAppearance="dark"

@@ -75,7 +75,6 @@ export function SetDots({ total, done, reps, onDot }: SetDotsProps) {
                 haptic('tick');
                 onDot(dot);
               }}
-              flashRadius={DOT / 2}
               accessibilityRole="button"
               accessibilityLabel={`Set ${dot + 1}`}
               accessibilityState={{ selected: on }}
@@ -126,7 +125,7 @@ export function TimerButton({ view, onPress }: { view: TimerView; onPress: () =>
   const { colors } = useTheme();
   return (
     // What it does next is its name; the time left is its value.
-    <Press onPress={onPress} haptic flashRadius={24} accessibilityRole="button" accessibilityLabel={view.sub} accessibilityValue={{ text: mmss(view.left) }} testID="steps-timer">
+    <Press onPress={onPress} haptic accessibilityRole="button" accessibilityLabel={view.sub} accessibilityValue={{ text: mmss(view.left) }} testID="steps-timer">
       <Glass radius={24} fades style={{ minHeight: 76, paddingVertical: 12, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Icon name={view.running ? 'pause' : 'timer'} size={26} color={colors.accent} />
         <View style={{ flex: 1 }}>

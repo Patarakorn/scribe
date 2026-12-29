@@ -52,3 +52,15 @@ describe('initial', () => {
     expect(initial('')).toBe('?');
   });
 });
+
+describe('a name typed on Profile (M10)', () => {
+  it('is trimmed, kept to one line and to sixty characters', async () => {
+    const { cleanName } = await import('@/lib/auth-logic');
+    expect(cleanName('  Perce   Mato \n')).toBe('Perce Mato');
+    expect(cleanName('x'.repeat(80))).toHaveLength(60);
+  });
+  it('is nothing when only spaces were typed', async () => {
+    const { cleanName } = await import('@/lib/auth-logic');
+    expect(cleanName('   ')).toBeNull();
+  });
+});

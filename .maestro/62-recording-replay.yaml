@@ -13,7 +13,8 @@ tags:
 - tapOn:
     id: save-${ID_ITEM_LECREC}
 
-# A recording opens on its transcript, with the audio bar while the audio is kept.
+# A recording opens on its transcript, with the audio bar while the audio is kept (it is, unless
+# Profile says otherwise: flow 92).
 - assertVisible:
     id: transcript-view
 - assertVisible:
@@ -21,7 +22,8 @@ tags:
 - assertVisible:
     id: audio-clock
     text: '0:00 / 2:10:00'
-- assertVisible: 'Audio is deleted on .*'
+- assertVisible:
+    id: delete-audio
 - assertVisible: 'Transcribe again'
 
 # Play and pause.

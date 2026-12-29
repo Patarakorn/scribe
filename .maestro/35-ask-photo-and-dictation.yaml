@@ -25,7 +25,7 @@ tags:
 
 # Dictation writes into the field.
 - tapOn:
-    id: clear-conversation
+    id: new-chat
 - tapOn:
     id: dictate
 - tapOn:

@@ -2,7 +2,7 @@ import { clockLabel } from '@scribe/shared/links';
 import type { TranscriptData } from '@scribe/shared/understand';
 import { NO_SPEECH } from '@scribe/shared/recording';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { ActionSheetIOS, ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { EdgeFade } from '@/components/edge-fade';
@@ -14,6 +14,7 @@ import { SaveFooter } from '@/components/save/footer';
 import { savePicture } from '@/components/save/original';
 import { Label, Picture, tabular } from '@/components/save/parts';
 import { Player, usePlayback } from '@/components/save/playback';
+import { ProposalCard } from '@/components/save/proposal-card';
 import { serif } from '@/lib/fonts';
 import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
@@ -23,9 +24,10 @@ import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { playerHeight } from '@/lib/player-logic';
 import { useReplay } from '@/lib/replay';
 import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
-import { transcribeAgain } from '@/lib/save';
+import { deleteAudio, transcribeAgain } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
 import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
+import { useAuth } from '@/providers/auth';
 import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -126,7 +128,7 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
   const rowsShown = useMemo(() => transcriptRows(lines, detail.notes), [lines, detail.notes]);
 
-  // A recording plays its own audio for the seven days it is kept (PRD 8.4); a video plays in its site's player.
+  // A recording plays its own audio for as long as it is kept (PRD 8.4, M10); a video plays in its site's player.
   const recording = item.type === 'recording';
   const audio = audioState(item, detail.segments.some((clip) => clip.path !== null), new Date());
   const replay = useReplay(detail.segments, item.duration_seconds, audio === 'kept');
@@ -149,6 +151,17 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
       if (!ok) toast.show({ text: 'Couldn’t start that. Try again.' });
     });
   };
+  const userId = useAuth().session?.user.id;
+  /** "Delete audio": asked once more first, because the audio cannot be brought back. */
+  const removeAudio = () =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: 'Delete this recording’s audio?', message: 'The transcript stays. The audio cannot be brought back.', options: ['Delete audio', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1, userInterfaceStyle: 'dark' },
+      (index) => {
+        if (index !== 0 || !userId) return;
+        replay?.pause();
+        void deleteAudio(userId, item.id).then((ok) => toast.show({ text: ok ? 'Audio deleted' : 'Couldn’t delete the audio. Try again.' }));
+      },
+    );
   const recovered = recoveredLabel(item.recovered_seconds);
   const [query, setQuery] = useState('');
   const [current, setCurrent] = useState(0);
@@ -224,6 +237,7 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
               </Text>
             </Glass>
           ) : null}
+          <ProposalCard itemId={detail.item.id} />
           <Kicker detail={detail} areas={areas} />
           <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 16 }} testID="transcript-headline">
             {item.title}
@@ -260,7 +274,6 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
                   <Press
                     key={`${chapter.t_start}-${chapter.title}`}
                     onPress={() => openChapter(chapter.t_start)}
-                    flashRadius={0}
                     accessibilityRole="button"
                     accessibilityLabel={`${chapter.title}, play from ${clockLabel(chapter.t_start)}`}
                     testID={`chapter-${chapter.t_start}`}
@@ -373,7 +386,14 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
               </View>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2, paddingLeft: 8 }}>
-              <Text style={{ fontSize: 12.5, color: colors.t3 }}>{item.audio_delete_after ? deleteLabel(item.audio_delete_after, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') : ''}</Text>
+              {/* Audio that is kept has no day to name: the line gives a way to delete it instead. */}
+              {item.audio_delete_after ? (
+                <Text style={{ fontSize: 12.5, color: colors.t3 }}>{deleteLabel(item.audio_delete_after, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}</Text>
+              ) : (
+                <Press onPress={removeAudio} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Delete audio" testID="delete-audio" style={{ minHeight: 30, justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '500', color: colors.t3 }}>Delete audio</Text>
+                </Press>
+              )}
               <Press onPress={again} disabled={item.rewriting} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: item.rewriting, busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
                 <Text style={{ fontSize: 12.5, fontWeight: '600', color: item.rewriting ? colors.t3 : colors.t1 }}>{RETRANSCRIBE}</Text>
               </Press>

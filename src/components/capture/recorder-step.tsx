@@ -25,7 +25,7 @@ const BOX = { open: 190, typing: 96 };
 function RoundButton({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
   const { colors } = useTheme();
   return (
-    <Press onPress={onPress} haptic accessibilityRole="button" accessibilityLabel={label} testID={testID} flashRadius={27} style={{ width: 84, alignItems: 'center', gap: 6 }}>
+    <Press onPress={onPress} haptic accessibilityRole="button" accessibilityLabel={label} testID={testID} style={{ width: 84, alignItems: 'center', gap: 6 }}>
       <View style={{ width: 54, height: 54, borderRadius: 27, marginTop: 8, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} color={colors.t1} />
       </View>
@@ -185,7 +185,7 @@ export function RecorderStep() {
 
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 14, paddingHorizontal: 14 }}>
         <RoundButton icon={view.paused ? 'rec' : 'pause'} label={view.paused ? 'Resume' : 'Pause'} onPress={view.paused ? resume : pause} testID="recorder-pause" />
-        <Press onPress={stop} accessibilityRole="button" accessibilityLabel="Stop and save" testID="recorder-stop" flashRadius={35} style={{ width: 110, alignItems: 'center', gap: 6 }}>
+        <Press onPress={stop} accessibilityRole="button" accessibilityLabel="Stop and save" testID="recorder-stop" style={{ width: 110, alignItems: 'center', gap: 6 }}>
           <View style={{ width: 70, height: 70, borderRadius: 35, boxShadow: `inset 0 0 0 3px ${colors.t1}`, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="stop" size={40} color={colors.red} />
           </View>

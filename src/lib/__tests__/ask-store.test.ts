@@ -243,6 +243,13 @@ describe('conversations', () => {
     expect(store.getState().conversationId).not.toBe(first);
   });
 
+  it('starts a new conversation without asking for the keyboard (M10)', () => {
+    const { store } = harness();
+    const focus = store.getState().focus;
+    store.clear();
+    expect(store.getState().focus).toBe(focus);
+  });
+
   it('opens a past one with its messages and its “Not right?” marks', async () => {
     const messages = [
       { id: 'u1', role: 'user' as const, parts: [{ type: 'text', text: 'what was on my grocery list?' }] },

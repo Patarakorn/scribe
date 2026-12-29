@@ -1,11 +1,12 @@
 import { AREA_FILTERS, areaFilterLabel, type AreaFilter } from '@scribe/shared/files';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams, usePreventZoomTransitionDismissal } from 'expo-router';
+import { useDeferredValue, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
+import { AreaMenu } from '@/components/areas/area-menu';
 import { Gallery, GalleryPreview } from '@/components/areas/gallery';
 import { SaveRow } from '@/components/areas/save-row';
 import { Chip } from '@/components/chip';
@@ -26,7 +27,8 @@ import { LargeTitle } from '@/components/text';
 import { chipsFor } from '@/lib/ask-logic';
 import { useFrame } from '@/lib/frame';
 import { areaCards, areaHasPlaces, areaRows, filterRows, galleryRows, itemAreaIds, type ItemRow } from '@/lib/library-logic';
-import { REFLOW } from '@/lib/motion';
+import { FADE_IN, FADE_OUT, REFLOW } from '@/lib/motion';
+import { useRefresh } from '@/lib/refresh';
 import { rowHint } from '@/lib/relations-logic';
 import { useGoToAsk } from '@/lib/routes';
 import { glass } from '@/lib/tokens';
@@ -37,6 +39,10 @@ import { useTheme } from '@/providers/theme';
 const HERO_HEIGHT = 300;
 const SIDE = 20;
 const NAV_HEIGHT = 106;
+/** Pulled down this far and let go, the Area reloads. */
+const REFRESH_PULL = 56;
+/** The way back by swipe starts at the left edge, as on any pushed screen. */
+const BACK_EDGE = 28;
 type Showing = 'list' | 'gallery' | 'map';
 
 /**
@@ -74,11 +80,19 @@ export default function AreaDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
-  const { library, libraryReady, waiting, retry } = useCapture();
+  const { library, libraryReady, waiting, retry, reloadLibrary } = useCapture();
   const deleteSave = useDeleteSave();
   const [showing, setShowing] = useState<Showing>('list');
   const [filter, setFilter] = useState<AreaFilter>('all');
   const [preview, setPreview] = useState<string | null>(null);
+  const [menu, setMenu] = useState<'menu' | 'rename' | null>(null);
+  const refresh = useRefresh(reloadLibrary);
+  // The Area grew out of its card, and iOS would let a pull anywhere shrink it back. A pull down
+  // reloads the Area instead; Back, and the swipe from the left edge, are the ways out.
+  // Expo Router 58.1's hook looks for the zoom in the same commit that turns it on, finds none, and
+  // looks again only when one of these numbers changes. So one of them changes once, after mounting.
+  const zoomOn = useDeferredValue(true, false);
+  usePreventZoomTransitionDismissal({ unstable_dismissalBoundsRect: { maxX: BACK_EDGE, minY: zoomOn ? 0 : -1 } });
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const area = library.areas.find((entry) => entry.id === id);
@@ -140,6 +154,10 @@ export default function AreaDetail() {
         data={view === 'list' ? listed : []}
         onScroll={onScroll}
         onScrollBeginDrag={closeOpenRow}
+        // The cover stretches over the place a system spinner would show, so the pull is read here.
+        onScrollEndDrag={(event) => {
+          if (event.nativeEvent.contentOffset.y <= -REFRESH_PULL) refresh.onRefresh();
+        }}
         scrollEventThrottle={16}
         keyExtractor={(row) => row.item.id}
         showsVerticalScrollIndicator={false}
@@ -161,7 +179,10 @@ export default function AreaDetail() {
               <View style={{ width: 68, height: 68, borderRadius: 34, marginTop: -34, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 34 }}>{area.emoji}</Text>
               </View>
-              <LargeTitle style={{ marginTop: 8, marginBottom: 3 }}>{area.name}</LargeTitle>
+              {/* The name is where renaming is looked for: a tap opens the Area's menu on its name field. */}
+              <Press onPress={() => setMenu('rename')} accessibilityRole="button" accessibilityLabel={area.name} accessibilityHint="Renames the Area" testID="area-name" style={{ alignSelf: 'flex-start', marginTop: 8, marginBottom: 3 }}>
+                <LargeTitle>{area.name}</LargeTitle>
+              </Press>
               <Text style={{ fontSize: 14, color: colors.t3 }}>{card?.countLabel}</Text>
             </View>
             <View style={{ marginTop: 16, marginHorizontal: SIDE }}>
@@ -198,13 +219,32 @@ export default function AreaDetail() {
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
       <NavBar title={area.name} height={frame.top(NAV_HEIGHT)} scrollY={scrollY} />
       {backButton}
+      <View style={{ position: 'absolute', top: frame.top(54), right: 16 }}>
+        <CircleButton icon="more" label="Area options" onPress={() => setMenu('menu')} testID="area-more" />
+      </View>
+      {refresh.refreshing ? (
+        <Animated.View
+          entering={reduceMotion ? undefined : FADE_IN}
+          exiting={reduceMotion ? undefined : FADE_OUT}
+          pointerEvents="none"
+          accessible
+          accessibilityLabel="Reloading"
+          testID="area-refreshing"
+          style={{ position: 'absolute', top: frame.top(62), alignSelf: 'center', width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator color={colors.t1} />
+        </Animated.View>
+      ) : null}
+      {menu ? (
+        <Portal>
+          <AreaMenu area={area} anchor={{ x: SIDE, y: frame.top(54) }} renaming={menu === 'rename'} onClose={() => setMenu(null)} />
+        </Portal>
+      ) : null}
       <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(97), alignItems: 'center' }}>
         <Press
           onPress={() => {
             ask.store.askAbout(chipsFor({ area }));
             goToAsk();
           }}
-          flashRadius={22}
           ownFeedback={liquidPill}
           accessibilityRole="button"
           accessibilityLabel={`Ask about ${area.name}`}

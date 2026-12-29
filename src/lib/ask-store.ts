@@ -185,10 +185,10 @@ export function createAskStore(deps: AskDeps) {
       void run(request);
     },
 
-    /** The X: a new, empty conversation, with nothing attached. */
+    /** New chat: a new, empty conversation, with nothing attached. The keyboard is left as it is. */
     clear() {
       cancel();
-      set({ conversationId: deps.uuid(), title: null, messages: [], status: 'ready', opening: false, chips: [], photo: null, draft: '', notRight: [], focus: state.focus + 1 });
+      set({ conversationId: deps.uuid(), title: null, messages: [], status: 'ready', opening: false, chips: [], photo: null, draft: '', notRight: [] });
     },
 
     /** Opens a past conversation from the drawer. */
