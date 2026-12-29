@@ -86,7 +86,15 @@ function file(areas: readonly AreaRef[], target: Target) {
 
 const firstClause = (text: string) => text.trim().split(/[.:\n?!]/)[0].trim().slice(0, 80) || 'Note';
 
+/**
+ * The real model once answered a pile of screenshots with an Area called "App Screenshots" (M13).
+ * The stand-in makes the same mistake for a note about a "screenshot pile", and only for that, so
+ * the checks can see the server refuse an Area named after the medium.
+ */
+const MEDIUM_SLIP = /\bscreenshot pile\b/i;
+
 function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
+  if (MEDIUM_SLIP.test(text)) return { areas: [], new_area: { name: 'App Screenshots', emoji: '📸' }, reminder: null };
   if (HOSTING.test(text)) {
     const guess = keyOf(areas, 'Fun');
     return {

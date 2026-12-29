@@ -249,6 +249,17 @@ describe('the stand-in model and a note', () => {
     expect(dropped.reminder).toBeNull();
   });
 
+  it('makes the real model’s mistake on purpose, so the guard can be seen catching it', () => {
+    // A note about a pile of screenshots: the stand-in proposes an Area named after the medium, as the real model did.
+    const slip = fakeTriageRaw({ type: 'note', text: 'Going through my screenshot pile this weekend', areas: AREAS, today: TODAY }) as { areas: unknown[]; new_area: { name: string } };
+    expect(slip.new_area.name).toBe('App Screenshots');
+    expect(slip.areas).toEqual([]);
+    // What the server does with that answer: no such Area is proposed.
+    expect(normalizeTriage(slip, AREAS)!.new_area).toBeNull();
+    const read = fakeUnderstandRaw({ type: 'note', rawText: 'Going through my screenshot pile this weekend', width: null, height: null, areas: AREAS, today: TODAY }) as { new_area: { name: string } | null };
+    expect(read.new_area?.name).toBe('App Screenshots');
+  });
+
   it('the full read suggests a reminder only where the person left the save', () => {
     const base = { type: 'screenshot' as const, rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY };
     expect((fakeUnderstandRaw({ ...base, filed: ['Fun'] }) as { reminder: unknown }).reminder).not.toBeNull();
