@@ -44,7 +44,6 @@ function StepRow({ step, onStart }: { step: FlatStep; onStart: (at: number) => v
   return (
     <Press
       onPress={() => onStart(step.index)}
-      flashRadius={0}
       accessibilityRole="button"
       // The step is its name; what it asks for is read after it.
       accessibilityLabel={step.name}

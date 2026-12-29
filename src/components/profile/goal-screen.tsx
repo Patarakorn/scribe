@@ -65,7 +65,7 @@ export function GoalScreen() {
               {goal.emoji}
             </Text>
             {draft === null ? (
-              <Press onPress={() => setDraft(goal.text)} flashRadius={10} accessibilityRole="header" accessibilityLabel={goal.text} accessibilityHint="Edit the goal" testID="goal-title" style={{ flex: 1 }}>
+              <Press onPress={() => setDraft(goal.text)} accessibilityRole="header" accessibilityLabel={goal.text} accessibilityHint="Edit the goal" testID="goal-title" style={{ flex: 1 }}>
                 <Text style={[TITLE, { color: colors.t1 }]}>{goal.text}</Text>
               </Press>
             ) : (

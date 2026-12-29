@@ -68,7 +68,7 @@ function Media({ card, onOpen }: { card: MediaCardData; onOpen: (itemId: string)
           <Player style={StyleSheet.absoluteFill} />
         </View>
       ) : (
-      <Press onPress={() => play(card.at_seconds)} flashRadius={0} accessibilityRole="button" accessibilityLabel="Play" testID="media-play" style={{ height: POSTER, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+      <Press onPress={() => play(card.at_seconds)} accessibilityRole="button" accessibilityLabel="Play" testID="media-play" style={{ height: POSTER, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
         {picture ? (
           <Image source={picture} contentFit="cover" transition={150} accessibilityIgnoresInvertColors style={StyleSheet.absoluteFill} />
         ) : (

@@ -45,7 +45,7 @@ tags:
 
 # A question with no answer anywhere in the saves.
 - tapOn:
-    id: clear-conversation
+    id: new-chat
 - runFlow:
     file: common/ask.yaml
     env:

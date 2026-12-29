@@ -1,6 +1,6 @@
 // The sweeper (PRD 3.5, 7.3, 8.4, 14): once a day it
-//   * deletes the audio of recordings that ended more than seven days ago, keeping their
-//     transcripts, and finishes recordings that were never stopped (the app was removed, the
+//   * deletes the audio of recordings whose day to go has come (audio is kept unless it was
+//     given one, M10), keeping their transcripts, and finishes recordings that were never stopped (the app was removed, the
 //     phone was lost) as far as their audio got;
 //   * finishes an account deletion whose own job never ran;
 //   * removes for good what was deleted more than an hour ago (saves, Areas, reminders,
@@ -14,7 +14,7 @@
 import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { BUCKET_COVERS } from '@scribe/shared/covers';
 import { JOB_VERSION, type IngestJob } from '@scribe/shared/jobs';
-import { audioDeleteAfter, BUCKET_AUDIO } from '@scribe/shared/recording';
+import { audioDeleteAfterFor, BUCKET_AUDIO } from '@scribe/shared/recording';
 
 import { discardUnder, filesUnder, purgeAccount } from './pipeline/account';
 import type { Db } from './pipeline/types';
@@ -60,7 +60,9 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
   const now = deps.now();
   const result: SweepResult = { audio_deleted: 0, closed: 0, removed: 0, accounts: 0, purged: 0, files: 0, devices: 0 };
 
-  // ------------------------------------------------------------ audio past its seven days
+  // ------------------------------------------------------------ audio past its day
+  // Audio is kept unless it was given a day to go: seven days after the recording when "Keep
+  // original audio" is off, or at once when the person deleted the audio of one recording.
   const expired = await db.select<Owned>('items', { type: 'recording', audio_deleted_at: null, audio_delete_after: { lt: now } }, { columns: 'id,user_id', limit: BATCH });
   for (const item of expired) {
     const mine = { item_id: item.id, user_id: item.user_id };
@@ -85,8 +87,11 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
       continue;
     }
     const seconds = Math.round(segments.reduce((latest, segment) => Math.max(latest, Number(segment.t_end_seconds) || 0), 0));
+    // Its audio is kept like any other recording's, unless its owner turned "Keep original audio" off.
+    const [owner] = await db.select<{ settings: { keep_audio?: boolean } | null }>('profiles', { id: item.user_id }, { columns: 'settings' });
+    const goes = audioDeleteAfterFor(new Date(now), owner?.settings);
     // One statement closes it, so a Stop that arrives at the same moment and this cannot both queue a read.
-    if ((await db.update('items', open, { status: 'queued', duration_seconds: seconds, recovered_seconds: seconds, audio_delete_after: audioDeleteAfter(new Date(now)) })) !== 1) continue;
+    if ((await db.update('items', open, { status: 'queued', duration_seconds: seconds, recovered_seconds: seconds, audio_delete_after: goes })) !== 1) continue;
     const jobId = crypto.randomUUID();
     await db.insert('job_log', { id: jobId, user_id: item.user_id, item_id: item.id, stage: 'ingest', status: 'queued' });
     await deps.start?.({ v: JOB_VERSION, kind: 'ingest', job_id: jobId, item_id: item.id, user_id: item.user_id });

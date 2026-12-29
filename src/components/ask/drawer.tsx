@@ -1,6 +1,5 @@
-import { MenuView } from '@expo/ui/community/menu';
 import { conversationGroups, type ConversationRow } from '@scribe/shared/ask';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 
@@ -11,6 +10,7 @@ import { Backdrop } from '@/components/sheet';
 import { deleteConversation, useConversations } from '@/lib/ask';
 import { DismissScroll, DismissScrollView, useDragToDismiss } from '@/lib/drag-dismiss';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import { RISE_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { glass, layout, motion } from '@/lib/tokens';
@@ -25,50 +25,58 @@ const RADIUS = 34;
 const CLOSE_DRAG = 60;
 const CLOSE_FLICK = 500;
 const LIST_INSET = 12;
-/** The menu around a row sizes itself to the row, so the row says how wide it is: the list's full width. */
-const ROW_WIDTH = DRAWER_WIDTH - LIST_INSET * 2;
-const DELETE = [{ id: 'delete', title: 'Delete', image: 'trash' as const, attributes: { destructive: true } }];
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-/** One flat colour, not the glass gradient: the menu's lifted preview of a row sits on it. */
+/** One flat colour, not the glass gradient. */
 const SURFACE = glass.solid.dark;
 
 type LineProps = { row: ConversationRow; active: boolean; onOpen: () => void; onDelete: () => void };
 
-/** A tap opens the conversation. Holding it opens the iOS menu with Delete; VoiceOver has Delete in its actions. */
+/**
+ * A tap opens the conversation. Holding it asks, in an iOS action sheet, whether to delete it;
+ * VoiceOver has Delete in its actions.
+ *
+ * Until M10 holding a row opened the iOS context menu, which lifts a larger copy of the row above
+ * everything: it reached past the drawer's edge, over the chat. An action sheet lifts nothing.
+ */
 function ConversationLine({ row, active, onOpen, onDelete }: LineProps) {
   const { colors } = useTheme();
   const title = row.title?.trim() || 'New conversation';
+  const askToDelete = () => {
+    haptic('held');
+    ActionSheetIOS.showActionSheetWithOptions({ title, options: ['Delete', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1, userInterfaceStyle: 'dark' }, (index) => {
+      if (index === 0) onDelete();
+    });
+  };
   return (
-    <MenuView shouldOpenOnLongPress actions={DELETE} onPressAction={(event) => event.nativeEvent.event === 'delete' && onDelete()} testID={`conversation-menu-${row.id}`}>
-      <Press
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={[title, row.summary].filter(Boolean).join(', ')}
-        accessibilityState={{ selected: active }}
-        accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
-        onAccessibilityAction={(event) => event.nativeEvent.actionName === 'delete' && onDelete()}
-        testID={`conversation-${row.id}`}
-        style={{
-          width: ROW_WIDTH,
-          minHeight: 54,
-          paddingVertical: 6,
-          paddingHorizontal: 10,
-          borderRadius: 16,
-          borderCurve: 'continuous',
-          justifyContent: 'center',
-          gap: 2,
-          backgroundColor: active ? colors.field : 'transparent',
-        }}>
-        <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '500', color: colors.t1 }}>
-          {title}
+    <Press
+      onPress={onOpen}
+      onLongPress={askToDelete}
+      delayLongPress={350}
+      accessibilityRole="button"
+      accessibilityLabel={[title, row.summary].filter(Boolean).join(', ')}
+      accessibilityState={{ selected: active }}
+      accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
+      onAccessibilityAction={(event) => event.nativeEvent.actionName === 'delete' && onDelete()}
+      testID={`conversation-${row.id}`}
+      style={{
+        minHeight: 54,
+        paddingVertical: 6,
+        paddingHorizontal: 10,
+        borderRadius: 16,
+        borderCurve: 'continuous',
+        justifyContent: 'center',
+        gap: 2,
+        backgroundColor: active ? colors.field : 'transparent',
+      }}>
+      <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '500', color: colors.t1 }}>
+        {title}
+      </Text>
+      {row.summary ? (
+        <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
+          {row.summary}
         </Text>
-        {row.summary ? (
-          <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
-            {row.summary}
-          </Text>
-        ) : null}
-      </Press>
-    </MenuView>
+      ) : null}
+    </Press>
   );
 }
 
@@ -83,7 +91,7 @@ type DrawerProps = {
 
 /**
  * Past conversations, from the left edge: newest first under Today, This week and Earlier.
- * A tap opens one, holding it offers Delete, the pencil starts a new one. A swipe left anywhere closes it.
+ * A tap opens one, holding it asks whether to delete it, the pencil starts a new one. A swipe left anywhere closes it.
  */
 export function Drawer({ open, onClose, reveal, pulling }: DrawerProps) {
   const { colors, reduceMotion } = useTheme();
@@ -150,7 +158,6 @@ export function Drawer({ open, onClose, reveal, pulling }: DrawerProps) {
                 onClose();
                 store.clear();
               }}
-              flashRadius={22}
               accessibilityRole="button"
               accessibilityLabel="New conversation"
               testID="drawer-new"

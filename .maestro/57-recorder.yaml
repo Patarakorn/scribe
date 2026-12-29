@@ -102,7 +102,10 @@ tags:
     id: transcript-view
 - assertVisible:
     id: audio-bar
-- assertVisible: 'Audio is deleted on .*'
+# Audio is kept, so the bar offers to delete it and names no day (M10).
+- assertVisible:
+    id: delete-audio
+- assertNotVisible: 'Audio is deleted on .*'
 - scrollUntilVisible:
     element: 'Ask about the midterm'
     direction: DOWN

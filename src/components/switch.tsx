@@ -13,7 +13,6 @@ export function Switch({ value, onChange, label, testID }: SwitchProps) {
   return (
     <Press
       haptic="toggle"
-      flashRadius={16}
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}

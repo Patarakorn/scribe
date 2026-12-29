@@ -14,6 +14,7 @@ import { Label, tabular } from '@/components/save/parts';
 import { DeckFull } from '@/components/save/views/deck-full';
 import { DeckPicturesContext, SlidePicture, thumbOf, useThumbLinks } from '@/components/save/views/deck-pictures';
 import { DeckStrip } from '@/components/save/views/deck-strip';
+import { ProposalCard } from '@/components/save/proposal-card';
 import { countLabel, deckSubLine, fitBox, jumpAnimates, noteRuns, pageAt, pagerLength, picturesToSign, shownSlide, slideRatio, stripWindow } from '@/lib/deck-logic';
 import { serif } from '@/lib/fonts';
 import { useFootBar } from '@/lib/foot-bar';
@@ -129,6 +130,7 @@ const SummaryPage = memo(function SummaryPage({ detail, data, areas, count, heig
   return (
     <View style={{ height }} testID="deck-summary">
       <PageScroll style={{ flex: 1 }} contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP), paddingHorizontal: SUMMARY_SIDE, paddingBottom: frame.bottom(OVER_STRIP) }}>
+        <ProposalCard itemId={detail.item.id} />
         <Kicker detail={detail} areas={areas} />
         <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 6 }} testID="deck-title">
           {item.title}

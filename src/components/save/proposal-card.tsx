@@ -1,12 +1,16 @@
+import { rowMetaLine } from '@scribe/shared/files';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Glass } from '@/components/glass';
+import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { ShimmerText } from '@/components/shimmer';
+import { Thumb } from '@/components/thumb';
+import type { ItemRow } from '@/lib/library-logic';
 import { acceptProposal, declineProposal, undoCombine, undoLink } from '@/lib/relations';
-import { combiningGuide, proposalFor } from '@/lib/relations-logic';
-import { useReplaceSave } from '@/lib/routes';
+import { combiningGuide, proposalFor, proposalSaves } from '@/lib/relations-logic';
+import { useOpenSave, useReplaceSave } from '@/lib/routes';
 import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -17,11 +21,38 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 /** Longer than most toasts: this Undo takes back the most a single tap changes. */
 const COMBINED_MS = 6000;
 
+/** One of the other saves an offer is about: its picture and title, and a tap opens it. */
+function OfferedSave({ item }: { item: ItemRow }) {
+  const { colors } = useTheme();
+  const openSave = useOpenSave();
+  return (
+    <Press
+      onPress={() => openSave(item.id)}
+      accessibilityRole="button"
+      accessibilityLabel={item.title ?? 'Save'}
+      accessibilityHint="Opens this save"
+      testID={`proposal-save-${item.id}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: layout.minTouch, paddingVertical: 4 }}>
+      <Thumb item={item} size={36} radius={9} iconSize={17} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '600', color: colors.t1 }}>
+          {item.title ?? 'Still being read'}
+        </Text>
+        <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.t3 }}>
+          {rowMetaLine(item, zone())}
+        </Text>
+      </View>
+      <Icon name="chevRight" small color={colors.t3} />
+    </Press>
+  );
+}
+
 /**
  * Scribe's offer at the top of a save (PRD 10.4): combine it with related saves into one guide,
- * or link the AI chat that is about it. Not now ends the offer for good. Combine takes a moment,
- * because the guide is written from its sources: the card says so, and when the guide is ready it
- * takes this save's place on screen, with Undo.
+ * or link the AI chat that is about it. The card names the other saves, each a way to open it,
+ * and shows on every save the offer is about (M10). Not now ends the offer for good. Combine
+ * takes a moment, because the guide is written from its sources: the card says so, and when the
+ * guide is ready it takes this save's place on screen, with Undo.
  */
 export function ProposalCard({ itemId }: { itemId: string }) {
   const { colors } = useTheme();
@@ -30,6 +61,7 @@ export function ProposalCard({ itemId }: { itemId: string }) {
   const toast = useToast();
   const replaceSave = useReplaceSave();
   const proposal = proposalFor(library, itemId, zone());
+  const others = proposal ? proposalSaves(library, proposal, itemId) : [];
 
   // The guide being written from this save, whether Combine was tapped here or somewhere else.
   const [sending, setSending] = useState(false);
@@ -117,6 +149,13 @@ export function ProposalCard({ itemId }: { itemId: string }) {
         ) : proposal!.reason ? (
           <Text style={{ fontSize: 13, lineHeight: 17, color: colors.t3 }}>{proposal!.reason}</Text>
         ) : null}
+        {combining || others.length === 0 ? null : (
+          <View style={{ marginTop: 8 }} testID="proposal-saves">
+            {others.map((item) => (
+              <OfferedSave key={item.id} item={item} />
+            ))}
+          </View>
+        )}
       </View>
       {combining ? (
         <View accessible accessibilityRole="progressbar" accessibilityLabel="Combining" accessibilityLiveRegion="polite" testID="proposal-combining" style={{ minHeight: layout.minTouch, paddingRight: 10, alignItems: 'flex-end', justifyContent: 'center' }}>

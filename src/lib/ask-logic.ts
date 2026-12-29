@@ -240,6 +240,26 @@ export function composerAction(state: { text: string; busy: boolean }): 'idle' |
   return state.text.trim() ? 'send' : 'idle';
 }
 
+/** The field's height with one line of text in it: a 22 pt line and 11 pt above and below. */
+export const COMPOSER_ONE_LINE = 44;
+
+/**
+ * Whether the composer is one row (plus, the question, the mic and send side by side) or two
+ * (the question across the full width, the buttons under it). It goes to two rows when the
+ * question wraps, and stays there until the field is empty: on two rows the field is wider, so
+ * the same words can fit one line again, and going back then would flip it on every keystroke.
+ */
+export function composerRows(now: 'one' | 'two', fieldHeight: number, draft: string): 'one' | 'two' {
+  if (!draft.trim()) return 'one';
+  if (now === 'two') return 'two';
+  return fieldHeight > COMPOSER_ONE_LINE + 4 ? 'two' : 'one';
+}
+
+/** The new-chat button is there once there is something to leave: a conversation, typed words, or context. */
+export function showsNewChat(state: { hasThread: boolean; draft: string; chips: number }): boolean {
+  return state.hasThread || state.draft.trim().length > 0 || state.chips > 0;
+}
+
 const NEARBY = /\b(near me|near here|nearby|near by|around here|around me|close to me|close by|closest|nearest|walking distance)\b/i;
 
 /** A question that can only be answered knowing where the phone is. */

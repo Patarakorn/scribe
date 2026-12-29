@@ -27,7 +27,7 @@ export function useSaveHref(): (itemId: string, view?: string, at?: number) => H
 }
 
 /** The route a save has in the tab the person is in. */
-function savePath(pathname: string) {
+export function savePath(pathname: string) {
   if (inAsk(pathname)) return '/item/[id]' as const;
   if (pathname.startsWith('/reminders')) return '/reminders/item/[id]' as const;
   if (pathname.startsWith('/profile')) return '/profile/item/[id]' as const;

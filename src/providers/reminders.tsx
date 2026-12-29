@@ -23,7 +23,7 @@ import {
   useClock,
   type Undoable,
 } from '@/lib/reminders';
-import type { SuggestionCard } from '@/lib/reminders-logic';
+import { addedAllToast, type SuggestionCard } from '@/lib/reminders-logic';
 import { syncThisDevice } from '@/lib/share';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -63,6 +63,8 @@ type RemindersApi = {
   remove: (id: string) => void;
   accept: (card: SuggestionCard) => void;
   dismiss: (id: string) => void;
+  /** Every suggestion still waiting becomes a reminder, with one toast for the lot. */
+  acceptAll: (cards: readonly SuggestionCard[]) => void;
   openList: (view: ListView) => void;
   /**
    * For a reminder set somewhere else (a save's "Remind me"): the View button for its toast. The
@@ -262,6 +264,23 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     dismiss: (id) => {
       if (!userId) return;
       void dismissSuggestion(userId, id).then((ok) => !ok && failed('Couldn’t dismiss that. Try again.'));
+    },
+    acceptAll: (cards) => {
+      if (!userId || cards.length === 0) return;
+      haptic('reminderCreated');
+      void Promise.all(cards.map((card) => acceptSuggestion(userId, card.id))).then((results) => {
+        const added = results.filter((result) => result.ok);
+        if (added.length === 0) return failed('Couldn’t add the reminders. Try again.');
+        const undo = {
+          label: 'Undo',
+          onPress: () => {
+            toast.dismiss();
+            void Promise.all(added.map((result) => result.undo())).then((back) => back.every(Boolean) || failed('Couldn’t undo that. Try again.'));
+          },
+        };
+        toast.show({ text: addedAllToast(added.length), actions: [undo, viewAction('all')], durationMs: ADDED_TOAST_MS });
+        offerAlerts(rows.find((row) => cards.some((card) => card.id === row.id) && row.due_date)?.due_date ?? null);
+      });
     },
     openList,
     added: (dueDate) => {

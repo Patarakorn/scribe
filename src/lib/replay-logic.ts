@@ -50,7 +50,7 @@ export function totalSeconds(clips: readonly Clip[], duration: number | null | u
 
 export type AudioState = 'kept' | 'gone' | 'none';
 
-/** Whether a save has audio to play: kept for seven days, then only the transcript (PRD 8.4). */
+/** Whether a save has audio to play: kept until it is given a day to go, then only the transcript (PRD 8.4, M10). */
 export function audioState(item: { type: ItemType; audio_delete_after: string | null; audio_deleted_at: string | null }, hasAudio: boolean, now: Date): AudioState {
   if (item.type !== 'recording') return 'none';
   if (item.audio_deleted_at || !hasAudio) return 'gone';

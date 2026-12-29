@@ -52,12 +52,6 @@ export const GLIDE = { duration: motion.fade.duration, easing: EASE_OUT } as con
 /** A dragged row let go where it was. */
 export const DROP = { duration: motion.drop.duration, easing: EASE_OUT } as const;
 
-/**
- * The white flash under a finger. It is the one thing kept with Reduce Motion: a change of
- * brightness that says the touch was felt, with nothing moving (docs/DEVIATIONS.md, M9).
- */
-export const flashTiming = (ms: number) => ({ duration: ms, easing: EASE_OUT, reduceMotion: ReduceMotion.Never }) as const;
-
 /** For a sheet's or the drawer's own progress, which the caller has already made instant with Reduce Motion. */
 export const presenceEasing = (easing: EasingFunction | EasingFunctionFactory = EASE_OUT) => ({ easing, reduceMotion: ReduceMotion.Never }) as const;
 

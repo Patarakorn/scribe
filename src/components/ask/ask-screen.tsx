@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -20,7 +20,7 @@ import { PermissionSheet } from '@/components/save/permission-sheet';
 import { Viewer } from '@/components/save/viewer';
 import { LargeTitle } from '@/components/text';
 import { noteWhatWasOff, useStarters } from '@/lib/ask';
-import { needsLocation, startersKey } from '@/lib/ask-logic';
+import { needsLocation, showsNewChat, startersKey } from '@/lib/ask-logic';
 import { firstName } from '@/lib/auth-logic';
 import { isOnline, isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { shouldOpenDrawer } from '@/lib/drag-logic';
@@ -116,7 +116,6 @@ export function AskScreen() {
 
   const composerBottom = frame.bottom(layout.composer.bottom);
   const { height, progress } = useReanimatedKeyboardAnimation();
-  const keyboard = useKeyboardState((now) => (now.isVisible ? now.height : 0));
 
   // The composer rides the keyboard's own frame and stops 10 pt above it.
   const composerStyle = useAnimatedStyle(() => ({
@@ -193,7 +192,8 @@ export function AskScreen() {
           ? starters.data.map((chip: StarterChip) => ({ label: `${chip.emoji} ${chip.label}`.trim(), onPress: () => void ask(chip.question) }))
           : [{ label: HELP, onPress: () => void ask(HELP) }];
 
-  const threadBottom = (keyboard > 0 ? keyboard + KEYBOARD_GAP : composerBottom) + composerHeight + THREAD_CLEAR;
+  // Room for the composer where it rests; the thread itself makes more when the keyboard is up.
+  const threadBottom = composerBottom + composerHeight + THREAD_CLEAR;
 
   return (
     <GestureDetector gesture={pullDrawer}>
@@ -207,6 +207,7 @@ export function AskScreen() {
               opening={state.opening}
               top={frame.top(118)}
               bottom={threadBottom}
+              keyboardOffset={composerBottom - KEYBOARD_GAP}
               notRight={state.notRight}
               onAway={setAway}
               onOpenSave={openSave}
@@ -262,7 +263,12 @@ export function AskScreen() {
               </Glass>
             ) : null}
           </View>
-          <CircleButton icon="x" label="Clear conversation" color={hasThread ? colors.t1 : colors.t3} testID="clear-conversation" onPress={() => store.clear()} />
+          {/* New chat is offered once there is something to leave. It starts one and leaves the keyboard as it is. */}
+          {showsNewChat({ hasThread, draft: state.draft, chips: state.chips.length }) ? (
+            <CircleButton icon="pencil" label="New chat" testID="new-chat" onPress={() => store.clear()} />
+          ) : (
+            <View style={{ width: layout.circleButton, height: layout.circleButton }} />
+          )}
         </View>
 
         {E2E ? (

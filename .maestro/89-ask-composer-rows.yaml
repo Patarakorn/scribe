@@ -1,0 +1,34 @@
+appId: com.percemato.scribe
+name: 89-ask-composer-rows
+tags:
+  - ask
+---
+- runFlow: common/open-ask-demo.yaml
+
+# One line: the buttons sit beside the text, and with nothing asked or typed there is no chat to leave.
+- assertVisible:
+    id: composer-one
+- assertNotVisible:
+    id: new-chat
+
+# From two lines the text has the whole width, and plus, mic and send move to a row under it (M10).
+- tapOn:
+    id: composer-input
+- inputText: 'what did I save about reserve design and how does it tie back to the island biogeography lecture'
+- assertVisible:
+    id: composer-two
+- assertVisible:
+    id: add-context
+- assertVisible:
+    id: send-button
+- assertVisible:
+    id: new-chat
+
+# The pencil clears the draft: one row again, and the pencil goes with it.
+- tapOn:
+    id: new-chat
+- assertVisible:
+    id: composer-one
+- assertNotVisible:
+    id: new-chat
+- assertNotVisible: 'what did I save about reserve design.*'

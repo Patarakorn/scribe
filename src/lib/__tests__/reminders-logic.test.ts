@@ -1,7 +1,7 @@
 import type { ReminderRow } from '@scribe/shared/reminders';
 import { describe, expect, it } from 'vitest';
 
-import { completeRow, createRow, inTurn, patchRow, removeRow, reopenRow, sourceNoun, suggestionCards, undoComplete } from '@/lib/reminders-logic';
+import { completeRow, createRow, inTurn, patchRow, removeRow, reopenRow, sourceNoun, addedAllToast, suggestionCards, suggestionStack, undoComplete } from '@/lib/reminders-logic';
 
 const TODAY = '2026-12-21'; // a Monday
 const NOW = '2026-12-21T15:00:00.000Z';
@@ -143,5 +143,21 @@ describe('inTurn', () => {
     ]);
     expect(ran).toEqual(['second']);
     expect(done).toEqual([undefined, 2]);
+  });
+});
+
+describe('several suggestions at once (M10)', () => {
+  const card = (id: string) => ({ id, itemId: null, text: id, meta: '', toast: '' });
+  it('shows nothing when there is none', () => {
+    expect(suggestionStack([])).toBeNull();
+  });
+  it('shows one card, and says how many more wait behind it', () => {
+    expect(suggestionStack([card('a')])).toEqual({ first: card('a'), more: 0, moreLabel: null });
+    expect(suggestionStack([card('a'), card('b'), card('c')])).toEqual({ first: card('a'), more: 2, moreLabel: '2 more suggestions' });
+    expect(suggestionStack([card('a'), card('b')])?.moreLabel).toBe('1 more suggestion');
+  });
+  it('says how many were added at once', () => {
+    expect(addedAllToast(3)).toBe('3 reminders added');
+    expect(addedAllToast(1)).toBe('1 reminder added');
   });
 });

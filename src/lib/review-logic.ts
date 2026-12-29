@@ -86,6 +86,27 @@ export function reviewTitle(state: ReviewState, areas: readonly AreaRef[]): stri
   return names.length > 0 && state.phase === 'filed' ? `Saved to ${names.join(', ')}` : 'Saved';
 }
 
+/**
+ * Whether the card asks for context. What the person typed or said is its own context; a picture,
+ * a link or a document is something Scribe reads, and a line about why it was saved steers that.
+ */
+export function asksContext(type: ReviewState['type']): boolean {
+  return type !== 'note' && type !== 'chat' && type !== 'recording';
+}
+
+/** The toast's second line once Scribe has finished with the save. */
+export const READY = 'Ready to open';
+
+export type SavedToast = { text: string; sub: string; areaId: string | null };
+
+/** What the toast says when the card closes: where the save went, and that Scribe is still working on it. */
+export function savedToast(state: ReviewState, areas: readonly AreaRef[], ready = false): SavedToast {
+  if (state.phase === 'offline') return { text: reviewTitle(state, areas), sub: 'Will send when you’re back online', areaId: null };
+  if (state.phase === 'low') return { text: 'Saved', sub: 'Scribe is reading it and will file it', areaId: null };
+  const areaId = state.phase === 'filed' ? (state.areaIds.find((id) => areas.some((area) => area.id === id)) ?? null) : null;
+  return { text: reviewTitle(state, areas), sub: ready ? READY : 'Scribe is reading it', areaId };
+}
+
 export function reviewSubtitle(state: ReviewState): string {
   if (state.phase === 'offline') return 'Will send when you’re back online';
   return `${typeLabel(state.type)} · just now`;

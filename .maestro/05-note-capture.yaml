@@ -42,18 +42,22 @@ tags:
 - tapOn:
     id: text-save
 
-# The review card names the Area. Done closes it.
+# The review card names the Area. Done closes it and says so.
 - extendedWaitUntil:
     visible:
       id: review-title
       text: 'Saved to .*School'
     timeout: 10000
 - assertVisible: 'Note · just now'
-- assertVisible: 'Add context \(optional\)'
+# What was typed is its own context: a note's card has no field for more (M10).
+- assertNotVisible:
+    id: review-context
 - tapOn:
     id: review-done
 - assertNotVisible:
     id: review-card
+# Done says where it went (M10).
+- assertVisible: 'Saved to .*School'
 
 # The save is in its Area and turns into its title when it has been read.
 - tapOn:

@@ -83,7 +83,6 @@ function Ingredients({ itemId, data }: { itemId: string; data: FollowAlongData }
               key={`${index}-${entry.text}`}
               onPress={() => tick(index)}
               haptic
-              flashRadius={0}
               // A button that stays pressed, as on the boards: the screen tests read the tick as "selected".
               accessibilityRole="button"
               accessibilityLabel={entry.text}
@@ -310,7 +309,7 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
 
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
             {canBack ? (
-              <Press onPress={() => move(-1)} flashRadius={25} ownFeedback={liquid} accessibilityRole="button" accessibilityLabel="Previous" testID="steps-prev">
+              <Press onPress={() => move(-1)} ownFeedback={liquid} accessibilityRole="button" accessibilityLabel="Previous" testID="steps-prev">
                 <Glass radius={25} interactive style={{ width: 50, height: 50, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="chevLeft" color={colors.t1} />
                 </Glass>
@@ -331,7 +330,6 @@ function Following({ detail, data, startAt, onClose }: StepsPlayerProps) {
           <Press
             onPress={stop}
             hitSlop={7}
-            flashRadius={15}
             accessibilityRole="button"
             accessibilityLabel="Close video"
             testID="steps-watch-close"

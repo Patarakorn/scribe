@@ -7,6 +7,8 @@ import {
   reminderEdited,
   applyCapture,
   applyFiled,
+  asksContext,
+  savedToast,
   areaCreated,
   correctionFor,
   dismissAfter,
@@ -233,5 +235,35 @@ describe('what Scribe learns from a change', () => {
     expect(correctionFor(toggleArea(low, 'school'), AREAS)).toEqual({ before: { areas: ['Fun'] }, after: { areas: ['School'] } });
     expect(correctionFor(toggleArea(low, 'fun'), AREAS)).toBeNull();
     expect(correctionFor(low, AREAS)).toBeNull();
+  });
+});
+
+describe('context on the card (M10)', () => {
+  it('is not asked for what the person wrote or said themselves', () => {
+    expect(asksContext('note')).toBe(false);
+    expect(asksContext('chat')).toBe(false);
+    expect(asksContext('recording')).toBe(false);
+  });
+  it('is asked for what Scribe has to read: pictures, links and documents', () => {
+    for (const type of ['screenshot', 'photo', 'reel', 'video', 'article', 'document'] as const) expect(asksContext(type)).toBe(true);
+  });
+});
+
+describe('what is said when the card closes (M10)', () => {
+  const start = startReview({ itemId: 'i1', type: 'screenshot', thumbUri: null, online: true });
+  it('names the Area and says Scribe is reading it', () => {
+    expect(savedToast(applyCapture(start, response()), AREAS)).toEqual({ text: 'Saved to 🎈 Fun', sub: 'Scribe is reading it', areaId: 'fun' });
+  });
+  it('says a save Scribe has finished is ready', () => {
+    expect(savedToast(applyCapture(start, response()), AREAS, true)).toEqual({ text: 'Saved to 🎈 Fun', sub: 'Ready to open', areaId: 'fun' });
+  });
+  it('says Scribe will file an unsure save', () => {
+    expect(savedToast(applyCapture(start, lowResponse()), AREAS)).toMatchObject({ text: 'Saved', sub: 'Scribe is reading it and will file it', areaId: null });
+  });
+  it('says a save kept on the phone is waiting', () => {
+    expect(savedToast(startReview({ itemId: 'i1', type: 'note', thumbUri: null, online: false }), AREAS)).toEqual({ text: 'Saved on this iPhone', sub: 'Will send when you’re back online', areaId: null });
+  });
+  it('says only that it is saving while Scribe has not answered', () => {
+    expect(savedToast(start, AREAS)).toEqual({ text: 'Saved', sub: 'Scribe is reading it', areaId: null });
   });
 });

@@ -804,7 +804,8 @@ for (const save of SAVES) {
     source_author: save.author ?? null,
     captured_at: at(save.day),
     hidden_in_areas: save.hidden === true,
-    audio_delete_after: save.audio ? keptUntil(at(save.day)) : null,
+    // Audio is kept until its owner says otherwise (M10): only audio that is gone has a day.
+    audio_delete_after: save.audio === 'gone' ? keptUntil(at(save.day)) : null,
     audio_deleted_at: save.audio === 'gone' ? keptUntil(at(save.day)) : null,
   });
   if (save.audio) {

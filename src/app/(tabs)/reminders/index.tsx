@@ -1,15 +1,18 @@
 import { areaCount, tileCounts } from '@scribe/shared/reminders';
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { CircleButton } from '@/components/circle-button';
 import { Icon } from '@/components/icon';
+import { Portal } from '@/components/portal';
 import { Press } from '@/components/press';
 import { SuggestionCard } from '@/components/reminders/suggestion-card';
+import { SuggestionsSheet } from '@/components/reminders/suggestions-sheet';
 import { Tiles } from '@/components/reminders/tiles';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
 import { useProfile } from '@/lib/profile';
-import { suggestionCards, SUGGESTIONS_SHOWN } from '@/lib/reminders-logic';
+import { suggestionCards, suggestionStack } from '@/lib/reminders-logic';
 import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -20,21 +23,32 @@ import { useTheme } from '@/providers/theme';
 export default function Reminders() {
   const { colors } = useTheme();
   const { library } = useCapture();
-  const { rows, ready, today, openNew, openList, accept, dismiss } = useRemindersApi();
+  const { rows, ready, today, openNew, openList, accept, acceptAll, dismiss } = useRemindersApi();
+  const [reviewing, setReviewing] = useState(false);
   const settings = useProfile(useAuth().session?.user.id).data?.settings;
 
   const items = Object.fromEntries(library.items.map((item) => [item.id, item]));
   // With "Suggest reminders from captures" off, none are offered here either.
-  const suggestions = settings?.suggestions_on === false ? [] : suggestionCards(rows, items, today).slice(0, SUGGESTIONS_SHOWN);
+  const suggestions = settings?.suggestions_on === false ? [] : suggestionCards(rows, items, today);
+  // One card whatever the number: the lists under it stay where they are.
+  const stack = suggestionStack(suggestions);
   const nothingDue = ready && !rows.some((row) => row.status === 'open');
 
   return (
     <Screen>
       <ScreenHeader title={<LargeTitle>Reminders</LargeTitle>} actions={<CircleButton icon="plus" label="New reminder" onPress={() => openNew()} testID="new-reminder" />} />
 
-      {suggestions.map((card) => (
-        <SuggestionCard key={card.id} card={card} item={card.itemId ? items[card.itemId] : undefined} onAdd={() => accept(card)} onDismiss={() => dismiss(card.id)} />
-      ))}
+      {stack ? (
+        <SuggestionCard
+          key={stack.first.id}
+          card={stack.first}
+          item={stack.first.itemId ? items[stack.first.itemId] : undefined}
+          onAdd={() => accept(stack.first)}
+          onDismiss={() => dismiss(stack.first.id)}
+          more={stack.moreLabel}
+          onMore={() => setReviewing(true)}
+        />
+      ) : null}
 
       <Tiles counts={ready ? tileCounts(rows, today) : null} onOpen={openList} />
 
@@ -66,6 +80,20 @@ export default function Reminders() {
           </View>
         </>
       ) : null}
+      <Portal>
+        <SuggestionsSheet
+          open={reviewing && suggestions.length > 0}
+          cards={suggestions}
+          items={items}
+          onAdd={accept}
+          onDismiss={dismiss}
+          onAddAll={() => {
+            setReviewing(false);
+            acceptAll(suggestions);
+          }}
+          onClose={() => setReviewing(false)}
+        />
+      </Portal>
     </Screen>
   );
 }

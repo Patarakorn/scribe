@@ -50,7 +50,7 @@ import type { ItemType } from '../_shared/shared/items.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
-import { audioDeleteAfter, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
+import { audioDeleteAfterFor, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
 import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
@@ -1043,7 +1043,8 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
       duration_seconds: duration,
       title: input.title,
       title_edited: input.title_edited,
-      audio_delete_after: audioDeleteAfter(deps.now()),
+      // Kept unless the person asked otherwise: that is read below, with the rest of their profile.
+      audio_delete_after: null,
       ...(input.recovered ? { recovered_seconds: duration } : {}),
     },
     true,
@@ -1061,7 +1062,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
 
   const [areasResult, profileResult, goalsResult, correctionsResult, factsResult, heard, links] = await Promise.all([
     user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
-    user.select(`profiles?select=timezone&id=eq.${userId}`),
+    user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
     user.select(FACTS),
@@ -1070,6 +1071,13 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
   ]);
   const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
   const zone = (profileResult.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC';
+  // "Keep original audio" off (Profile): this recording's audio goes seven days after it ended.
+  // If the write fails the audio is simply kept, which is the safe side to fail on.
+  const goes = audioDeleteAfterFor(deps.now(), (profileResult.rows[0] as { settings?: { keep_audio?: boolean } | null } | undefined)?.settings);
+  if (goes) {
+    const dated = await user.update(`items?id=eq.${id}&type=eq.recording&audio_deleted_at=is.null`, { audio_delete_after: goes });
+    if (!dated.ok) console.error('could not date the audio', { item_id: id, status: dated.status });
+  }
   const said = heard.rows.map((row) => String(row.text ?? '').trim()).filter(Boolean).join(' ').slice(0, TRIAGE_TRANSCRIPT_CHARS);
 
   const started = deps.now().getTime();
@@ -1124,7 +1132,8 @@ async function retranscribe(context: Context, id: string): Promise<Response> {
   // A second tap while it runs starts nothing new.
   if (item.rewriting === true) return json({ id, status: 'transcribing' });
   if (item.status !== 'ready') return json({ error: 'not_ready' }, 409);
-  const kept = typeof item.audio_delete_after === 'string' && !item.audio_deleted_at && Date.parse(item.audio_delete_after) > deps.now().getTime();
+  // Audio with no day to go is kept for good (M10); with one, it is there until that day.
+  const kept = !item.audio_deleted_at && (typeof item.audio_delete_after !== 'string' || Date.parse(item.audio_delete_after) > deps.now().getTime());
   if (!kept) return json({ error: 'audio_gone' }, 409);
 
   // One statement marks the save, so two taps cannot queue two passes. The save stays readable meanwhile.

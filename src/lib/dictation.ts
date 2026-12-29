@@ -39,21 +39,35 @@ type Handlers = {
   onEnd: () => void;
 };
 
-/** Starts listening. The returned function stops it and lets the last words arrive. */
-export function startDictation({ onText, onEnd }: Handlers): () => void {
+export type Dictation = {
+  /** Stops listening and lets the last words arrive. */
+  stop: () => void;
+  /**
+   * Ends it at once and passes on nothing more. For a question that was sent while Scribe was
+   * still listening: the recogniser's last result would otherwise write it back into the field.
+   */
+  discard: () => void;
+};
+
+/** Starts listening. */
+export function startDictation({ onText, onEnd }: Handlers): Dictation {
   if (E2E) {
     const words = E2E_PHRASE.split(' ');
     let said = 0;
+    let done = false;
     const timer = setInterval(() => {
       said += 1;
       onText(words.slice(0, said).join(' '));
       if (said >= words.length) clearInterval(timer);
     }, 150);
-    return () => {
+    const end = (last: boolean) => {
+      if (done) return;
+      done = true;
       clearInterval(timer);
-      onText(E2E_PHRASE);
+      if (last) onText(E2E_PHRASE);
       onEnd();
     };
+    return { stop: () => end(true), discard: () => end(false) };
   }
 
   // The recogniser reports the sentence it is on; finished sentences are kept here.
@@ -62,6 +76,7 @@ export function startDictation({ onText, onEnd }: Handlers): () => void {
   const join = (more: string) => [settled, more.trim()].filter(Boolean).join(' ');
   const subscriptions = [
     Speech.addListener('result', (event) => {
+      if (over) return;
       const heard = event.results[0]?.transcript ?? '';
       if (event.isFinal) {
         settled = join(heard);
@@ -91,12 +106,24 @@ export function startDictation({ onText, onEnd }: Handlers): () => void {
   } catch {
     finish();
   }
-  return () => {
-    if (over) return;
-    try {
-      Speech.stop();
-    } catch {
+  return {
+    stop: () => {
+      if (over) return;
+      try {
+        Speech.stop();
+      } catch {
+        finish();
+      }
+    },
+    discard: () => {
+      if (over) return;
+      // The listeners go first, so nothing the recogniser still has reaches the field.
       finish();
-    }
+      try {
+        Speech.abort();
+      } catch {
+        // Already stopped.
+      }
+    },
   };
 }

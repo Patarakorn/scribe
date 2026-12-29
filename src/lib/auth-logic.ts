@@ -26,6 +26,14 @@ export function firstName(displayName: string | null | undefined, email: string 
   return 'there';
 }
 
+export const NAME_MAX = 60;
+
+/** A name typed on Profile: one line, single spaces, at most sixty characters. Null when nothing is left. */
+export function cleanName(text: string): string | null {
+  const name = text.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
+  return name || null;
+}
+
 export function initial(name: string): string {
   const first = name.trim().charAt(0);
   return first ? first.toUpperCase() : '?';

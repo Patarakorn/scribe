@@ -139,14 +139,22 @@ Deno.test('capture: record_stop closes the recording, files it from what was sai
 
   const item = b.tables.items[0];
   assertEquals([item.status, item.duration_seconds, item.title, item.title_edited, item.recovered_seconds ?? null], ['queued', 121, 'CS 124 Lecture 14', true, null]);
-  // Seven days from the moment it ended.
-  assertEquals(item.audio_delete_after, new Date(NOW.getTime() + 7 * 86_400_000).toISOString());
+  // The audio is kept: no day is set for deleting it (M10).
+  assertEquals(item.audio_delete_after ?? null, null);
   assertEquals(b.tables.item_areas.map((row) => [row.area_id, row.assigned_by]), [[SCHOOL, 'ai']]);
   assertEquals(b.tables.job_log.filter((job) => job.stage === 'ingest' && job.status === 'queued').length, 1);
   // Triage read the title and the transcript so far.
   const prompt = b.openaiCalls()[0].body;
   assertStringIncludes(prompt, 'CS 124 Lecture 14');
   assertStringIncludes(prompt, 'dynamic programming');
+});
+
+Deno.test('capture: with "Keep original audio" off, record_stop sets the audio to go seven days after it ended', async () => {
+  const b = await recording(1);
+  (b.tables.profiles.find((row) => row.id === USER_A)!.settings as Record<string, unknown>).keep_audio = false;
+  const response = await handleCapture(post(stop()), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals(b.tables.items[0].audio_delete_after, new Date(NOW.getTime() + 7 * 86_400_000).toISOString());
 });
 
 Deno.test('capture: at Stop a confident answer replaces the first-minute guess, and an unsure one leaves it', async () => {
@@ -221,6 +229,10 @@ Deno.test('capture: Transcribe again is refused once the audio is gone, for a sa
   const late = await handleCapture(post({ action: 'retranscribe', id: ITEM }), gone.deps);
   assertEquals([late.status, (await json(late)).error], [409, 'audio_gone']);
   assertFalse(gone.tables.items[0].rewriting);
+
+  // Audio that is kept has no day to go, and can be transcribed again.
+  const keptForGood = await finished({ audio_delete_after: null });
+  assertEquals((await handleCapture(post({ action: 'retranscribe', id: ITEM }), keptForGood.deps)).status, 200);
 
   const swept = await finished({ audio_deleted_at: '2026-12-23T00:00:00.000Z' });
   assertEquals((await handleCapture(post({ action: 'retranscribe', id: ITEM }), swept.deps)).status, 409);

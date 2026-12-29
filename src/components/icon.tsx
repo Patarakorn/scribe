@@ -153,6 +153,8 @@ const shapes = {
       <Path d="M8.5 9h7M8.5 12.5h7M8.5 16h4" />
     </>
   ),
+  /** Three dots: a control's further actions. Zero-length strokes with round caps draw as dots. */
+  more: <Path strokeWidth={2.6} d="M5.5 12h.01M12 12h.01M18.5 12h.01" />,
   trash: <Path d="M5 7h14M10 4h4M7 7l1 12.5h8L17 7M10 11v5M14 11v5" />,
   grip: <Path d="M5 9h14M5 15h14" />,
   grid: (

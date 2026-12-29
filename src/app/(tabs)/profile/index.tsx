@@ -1,7 +1,9 @@
 import { FILE_KINDS, fileKindLabel, type FileKind } from '@scribe/shared/files';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { ActionSheetIOS, Linking, Text, TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
@@ -10,10 +12,11 @@ import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
 import { alertPermission, answerSuggestionForTest, sendSampleAlert } from '@/lib/alerts';
-import { firstName, initial } from '@/lib/auth-logic';
+import { cleanName, firstName, initial, NAME_MAX } from '@/lib/auth-logic';
 import { E2E } from '@/lib/env';
 import { fileCounts } from '@/lib/library-logic';
-import { useCounts, useProfile, useSetSettings, type ProfileSettings } from '@/lib/profile';
+import { applyKeepAudio, removeAvatar, saveName, uploadAvatar, useCounts, useProfile, useSetSettings, type ProfileSettings } from '@/lib/profile';
+import { useSignedUrl } from '@/lib/signed-url';
 import { suggestionCards } from '@/lib/reminders-logic';
 import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
@@ -38,6 +41,45 @@ export default function Profile() {
   const { mutate: setSettings } = useSetSettings(userId);
   const { askForAlerts, rows: reminders, today } = useRemindersApi();
   const toast = useToast();
+  const picture = useSignedUrl('derived', profile.data?.avatar_path);
+  // The name being typed, or null while it is only shown.
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+
+  /** `typed` is what the field holds as editing ends: the state can be a keystroke behind it. */
+  const finishName = (typed: string) => {
+    setNameDraft(null);
+    if (!userId) return;
+    const next = cleanName(typed);
+    // An emptied field goes back to the name made from the email address.
+    if (next === (profile.data?.display_name?.trim() || null) || (next === name && !profile.data?.display_name)) return;
+    void saveName(userId, next).then((ok) => !ok && toast.show({ text: 'Couldn’t save your name. Try again.' }));
+  };
+  const choosePicture = async () => {
+    if (!userId) return;
+    try {
+      // iOS shows its own square crop after the pick.
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 1 });
+      if (picked.canceled || !picked.assets[0]) return;
+      if (!(await uploadAvatar(userId, picked.assets[0].uri))) toast.show({ text: 'Couldn’t use that picture. Try again.' });
+    } catch {
+      toast.show({ text: 'Couldn’t open Photos. Try again.' });
+    }
+  };
+  const onPicture = () => {
+    if (!profile.data?.avatar_path) return void choosePicture();
+    ActionSheetIOS.showActionSheetWithOptions({ options: ['Choose a photo', 'Remove photo', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2, userInterfaceStyle: 'dark' }, (index) => {
+      if (index === 0) void choosePicture();
+      if (index === 1 && userId) void removeAvatar(userId).then((ok) => !ok && toast.show({ text: 'Couldn’t remove the picture. Try again.' }));
+    });
+  };
+  /** Recordings already made follow the switch, so what it says is true of all of them. */
+  const setKeepAudio = (keep: boolean) => {
+    setSettings({ keep_audio: keep });
+    void applyKeepAudio(keep).then((ok) => {
+      if (!ok) return toast.show({ text: 'Couldn’t change your recordings. Try again.' });
+      if (!keep) toast.show({ text: 'Audio now goes after 7 days', sub: 'Counted from today for recordings you have' });
+    });
+  };
 
   /** iOS has alerts turned off for Scribe, so only the Settings app can turn them on. */
   const alertsBlocked = () => toast.show({ text: 'Notifications are off for Scribe', actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
@@ -85,15 +127,46 @@ export default function Profile() {
       <LargeTitle style={{ marginTop: 8, marginBottom: 20 }}>Profile</LargeTitle>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <View
-          accessibilityElementsHidden
-          style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 24, fontWeight: '600', color: colors.t1 }}>{profile.isPending ? '' : initial(name)}</Text>
-        </View>
-        <View>
-          <Text selectable testID="profile-name" style={{ fontSize: 20, fontWeight: '600', color: colors.t1 }}>
-            {profile.isPending ? ' ' : name}
-          </Text>
+        <Press
+          onPress={onPicture}
+          accessibilityRole="button"
+          accessibilityLabel={profile.data?.avatar_path ? 'Your picture' : 'Add your picture'}
+          accessibilityHint="Chooses a photo for your profile"
+          testID="profile-picture"
+          style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          {picture ? (
+            <Image source={picture} contentFit="cover" transition={150} accessibilityIgnoresInvertColors style={{ width: 60, height: 60 }} />
+          ) : (
+            <Text style={{ fontSize: 24, fontWeight: '600', color: colors.t1 }}>{profile.isPending || profile.data?.avatar_path ? '' : initial(name)}</Text>
+          )}
+        </Press>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {nameDraft === null ? (
+            // The name is changed where it is read: a tap turns it into a field.
+            <Press onPress={() => setNameDraft(name)} disabled={profile.isPending} accessibilityRole="button" accessibilityLabel={name} accessibilityHint="Changes your name" testID="profile-name" style={{ alignSelf: 'flex-start', minHeight: 28, justifyContent: 'center' }}>
+              <Text numberOfLines={1} style={{ fontSize: 20, fontWeight: '600', color: colors.t1 }}>
+                {profile.isPending ? ' ' : name}
+              </Text>
+            </Press>
+          ) : (
+            <TextInput
+              value={nameDraft}
+              onChangeText={setNameDraft}
+              onEndEditing={(event) => finishName(event.nativeEvent.text)}
+              autoFocus
+              maxLength={NAME_MAX}
+              autoCapitalize="words"
+              autoCorrect={false}
+              returnKeyType="done"
+              keyboardAppearance="dark"
+              selectionColor={colors.accent}
+              placeholder="Your name"
+              placeholderTextColor={colors.t3}
+              accessibilityLabel="Your name"
+              testID="profile-name-input"
+              style={{ minHeight: 28, padding: 0, fontSize: 20, fontWeight: '600', color: colors.t1 }}
+            />
+          )}
           <Caption style={{ fontSize: 14 }}>{counts.data ? `${counts.data.saves} saves · ${counts.data.areas} Areas` : ' '}</Caption>
         </View>
       </View>
@@ -139,6 +212,18 @@ export default function Profile() {
           <Icon name="chevRight" size={18} color={colors.t3} />
         </Press>
       </View>
+
+      {/* A recording's audio is kept with its transcript unless this is turned off (M10). */}
+      <SectionTitle>Recordings</SectionTitle>
+      <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingLeft: 16, paddingRight: 14 }}>
+          <Text style={{ flex: 1, fontSize: 16, lineHeight: 20, color: colors.t1 }}>Keep original audio</Text>
+          <Switch label="Keep original audio" value={settings?.keep_audio !== false} onChange={setKeepAudio} testID="keep-audio" />
+        </View>
+      </View>
+      <Caption style={{ fontSize: 13, lineHeight: 17, paddingHorizontal: 16, paddingTop: 8 }}>
+        {settings?.keep_audio === false ? 'Audio is deleted 7 days after a recording ends. The transcript is always kept.' : 'You can play a recording back and transcribe it again at any time.'}
+      </Caption>
 
       <SectionTitle>Account</SectionTitle>
       <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>

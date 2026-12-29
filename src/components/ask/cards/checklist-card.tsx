@@ -45,7 +45,6 @@ export function ChecklistCard({ card }: { card: ChecklistCardData }) {
           key={row.id}
           haptic
           onPress={() => void tick(row.id)}
-          flashRadius={0}
           accessibilityRole="checkbox"
           accessibilityLabel={row.text}
           accessibilityState={{ checked: row.done }}

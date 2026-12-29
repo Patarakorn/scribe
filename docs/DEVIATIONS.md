@@ -1332,6 +1332,91 @@ On his iPhone, with a new development build (this milestone changes the native p
 
 After joining the Apple Developer Program, `docs/RELEASE.md` in order: credentials, the build, TestFlight, each friend's account in the Supabase dashboard, and one real push: save a note that names a day, lock the phone, and answer the alert from the lock screen.
 
+## M10 Fixes from the first day of real use
+
+Perce used Scribe on his phone on 29 Dec 2026 and wrote down what got in the way, in Scribe itself: 24 saves in the Area "App Notes" of the hosted project, read with `supabase db query --remote --read-only`, and the points in his message. The plan made from them has seven milestones (M10 to M16). This is the first: the fixes that need no change to what a model is asked. No board draws these states, so there is no comparison with the design; where a board drew the old state, it is said below.
+
+### Decisions taken with Perce before the build (29 Dec 2026)
+
+1. **The Ask X becomes a new-chat pencil**, shown only when there is a conversation or something typed. It never brings the keyboard up.
+2. **Audio is kept.** Profile has a switch, "Keep original audio", on by default, and a recording has "Delete audio".
+3. **Still to ask, at the pull request:** whether Claude merges once the checks are green, and whether to push the migration and deploy `capture` and the workers to the hosted project. Nothing was pushed or deployed.
+
+### What it set out to do, and where each stands
+
+| # | Friction | Now |
+| --- | --- | --- |
+| 1 | Text squeezed between the buttons once a question ran to two lines | From two lines the text has the whole width and plus, mic and send sit on a row under it. It stays so until the draft is empty, so the layout cannot flip as the width changes |
+| 2 | The field stayed two lines tall after sending | The height it remembers is dropped when the draft empties |
+| 3 | Dictated words came back after Send | Send throws the dictation away (`Dictation.discard`), so a late result has nowhere to land |
+| 4 | X cleared the chat and raised the keyboard | Decision 1 |
+| 5 | The thread bounced when the keyboard went | The thread is `react-native-keyboard-controller`'s `KeyboardChatScrollView`, which moves with the keyboard on the same frame as the composer |
+| 6 | Holding a past conversation lifted a preview past the drawer's edge | Holding it asks "Delete" in the system's own sheet. Undo as before |
+| 7 | A white glow on every press | Gone. A press is a slight shrink and a dim |
+| 8 | No way to reload Areas; the empty state could not be pulled | Pull to refresh on Areas and on an Area. The empty and error states scroll with the page |
+| 9 | Pulling down in an Area closed it | The zoom's pull-down is turned off there (`usePreventZoomTransitionDismissal`); the swipe from the left edge and Back still close it |
+| 10 | Area rename was only behind a long press on the grid | The Area's page has an options button at the top right, and a tap on the Area's name opens the same menu with the cursor in the name |
+| 11 | Nothing said a capture had gone through | When the review card closes on Done, Skip or by itself: "Saved to 🎓 School", with "Scribe is reading it" or "Ready to open", and View |
+| 12 | "Add context" on a typed note, an AI chat and a recording | Not offered there. For a link, a photo and a file it is a field that grows to four lines, with the dictation mic |
+| 13 | Each suggested reminder pushed the tiles further down | One card, with "5 more suggestions" opening a sheet that lists them all: Add and Dismiss on each, and "Add all" |
+| 14 | The combine offer did not say which saves | It lists them, each one opening its save, and it shows on every save of the group, in the transcript and deck views as well as the article |
+| 15 | Name and picture could not be changed | A tap on the name edits it in place. A tap on the circle picks a photo, cropped square by iOS |
+| 16 | Recordings lost their audio after seven days | Decision 2 |
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The press flash is removed altogether, with its `flashRadius` prop on 22 components. The plan kept it as an option for filled buttons. | No button read better with it once the dim was there, and an option nobody sets is one more thing to keep right. M9's note that the flash stays under Reduce Motion no longer applies: the dim does |
+| 2 | Deleting a past conversation is a long press and the system's sheet. The plan said a swipe on the row. | The drawer itself closes on a swipe to the left, so a row that also swipes left would fight it |
+| 3 | An Area's page reads the pull from how far the list was dragged past its top and draws its own spinner under the status bar. | Its cover stretches with the same drag, and the system's refresh control would sit on the cover. The Areas grid uses the system's |
+| 4 | The picture is stored in the `derived` bucket as `<person>/avatar/<id>.jpg`, 512 px square, with a new name each time, and `profiles.avatar_path` must match that shape. No new storage policy. | M0's policies already let a person read and write only under their own folder; a new name each time means no stale picture from a cache. The plan named one fixed file and a policy for it |
+| 5 | "Delete audio" removes the files at once and stamps the recording as due; the daily sweeper finishes the bookkeeping (`audio_deleted_at`). | The app may delete its owner's files but only the worker writes that column |
+| 6 | With the switch off, recordings already made are given seven days from that moment; with it on again, a day that has not come is taken off. Migration `m10_fixes` does the second for everyone whose switch was never turned off. | What the switch says is then true of every recording. The first recordings on the hosted project were due on 5 Jan 2027 |
+| 7 | `capture`'s stop writes the day only when the owner's switch is off, in a second statement; the sweeper asks the same of a recording it has to close. | The rule is one function, `audioDeleteAfterFor`, shared by both |
+| 8 | The saved line turns from "Scribe is reading it" to "Ready to open" only while it is still on screen. The line for several photos does not turn. | It is a toast: it is not brought back for news |
+| 9 | The name is saved from what the field holds when editing ends, not from the app's copy of it. | The hand walk typed a name and pressed Return in one go, and the last two letters were lost: the copy was a keystroke behind |
+| 10 | The demo library's kept recording has no day to go, and `scripts/acceptance-m6.mjs` now expects none. | They described the seven-day rule |
+| 11 | The Area's page gives Expo Router's `usePreventZoomTransitionDismissal` a rectangle with one number that changes once after mounting. | In expo-router 58.1.2 the hook checks whether the zoom is on in the same commit that turns it on, finds it off, and checks again only when the rectangle or the focus changes. On a freshly opened Area it therefore did nothing; after a visit to a save and back, it worked. Found by flow 90 |
+
+### For Perce to confirm (visible choices made in M10)
+
+1. **Words nobody chose.** "Saved to 🎓 School" over "Scribe is reading it" or "Ready to open"; "Saved 4 photos" over "Scribe is reading them"; "5 more suggestions"; "Suggested reminders" and "Add all 6"; "6 reminders added"; "Keep original audio" with "You can play a recording back and transcribe it again at any time." or, off, "Audio is deleted 7 days after a recording ends. The transcript is always kept."; "Audio now goes after 7 days" over "Counted from today for recordings you have"; "Delete this recording’s audio?" with "The transcript stays. The audio cannot be brought back."
+2. **View on the saved line** opens the save once it has been read and its Area until then, in the tab you are on.
+3. **The saved line does not show** when the review card closes because another capture started, or after Undo.
+4. **The pencil clears a draft too**, with no question, as the X did.
+5. **A tap on the Area's name opens the whole menu**, not a bare field: the cursor is in the name, and the emoji and cover are under it.
+6. **The combine offer is not on the map view.** The map fills the screen and the sheet over it is the list of places; the offer shows when the save is read as an article.
+7. **Turning "Keep original audio" off does not ask first.** Nothing is deleted for seven days, and turning it on again takes the day off.
+8. **"Delete audio" asks once and has no Undo.** The files are gone when it says "Audio deleted".
+9. **An emptied name goes back to the one made from the email address.**
+
+### Known limits
+
+- **Not on a phone.** Everything was walked on the simulator with typed keys. The two things that most need Perce's thumb: the composer's second row with the on-screen keyboard, and whether the thread still bounces when the keyboard is flicked away. On the simulator the thread and the composer end in the same place; the frames in between were not captured.
+- **Dictation was not spoken to.** The simulator has no voice; that Send discards a dictation is in the unit tests.
+- **The combine offer's rows** were not walked (they need the `prep` account); flow 68 runs them.
+- **A development-build warning seen once** after a pull on an Area: "[Reanimated] Property "transform" … may be overwritten by a layout animation". Nothing visible followed and it did not come back; not explained.
+
+### Walked by hand on the simulator (29 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack with the stand-in model, account `walk`. Screenshots are in `docs/walkthrough/m10/`.
+
+- **Ask.** A question of two lines moved the three buttons under the text. The pencil showed only with a draft or a thread, cleared both, and left the keyboard down. Holding a past conversation brought the system's Delete and Cancel. With a long thread, bringing the keyboard up lifted the thread by the composer's distance and putting it away brought it back.
+- **Areas.** The grid's spinner sits under the status bar. An Area pulled down stayed open and showed its own spinner; the options button and a tap on the name both opened the menu, the second with the cursor in the name.
+- **Capture.** A typed note's card had the Area chips and no context field; Done showed "Saved to 🎓 School · Ready to open" and View opened the note, from Ask and from Reminders. A pasted link's card had the field: three lines of typing grew it, with the mic beside it.
+- **Reminders.** Seven suggestions were one card with "6 more suggestions". The sheet listed them; Dismiss on one left six; "Add all 6" added them with "6 reminders added", and Undo brought all six back as suggestions.
+- **Profile.** The name became a field, was changed and changed back (difference 9 was found here). A photo from the library was cropped by iOS and showed in the circle; "Remove photo" brought the initial back. "Keep original audio" off: the toast, and the lecture recording read "Audio is deleted on Jan 5". On again: "Delete audio" in its place, at once. Delete audio asked, deleted, and the recording read "Transcript only".
+
+### Found by the screen tests (Maestro, Release build)
+
+Four new flows, 89 to 92: the composer's two rows and the pencil; pull to refresh on Areas and on an Area, with rename from the Area's page; the saved line and its View; and the name, "Keep original audio" both ways and the question before "Delete audio". The suggestions sheet and "Add all" with its Undo are at the start of flow 44. Flows 05, 07, 33, 57 and 62 were brought in line: no context field on a note, the saved line after Done, no pencil on an empty chat, and "Delete audio" where a day used to be named. The whole suite ran once on three simulators after the last change inside the app: 91 of 93 flows passed in 26 min 31 s, and the two that failed were new flows at fault, corrected and passed afterwards with flow 88 beside them. The smoke set then passed, 10 of 10, with `npm run check` and the database tests (453).
+
+- **Flow 90 found that a freshly opened Area still closed on a pull down** (technical difference 11). By hand it had stayed open, because the hand walk had been to a save and back first. Fixed, the test app rebuilt, and the flow passed before the whole suite ran.
+- **A suggestions flow of its own (93) found one suggestion left**, late in a lane where flows 44 and 88 had used the others. Its steps moved to the start of flow 44 and take nothing away: "Add all", then Undo.
+- **Flow 92 scrolled the Areas grid before tapping School**, as flow 62 does. In a lane where an earlier flow had made a seventh Area the grid can scroll, and the tap landed while it was still moving. School is the first card, so the scroll went.
+- **Not covered by a flow:** Dismiss on one row of the sheet, the picture (Maestro cannot drive the system's photo picker and its crop reliably), and confirming "Delete audio" (the demo library has one recording with audio, and flow 62 plays it). All three were walked by hand.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

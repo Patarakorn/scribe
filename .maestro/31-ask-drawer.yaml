@@ -42,7 +42,7 @@ tags:
     speed: 80
 - assertVisible: 'PM interview prep, .*'
 
-# Holding a conversation opens the iOS menu with Delete, then Undo.
+# Holding a conversation asks whether to delete it, then Undo.
 - longPressOn:
     id: conversation-${ID_CONVERSATION_PM}
 - tapOn: 'Delete'

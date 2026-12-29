@@ -8,6 +8,7 @@ import { callCapture } from '@/lib/capture-api';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
+import { deleteAudioFiles } from '@/lib/profile';
 import type { Clip } from '@/lib/replay-logic';
 import type { TranscriptNote } from '@/lib/transcript-logic';
 import { queryClient } from '@/lib/query';
@@ -211,6 +212,17 @@ export async function rewriteContext(itemId: string, note: string): Promise<bool
  */
 export async function transcribeAgain(itemId: string): Promise<boolean> {
   return attempt(itemId, withItem({ rewriting: true }), async () => (await callCapture<{ id: string; status: string }>({ action: 'retranscribe', id: itemId })).ok);
+}
+
+/**
+ * "Delete audio": this recording's audio goes now and its transcript stays. The day to go is set
+ * to this moment, which is what makes the audio gone everywhere it is read.
+ */
+export async function deleteAudio(userId: string, itemId: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const ok = await attempt(itemId, withItem({ audio_delete_after: now }), async () => fine(await supabase.from('items').update({ audio_delete_after: now }).eq('id', itemId).eq('type', 'recording')));
+  if (ok) void deleteAudioFiles(userId, itemId).catch(() => undefined);
+  return ok;
 }
 
 /** "Show as…": the view the save opens in from now on, remembered as a correction of Scribe's choice. */

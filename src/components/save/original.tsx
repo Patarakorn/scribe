@@ -48,7 +48,7 @@ function VideoOriginal({ detail }: { detail: SaveDetail }) {
         ) : (
           <>
             {picture ? <Picture bucket={picture.bucket} path={picture.path} style={StyleSheet.absoluteFill} /> : null}
-            <Press onPress={playback.toggle} flashRadius={30} accessibilityRole="button" accessibilityLabel="Play" testID="original-play">
+            <Press onPress={playback.toggle} accessibilityRole="button" accessibilityLabel="Play" testID="original-play">
               <Glass radius={30} style={{ width: 60, height: 60, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="play" size={26} color={colors.t1} />
               </Glass>
@@ -91,7 +91,6 @@ function VideoOriginal({ detail }: { detail: SaveDetail }) {
       {item.source_url ? (
         <Press
           onPress={playback.openOutside}
-          flashRadius={0}
           accessibilityRole="link"
           accessibilityLabel={openInAppLabel(item.source_platform)}
           testID="original-open-app"
@@ -136,7 +135,6 @@ function Pager({ pages, onOpen }: { pages: readonly Page[]; onOpen: (itemId: str
       <Press
         onPress={opens ? () => onOpen(opens) : undefined}
         disabled={!opens}
-        flashRadius={0}
         accessibilityRole="button"
         accessibilityLabel={`Open ${page.label} full screen`}
         testID="pager-page"

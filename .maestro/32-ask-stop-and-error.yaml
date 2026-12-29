@@ -22,7 +22,7 @@ tags:
 
 # With no connection the question fails, and Try again sends it once the connection is back.
 - tapOn:
-    id: clear-conversation
+    id: new-chat
 - tapOn:
     id: e2e-offline
 - tapOn:

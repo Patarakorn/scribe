@@ -14,6 +14,35 @@ tags:
       text: 'Dismiss'
       index: 0
     timeout: 15000
+# However many there are, they are one card: the first, and a way to the rest (M10). The sheet
+# lists them all, each with its own Add and Dismiss, and Add all takes the lot with one Undo.
+# (This comes first in the flow: every step after it uses a suggestion up.)
+- assertVisible:
+    id: suggestions-more
+- assertVisible:
+    id: tile-today
+- tapOn:
+    id: suggestions-more
+- assertVisible:
+    id: suggestions-sheet
+- assertVisible: 'Suggested reminders'
+- assertVisible:
+    id: suggestion-row-add-0
+- assertVisible:
+    id: suggestion-row-dismiss-1
+- tapOn:
+    id: suggestions-add-all
+- assertNotVisible:
+    id: suggestions-sheet
+- assertVisible: '.* reminders added'
+- assertNotVisible:
+    id: suggestions-more
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: suggestions-more
+    timeout: 10000
+
 - copyTextFrom:
     text: '.* from your .*'
     index: 0

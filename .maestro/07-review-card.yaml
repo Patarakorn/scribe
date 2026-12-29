@@ -29,9 +29,9 @@ tags:
 - assertVisible:
     id: review-reminder
     text: '.*, Set for .*'
-- tapOn:
+# What was typed is its own context: a note's card has no field for more (M10).
+- assertNotVisible:
     id: review-context
-- inputText: 'for the flatmates'
 - tapOn:
     id: review-skip
 

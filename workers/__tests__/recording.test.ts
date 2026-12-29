@@ -384,11 +384,19 @@ describe('sweeper', () => {
     const result = await sweep({ db: deps.db, now: deps.now, start });
     expect(result.closed).toBe(1);
     const lost = store.table('items').find((row) => row.id === LOST)!;
-    expect(lost).toMatchObject({ status: 'queued', duration_seconds: 119, recovered_seconds: 119, audio_delete_after: '2026-12-27T16:00:00.000Z' });
+    // Its audio is kept, like any other recording's (M10).
+    expect(lost).toMatchObject({ status: 'queued', duration_seconds: 119, recovered_seconds: 119, audio_delete_after: null });
     const queued = store.table('job_log').filter((row) => row.item_id === LOST);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ stage: 'ingest', status: 'queued', user_id: USER });
     expect(start).toHaveBeenCalledWith({ v: JOB_VERSION, kind: 'ingest', job_id: queued[0].id, item_id: LOST, user_id: USER });
+  });
+
+  it('gives an abandoned recording seven days when its owner turned "Keep original audio" off', async () => {
+    const { store, deps } = world();
+    store.table('profiles')[0].settings = { keep_audio: false };
+    await sweep({ db: deps.db, now: deps.now });
+    expect(store.table('items').find((row) => row.id === LOST)).toMatchObject({ status: 'queued', audio_delete_after: '2026-12-27T16:00:00.000Z' });
   });
 
   it('removes an abandoned recording that never got any audio', async () => {
