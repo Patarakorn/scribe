@@ -1419,7 +1419,76 @@ Four new flows, 89 to 92: the composer's two rows and the pencil; pull to refres
 
 ## M11 Places: one pin per real place
 
-Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m11.md`.
+Perce's first day of use left one steak restaurant as six places from five saves, two of them pinned in the wrong part of Bangkok, with no way to remove any of them, and numbered pins that said nothing about what a place was. M11 makes a real place one place: matched across saves when it is written, merged on the maps, editable, and drawn with its Area's emoji. It was built in a Claude Code cloud session (Linux, no simulator, no phone, no hosted project, no real model). The server side and the logic are tested there; **no screen has been drawn and no flow has been run**. What is still to check on the Mac, item by item, is `docs/verify/m11.md`; its first item is the spike the plan asks for, whether a native marker can carry an emoji.
+
+### Decisions taken in the build, without Perce
+
+The plan's decisions of 29 Dec stand: one pin per real place, passing mentions make no place, any place removable. These were left open by the plan and taken the careful way:
+
+1. **An edit is for the real place.** Rename, Move pin and Remove from map are written to every row that shares the place's `merge_id`, so the place changes in every save it came from.
+2. **A save with an edited place keeps all its places on a rewrite**, as a save with an edited to-do keeps its list. The plan says "keep rows with `user_edited` or `removed_at`"; keeping only those rows and replacing the rest would let a rewrite name the removed place again beside its removed row.
+3. **A place with no `about` in the model's answer is stored.** Only an explicit `about: false` drops it: a model that forgets the field should not lose a place.
+4. **`same_as` is refused when both places name a city and the cities differ**, and when another place of the same save already claimed it. Otherwise the model's word is taken.
+5. **The model is shown at most 60 of the person's places**, those from saves in the same Areas first, then the most recent. A removed place is not shown.
+6. **The strays are removed before the clean-up runs**, not after as the plan has it (`docs/verify/m11.md`, V13 and V14). The clean-up joins rows of one name into one place, and a joined place can only be removed as a whole.
+7. **The clean-up joins only names that are the same once tidied** (case, accents, punctuation, "&" as "and") in the same neighbourhood, or city when no neighbourhood is named, and never rows located more than 100 km apart.
+
+### What it set out to do, and where each stands
+
+| # | Plan | Now |
+| --- | --- | --- |
+| 1 | Same place across saves: the prompt carries the person's places, a place may say `same_as`, migration `places_merge`, a matched row takes the located row's coordinates, the client groups by `merge_id` | Built. Unit, worker, function and database tests; local acceptance saves the restaurant twice and finds one real place with two rows at the first's coordinates. What the real model does with `same_as` is the hosted run (V12). The grouping on the maps is unit-tested and never drawn (V3, V8) |
+| 2 | Passing mentions make no place | Built. Local acceptance: a screenshot of Scribe showing the restaurant's name stores no place. The real model's judgement is the hosted run, three times (V12); the pictures for it are `fixtures/m11/` |
+| 3 | Rewrites respect edits | Built (decision 2). Local acceptance renames, moves and removes the place around two rewrites |
+| 4 | Remove (Undo), rename, move, on the card and by swipe; RLS as it is; realtime updates open maps | Built: the three dots on a place's card open Rename, Move pin and Remove from map; a swipe on a row removes; a place that is not on the map yet opens the same sheet from its row. No new policy was needed, and the database tests and the local acceptance show a second account can do none of it. Never drawn (V4 to V6, V8); the live feed was never seen (V9) |
+| 5 | Emoji pins, no numbers; spike first; fallback an annotation with the emoji as text; first Area in Areas order; bubbles lose the ring; emoji badge in the list; numbered pictures deleted | Built as native markers, with the fallback one line away (`PIN_STYLE` in `src/lib/pin-logic.ts`). **The spike could not be done here**: it is V1. The 396 numbered pin pictures are deleted: only `src/components/places/pins.tsx` read them. Ask's near card draws its own numbered markers and Ask's places card its own numbered rows, neither from those pictures, and both keep their numbers. The bubbles are redrawn without the ring (technical difference 6) |
+| 6 | One resolver | Built: both ways of locating a place (`locateItemPlaces` with the Maps resolver, `locatePendingPlaces` with the geocoder) go through `locateOnce`. With real answers from Maps it is V10 |
+| 7 | Clean-up script; Perce removes the strays | `scripts/merge-places.mjs`, proven on the local stack by the acceptance script. The hosted run and the strays are V14 and V13, in that order (decision 6) |
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | Every row of `places` has a `merge_id` (not null, a fresh one by default); rows of the same real place share it. Index `places_user_id_merge_id_idx`. | A place from one save and a place from five are then read the same way, and an edit is one statement: `where merge_id = …` |
+| 2 | "Remove from map" stamps `removed_at`; the row stays. Every reader leaves removed rows out: the maps, a save's own places, which Areas offer a map, Ask's places card and `nearby_places`. | A rewrite would otherwise write the place again, and Undo needs something to bring back. Undo clears only the rows that removal stamped |
+| 3 | `nearby_places` keeps its signature and answers with one row for each real place: the row the person edited, else a found one over an approximate one, else the most recent save's. | Its grants and its callers stay as they are |
+| 4 | A new row of a place that is already located takes those coordinates when the worker writes it. On the phone a waiting row takes the position of another row of the same place without Maps being asked, and an answer from Maps is given to every row of that place that is still waiting. | The second save of a place is on the map without asking Maps again, which is what ended up in the wrong part of town |
+| 5 | A single place is handed to the map as a marker and a bubble as an annotation; one module builds both (`mapPins`, `selectPin`). A pin still has a `number` (its row), used to name rows in tests; it is drawn nowhere. | So the fallback is one constant, and the flows' `place-row-N` ids stay |
+| 6 | The bubble pictures in `assets/images/pins/` were repainted here with Pillow from the old ones (the number kept, the ring painted over with the halo), because `scripts/build-pins.swift` needs macOS. The script was changed to draw the same and to stop drawing numbered pins, but has not been compiled. | V11 runs it on the Mac |
+| 7 | `SwipeRow` has a new optional `clear`: the row stays see-through and the button fades in with the swipe. | The Places sheet is glass, and a swipe row otherwise hides its button behind an opaque row |
+| 8 | The stand-in model knows one restaurant by name ("Ember & Oak", in a note or on the pictures of `fixtures/m11`, which it knows by their size), says `about: false` for it when the text begins with "Scribe", and answers `same_as` when the place is among those it was given. The second picture is 1200 by 1700 because 1200 by 1600 is the size of `fixtures/m1/photo.jpg`. | So the local acceptance takes the same path as the real model's answer |
+| 9 | The pictures of `fixtures/m11` come with the thumbnail and the small picture the app sends beside them (`scripts/make-fixtures-m11.py`). | Earlier acceptance scripts make those with `sips`, which only a Mac has |
+| 10 | On the hosted project the clean-up reads the secret key from the Supabase CLI in memory, as `scripts/make-acceptance-account.mjs` does, needs `--hosted` and `--user`, and writes only with `--write`. | Nothing but the local stack is written to by accident |
+| 11 | The demo library has one place in two reels (Yakitori Sumi, on `tokyo1` and `tokyo3`) and a `merge_id` on every seeded place. The counts the flows read are unchanged. | Flow 93 needs a merged place |
+| 12 | Existing tests changed because what they describe was extended or reversed: `src/lib/__tests__/places-logic.test.ts` (a row read from the live feed now carries `merge_id` and `user_edited`), and flows 52, 76 and 77 (a row was read as "1. Sushi Nami, …" and is now read by its name). | Rows no longer carry a number |
+| 13 | The tests-first commit holds the tests of the server, the grouping, the edits, the pins and the resolver. Four small helpers of the Move pin sheet (`moveLabel`, `searchWords`, `searchAround`, `hitLine`) and the changed picture size were written together with their tests, later. | They came up while the sheet was written |
+
+### For Perce to confirm (visible choices made in M11)
+
+1. **Words nobody chose.** "Rename", "Move pin" (for a place with no pin: "Place on map"), "Remove from map"; the toast "Removed from the map" over the place's name, with Undo; "Pin moved"; in the search: "Name or address", "Search for the place, then choose where its pin belongs.", "Looking in Maps…", "Maps found nothing for that. Try other words.", and under each answer "1.2 km from the pin" or "Where the pin is now"; "Remove" on the swiped row; "Edit place" as what VoiceOver calls the three dots.
+2. **An approximate place is a grey marker**, a found one the accent. It was a hollow numbered pin.
+3. **No name under a marker.** Apple Maps can draw one; with many places it crowds the map. The name is on the row and the card.
+4. **Which emoji.** On an Area's map a place in that Area carries that Area's emoji. Elsewhere it carries the emoji of the first Area, in Areas order, of its newest save that is in an Area. A place whose saves are in no Area carries 📍. On Places, with an Area's chip on, the chip's Area wins.
+5. **The card of a merged place lists every save**, the one it is listed under first; on a save's own map it lists only the other saves. The time chip and "Remind me" belong to the save it is listed under.
+6. **A swipe only removes.** Rename and Move pin are behind the three dots on the card. The plan reads as if all three might be on the swipe.
+7. **No Undo for Rename or Move pin.** Both can be done again; Remove has Undo.
+8. **A rewrite adds no new place to a save once one of its places was edited or removed** (decision 2).
+9. **Removing a place is not a ban on it.** If a later save is about the same restaurant, it is a new place on the map.
+10. **A row of the list is read out by its name**, without "1." in front. Ask's cards keep their numbers.
+11. **Move pin is a search, not a drag.** The pin goes to the answer you choose.
+
+### Known limits
+
+- **Nothing was drawn and no flow was run.** See `docs/verify/m11.md`: the spike first (V1, V2), the seven flows (V3 to V7), the walk of the plan (V8), the hosted runs (V12, V14).
+- **A merged place cannot be split, and one save cannot be taken off it.** If the model joins two places that are not the same, the place can be renamed, moved or removed, for all its saves together.
+- **A renamed place is matched by its new name.** The model is shown the name the person gave it; a later save that uses the old name may become a new place. The stand-in model matches on the name alone, so locally it always does.
+- **The clean-up does not join "Ember & Oak" with "Ember & Oak Steakhouse".** Its dry run shows what it will join; rename one in the app and run it again.
+- **A person with more than 60 places** has only those 60 offered to the model for a save; a match beyond them is missed.
+- **Ask's "near me" lists a merged place under its most recent save.** Asked inside one Area or one save only, a place whose most recent save is outside it is not offered, although an older save inside it names the place.
+- **A save whose places were all removed still opens on its map**, now empty, until it is written again; its other views are one tap away.
+- **Two different places at exactly the same coordinates** are one thing to the map's own selection (expo-maps compares markers by position). Places that close are drawn as a bubble until the map is zoomed far in.
+- **Move pin is as good as Apple Maps' answers**, and needs the network.
+- **Whether the live feed updates an open map** when a place changes elsewhere was not seen: realtime is not part of the cloud stack (V9).
 
 ## M12 The save page, and editing what Scribe wrote
 

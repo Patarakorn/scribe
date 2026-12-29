@@ -1,7 +1,8 @@
 // The one-off clean-up after M11: joins saved places that are the same real place but were
 // written before places were matched across saves. Rows with the same name and neighbourhood
-// (compared without case, accents, punctuation or words like "restaurant") get one merge_id and
-// one position, per person. A place the person renamed or moved keeps what they gave it; removed
+// (compared without case, accents or punctuation, with "&" read as "and") get one merge_id and
+// one position, per person. A shorter or longer name ("Ember & Oak", "Ember & Oak Steakhouse") is
+// not the same name to this script: rename one in the app and run it again. A place the person renamed or moved keeps what they gave it; removed
 // places are left alone; places with one name in two parts of the world stay apart.
 //
 //   node scripts/merge-places.mjs                    says what it would merge on the LOCAL stack. Writes nothing.

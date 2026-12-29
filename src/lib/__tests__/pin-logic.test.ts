@@ -80,9 +80,13 @@ describe('what the map is handed for single places', () => {
   ];
   const emojiOf = (id: string) => (id === 'a' ? '🍜' : '✈️');
 
-  it('is native markers with the emoji as monogram and the tint, by default', () => {
+  // The one line to change with PIN_STYLE if the spike on the simulator picks the fallback (docs/verify/m11.md, V1).
+  it('ships native markers', () => {
     expect(PIN_STYLE).toBe('marker');
-    const drawn = singlePins(pins, null, emojiOf, COLORS);
+  });
+
+  it('is native markers with the emoji as monogram and the tint', () => {
+    const drawn = singlePins(pins, null, emojiOf, COLORS, 'marker');
     expect(drawn.annotations).toEqual([]);
     expect(drawn.markers).toEqual([
       { id: 'a', coordinates: { latitude: 13.73, longitude: 100.58 }, monogram: '🍜', tintColor: COLORS.accent },
@@ -91,12 +95,11 @@ describe('what the map is handed for single places', () => {
   });
 
   it('never carries a number', () => {
-    const drawn = singlePins(pins, 'a', emojiOf, COLORS);
-    expect(JSON.stringify(drawn)).not.toMatch(/"(monogram|text)":"\d/);
+    for (const style of ['marker', 'annotation'] as const) expect(JSON.stringify(singlePins(pins, 'a', emojiOf, COLORS, style))).not.toMatch(/"(monogram|text)":"\d/);
   });
 
   it('is the same markers whichever place is chosen: the map itself shows which one is', () => {
-    expect(singlePins(pins, 'b', emojiOf, COLORS).markers).toEqual(singlePins(pins, null, emojiOf, COLORS).markers);
+    expect(singlePins(pins, 'b', emojiOf, COLORS, 'marker').markers).toEqual(singlePins(pins, null, emojiOf, COLORS, 'marker').markers);
   });
 
   it('as the fallback, is annotations with the emoji as text, the chosen one last and set apart', () => {
