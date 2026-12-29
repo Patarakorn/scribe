@@ -2,6 +2,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 
 import { CardAction } from '@/components/capture/review-card';
 import { Icon } from '@/components/icon';
+import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SheetTitle } from '@/components/sheet';
 import { Thumb } from '@/components/thumb';
@@ -15,6 +16,8 @@ type Props = {
   cards: readonly Suggestion[];
   items: Readonly<Record<string, ItemRow | undefined>>;
   onAdd: (card: Suggestion) => void;
+  /** A tap on a suggestion's words: opens the reminder sheet filled in, to change it before adding (M12). */
+  onEdit: (card: Suggestion) => void;
   onDismiss: (id: string) => void;
   onAddAll: () => void;
   onClose: () => void;
@@ -24,7 +27,7 @@ type Props = {
  * Every reminder Scribe suggested and nobody has answered (M10): Reminders shows the first on one
  * card, and this sheet holds them all, each with its own Add and Dismiss, and Add all for the lot.
  */
-export function SuggestionsSheet({ open, cards, items, onAdd, onDismiss, onAddAll, onClose }: Props) {
+export function SuggestionsSheet({ open, cards, items, onAdd, onEdit, onDismiss, onAddAll, onClose }: Props) {
   const { colors } = useTheme();
   const { height } = useWindowDimensions();
   return (
@@ -43,14 +46,14 @@ export function SuggestionsSheet({ open, cards, items, onAdd, onDismiss, onAddAl
                     <Icon name="bell" size={19} color={colors.t2} />
                   </View>
                 )}
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <Press onPress={() => onEdit(card)} accessibilityRole="button" accessibilityLabel={card.meta ? `${card.text}, ${card.meta}` : card.text} accessibilityHint="Change it before adding" testID={`suggestion-row-edit-${index}`} style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ fontSize: 15.5, lineHeight: 20, fontWeight: '600', color: colors.t1 }}>{card.text}</Text>
                   {card.meta ? (
                     <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3, marginTop: 2 }}>
                       {card.meta}
                     </Text>
                   ) : null}
-                </View>
+                </Press>
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2 }}>
                 <CardAction label="Dismiss" quiet onPress={() => onDismiss(card.id)} testID={`suggestion-row-dismiss-${index}`} />

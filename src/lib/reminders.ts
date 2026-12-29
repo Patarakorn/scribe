@@ -9,7 +9,7 @@ import { callCapture } from '@/lib/capture-api';
 import { saveKey } from '@/lib/library';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
-import { reminderFields, type ReminderPayload } from '@/lib/reminder-sheet-logic';
+import { reminderFields, suggestionWrite, type ReminderPayload } from '@/lib/reminder-sheet-logic';
 import { completeRow, createRow, patchRow, removeRow, reopenRow, undoComplete } from '@/lib/reminders-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -147,7 +147,8 @@ export async function createReminder(userId: string, payload: ReminderPayload): 
 export async function updateReminder(userId: string, id: string, payload: ReminderPayload, options: { accept?: boolean } = {}): Promise<Undoable> {
   const before = readReminders(userId).find((row) => row.id === id);
   const send = async (next: ReminderPayload, status: ReminderRow['status'], areasBefore: readonly string[] | null) => {
-    const saved = await supabase.from('reminders').update({ ...fields(next), status, snoozed_until: null }).eq('id', id);
+    // Add on a suggestion writes the sheet's fields and makes it a reminder in one statement.
+    const saved = await supabase.from('reminders').update(options.accept ? suggestionWrite(next) : { ...fields(next), status, snoozed_until: null }).eq('id', id);
     if (saved.error) return false;
     return (areasBefore !== null && sameAreas(areasBefore, next.area_ids)) || fileReminder(userId, id, next.area_ids);
   };
