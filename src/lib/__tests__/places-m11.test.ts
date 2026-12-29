@@ -2,7 +2,7 @@
 // be removed, renamed and moved, and a row the person removed is gone from every list.
 import { describe, expect, it } from 'vitest';
 
-import { cleanPlaceName, editPlaces, movePatch, PLACE_NAME_MAX, removePatch, renamePatch, restorePatch } from '@/lib/place-edit-logic';
+import { cleanPlaceName, editPlaces, hitLine, movePatch, moveLabel, PLACE_NAME_MAX, removePatch, renamePatch, restorePatch, searchAround, searchWords } from '@/lib/place-edit-logic';
 import { applyPlaceChange, areaFilters, mergeKey, placesInArea, placesSheet, realPlaces, savesInArea, toSavedPlace, type PlaceSave, type SavedPlace } from '@/lib/places-logic';
 
 const place = (id: string, item_id: string, name: string, over: Partial<SavedPlace> = {}): SavedPlace => ({
@@ -168,6 +168,26 @@ describe('what an edit writes', () => {
     expect(movePatch({ lat: 91, lng: 0 })).toBeNull();
     expect(movePatch({ lat: Number.NaN, lng: 0 })).toBeNull();
     expect(movePatch({ lat: 0, lng: 181 })).toBeNull();
+  });
+});
+
+describe('looking for where a pin belongs', () => {
+  it('says "Move pin" for a place on the map and "Place on map" for one that is not', () => {
+    expect(moveLabel({ lat: 13.73, lng: 100.58 })).toBe('Move pin');
+    expect(moveLabel({ lat: null, lng: null })).toBe('Place on map');
+  });
+
+  it('starts from the name and the neighbourhood, and looks around the pin when there is one', () => {
+    expect(searchWords({ name: 'Ember & Oak', neighborhood: 'Thonglor' })).toBe('Ember & Oak, Thonglor');
+    expect(searchWords({ name: 'Ember & Oak', neighborhood: null })).toBe('Ember & Oak');
+    expect(searchAround({ lat: 13.73, lng: 100.58 })).toEqual({ latitude: 13.73, longitude: 100.58, span: 60 });
+    expect(searchAround({ lat: null, lng: null })).toBeNull();
+  });
+
+  it('says how far an answer is from the pin, when there is a pin', () => {
+    expect(hitLine({ latitude: 13.7391, longitude: 100.58 }, { lat: 13.73, lng: 100.58 })).toBe('1.0 km from the pin');
+    expect(hitLine({ latitude: 13.73, longitude: 100.58 }, { lat: 13.73, lng: 100.58 })).toBe('Where the pin is now');
+    expect(hitLine({ latitude: 13.73, longitude: 100.58 }, { lat: null, lng: null })).toBeNull();
   });
 });
 

@@ -16,14 +16,14 @@ import { supabase } from '@/lib/supabase';
 // changes, and read again whenever one of the maps comes back into view. A place gets its
 // coordinates on the phone, so the list fills in while a map is open.
 
-const PLACE_COLUMNS = 'id,item_id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds,city';
+export const PLACE_COLUMNS = 'id,item_id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds,city,merge_id,user_edited';
 /** As many as one answer from the server holds. */
 const PLACE_LIMIT = 1000;
 
 export const placesKey = (userId: string | undefined) => ['places', userId] as const;
 
 async function fetchPlaces(): Promise<SavedPlace[]> {
-  const { data, error } = await supabase.from('places').select(PLACE_COLUMNS).order('created_at').order('ord').limit(PLACE_LIMIT);
+  const { data, error } = await supabase.from('places').select(PLACE_COLUMNS).is('removed_at', null).order('created_at').order('ord').limit(PLACE_LIMIT);
   if (error) throw error;
   return data as SavedPlace[];
 }

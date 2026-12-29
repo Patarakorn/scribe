@@ -23,12 +23,17 @@ type CardProps = {
   onClose: () => void;
   /** The chip with the moment the video names the place. What it is read as, and what a press does. */
   time?: { label: (time: string) => string; hint?: string; onPress: (seconds: number) => void };
-  /** The save the place came from, named on a map that shows more than one save. */
-  save?: { title: string; icon: IconName; itemId: string };
+  /**
+   * The saves the place came from, newest first: every one on a map of many saves, and on a
+   * save's own map the other saves that name the same place. Each opens its save.
+   */
+  saves?: readonly { title: string; icon: IconName; itemId: string }[];
+  /** The three dots: rename, move pin, remove from map. */
+  onMore?: () => void;
 };
 
 /** One chosen place: what its save says about it, when the video names it, and the ways on from here. */
-export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, save }: CardProps) {
+export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, saves = [], onMore }: CardProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const toast = useToast();
@@ -52,13 +57,24 @@ export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, sa
               </View>
             ) : null}
           </View>
+          {onMore ? (
+            <Press
+              onPress={onMore}
+              accessibilityRole="button"
+              accessibilityLabel="Edit place"
+              accessibilityHint="Rename it, move its pin or remove it from the map"
+              testID="place-card-more"
+              style={{ width: 44, height: 44, marginTop: -8, marginRight: -6, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="more" color={colors.t2} />
+            </Press>
+          ) : null}
           <Press onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" testID="place-card-close" style={{ width: 44, height: 44, marginTop: -8, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="x" color={colors.t2} />
           </Press>
         </View>
         {pin.note ? <Text style={{ marginTop: 10, fontSize: 15.5, lineHeight: 22.5, color: colors.t2 }}>{pin.note}</Text> : null}
         {pin.approximate ? <Text style={{ marginTop: 8, fontSize: 13, color: colors.t3 }}>{approximateNote(itemType)}</Text> : null}
-        {(moment && time && pin.t_seconds !== null) || save ? (
+        {(moment && time && pin.t_seconds !== null) || saves.length > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
             {moment && time && pin.t_seconds !== null ? (
               <Press
@@ -74,14 +90,15 @@ export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, sa
                 <Text style={[tabular, { fontSize: 14, fontWeight: '500', color: colors.t1 }]}>{moment}</Text>
               </Press>
             ) : null}
-            {save ? (
-              <SaveLink id={save.itemId}>
+            {saves.map((save, index) => (
+              <SaveLink key={save.itemId} id={save.itemId}>
                 <Press
                   hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityLabel={save.title}
                   accessibilityHint="Opens the save"
-                  testID="place-card-save"
+                  // The first keeps the name it had when a card named one save.
+                  testID={index === 0 ? 'place-card-save' : `place-card-save-${index + 1}`}
                   style={[chip, { maxWidth: '100%' }]}>
                   <Icon name={save.icon} small color={colors.t1} />
                   <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: '500', color: colors.t1 }}>
@@ -89,7 +106,7 @@ export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, sa
                   </Text>
                 </Press>
               </SaveLink>
-            ) : null}
+            ))}
           </View>
         ) : null}
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
