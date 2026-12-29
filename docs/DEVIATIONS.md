@@ -1417,6 +1417,30 @@ Four new flows, 89 to 92: the composer's two rows and the pencil; pull to refres
 - **Flow 92 scrolled the Areas grid before tapping School**, as flow 62 does. In a lane where an earlier flow had made a seventh Area the grid can scroll, and the tap landed while it was still moving. School is the first card, so the scroll went.
 - **Not covered by a flow:** Dismiss on one row of the sheet, the picture (Maestro cannot drive the system's photo picker and its crop reliably), and confirming "Delete audio" (the demo library has one recording with audio, and flow 62 plays it). All three were walked by hand.
 
+## M11 Places: one pin per real place
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m11.md`.
+
+## M12 The save page, and editing what Scribe wrote
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m12.md`.
+
+## M13 Capture with context, and better filing
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m13.md`.
+
+## M14 Mixed-source saves
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m14.md`.
+
+## M15 Quick capture from outside the app
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m15.md`.
+
+## M16 MCP server
+
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m16.md`.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
