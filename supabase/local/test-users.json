@@ -84,8 +84,13 @@
       "email": "capped@scribe.test",
       "password": "capped-5b1c0e7a94d2",
       "display_name": "Perce Mato",
-      "about": "Has used the day's 100 captures (flow 84, and the Capture limit board by hand). The count is set for yesterday, today and tomorrow, so it holds in any time zone.",
-      "areas": [],
+      "about": "Has used the day's 100 captures (flow 84, and the Capture limit board by hand). The count is set for yesterday, today and tomorrow, so it holds in any time zone. One Area, so a capture kept while offline has somewhere to show.",
+      "areas": [
+        {
+          "name": "Errands",
+          "emoji": "🧾"
+        }
+      ],
       "usage": {
         "captures": 100
       }

@@ -33,10 +33,10 @@ tags:
     id: past-conversations
 - assertVisible: 'Conversations'
 - assertVisible: 'Today'
-- tapOn:
-    id: drawer-new
-- assertVisible:
-    id: composer-input
+- swipe:
+    start: 60%, 50%
+    end: 5%, 50%
+- assertNotVisible: 'Conversations'
 
 # The same save is where it was filed.
 - tapOn:

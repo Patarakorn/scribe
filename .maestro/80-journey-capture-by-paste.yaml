@@ -45,7 +45,16 @@ tags:
 - assertVisible:
     id: transcript-view
 - assertVisible: 'Summary'
-- assertVisible: 'For the agents reading group'
+# The line written on the review card is on its article, as "Your context".
+- tapOn:
+    id: other-view
+- scrollUntilVisible:
+    element:
+      id: context-card
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Your context: For the agents reading group'
 
 # And it is among the links in Files.
 - tapOn:

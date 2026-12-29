@@ -39,12 +39,14 @@ tags:
     id: tab-ask
 - tapOn: 'Undo'
 
-# Signed in again, with everything where it was.
+# Signed in again, with everything where it was. Ask opens with its keyboard up, as at any sign-in.
 - extendedWaitUntil:
-    visible:
-      id: capture-button
+    visible: 'explore your memory'
     timeout: 10000
+- tapOn: 'explore your memory'
 - assertNotVisible: 'Account and data deleted'
+- assertVisible:
+    id: capture-button
 - tapOn:
     id: tab-areas
 - assertVisible: 'Keepsakes'
@@ -54,5 +56,7 @@ tags:
 # And it stays: closing the app and opening it again changes nothing.
 - stopApp
 - launchApp
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
 - assertVisible:
     id: capture-button

@@ -25,10 +25,6 @@ tags:
     id: source-record
 - assertVisible:
     id: recorder
-- tapOn:
-    id: recorder-title
-- inputText: 'The last few seconds'
-- pressKey: Enter
 
 # It stops by itself at the limit, and what was recorded is saved like any other recording.
 - extendedWaitUntil:
@@ -36,13 +32,14 @@ tags:
     timeout: 60000
 - assertNotVisible:
     id: recorder
-- extendedWaitUntil:
-    visible:
-      id: review-title
-      text: 'Saved to .*'
-    timeout: 15000
-- tapOn:
-    id: review-done
+# Where it is filed depends on what was said in those few seconds, so the card is only put away.
+- runFlow:
+    when:
+      visible:
+        id: review-done
+    commands:
+      - tapOn:
+          id: review-done
 - tapOn:
     id: tab-profile
 - scrollUntilVisible:
@@ -54,7 +51,7 @@ tags:
 - tapOn:
     id: files-recordings
 - extendedWaitUntil:
-    visible: 'The last few seconds, .*'
+    visible: 'Recording .*, .*'
     timeout: 40000
 - tapOn:
     id: files-back

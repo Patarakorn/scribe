@@ -65,26 +65,18 @@ tags:
     id: text-save
 - assertVisible: 'Saved on this iPhone'
 - tapOn:
+    id: chip-errands
+- tapOn:
     id: review-done
 - tapOn:
     id: capture-button
 - tapOn:
     id: e2e-offline
-- tapOn:
-    id: sheet-scrim
-    optional: true
 - extendedWaitUntil:
     visible: 'That’s today’s limit for captures.'
     timeout: 15000
 - tapOn:
-    id: tab-profile
-- scrollUntilVisible:
-    element:
-      id: files-notes
-    direction: DOWN
-    centerElement: true
-    speed: 40
-- tapOn:
-    id: files-notes
-- assertVisible: 'Typed note.*'
+    id: tab-areas
+- tapOn: 'Errands'
+- assertVisible: 'Typed note, .*'
 - assertVisible: 'Saved on this iPhone'
