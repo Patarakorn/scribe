@@ -9,9 +9,11 @@ export type ToastInput = {
   /** Up to two actions (Undo, View, Move). */
   actions?: ToastAction[];
   durationMs?: number;
+  /** The second line is what the toast is about (a fact Scribe offers to remember): it may take two lines and reads as text, not as a caption. */
+  subReads?: boolean;
 };
 
-export type Toast = { id: number; text: string; sub?: string; actions: ToastAction[]; durationMs: number };
+export type Toast = { id: number; text: string; sub?: string; subReads?: boolean; actions: ToastAction[]; durationMs: number };
 
 export type ToastState = { current: Toast | null; seq: number };
 
@@ -34,6 +36,7 @@ export function toastReducer(state: ToastState, event: ToastEvent): ToastState {
         id,
         text: event.toast.text,
         sub: event.toast.sub,
+        ...(event.toast.subReads ? { subReads: true } : {}),
         actions: (event.toast.actions ?? []).slice(0, MAX_TOAST_ACTIONS),
         durationMs: toastDuration(event.toast),
       },

@@ -39,6 +39,12 @@ tags:
     id: recording-pill
 
 # After the first segment Scribe picks an Area, and the recording has a row there and in Files.
+- scrollUntilVisible:
+    element:
+      id: files-recordings
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - tapOn:
     id: files-recordings
 - extendedWaitUntil:

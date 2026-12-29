@@ -129,12 +129,12 @@ describe('the first cover', () => {
     expect(t.covers().every((path) => path.startsWith(`covers/${USER}/`))).toBe(true);
   });
 
-  it('runs as the last stage of a save and cannot fail it', async () => {
+  it('runs once the save is ready, before the look for related saves, and cannot fail it', async () => {
     const t = setup({ items: [{ id: ITEM, user_id: USER, type: 'note', status: 'queued', error: null, raw_text: 'Trivia night with the team.', context_note: null, title: null, title_edited: false, original_path: null, original_mime: null, original_name: null, original_width: null, original_height: null, triage: null, captured_at: '2026-12-24T15:00:00.000Z', created_at: '2026-12-24T15:00:00.000Z', deleted_at: null }], job_log: [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }] });
     const names: string[] = [];
     const result = await runPipeline(job, async () => t.deps, { step: (name, run) => (names.push(name), run()), wait: async () => {} });
     expect(result.status).toBe('ready');
-    expect(names.at(-1)).toBe('cover');
+    expect(names.slice(-2)).toEqual(['cover', 'relate']);
     expect(t.fun().cover_status).toBe('ready');
 
     const broken = setup({ job_log: [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }] });

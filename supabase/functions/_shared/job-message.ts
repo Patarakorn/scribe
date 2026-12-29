@@ -49,3 +49,17 @@ export type RetranscribeJob = { v: typeof JOB_VERSION; kind: 'retranscribe'; job
 export function retranscribeJob(jobId: string, itemId: string, userId: string): RetranscribeJob {
   return { v: JOB_VERSION, kind: 'retranscribe', job_id: jobId, item_id: itemId, user_id: userId };
 }
+
+export type CombineJob = { v: typeof JOB_VERSION; kind: 'combine'; job_id: string; item_id: string; user_id: string };
+
+/** Writes one guide from the saves it combines. item_id is the guide. */
+export function combineJob(jobId: string, guideId: string, userId: string): CombineJob {
+  return { v: JOB_VERSION, kind: 'combine', job_id: jobId, item_id: guideId, user_id: userId };
+}
+
+export type GoalJob = { v: typeof JOB_VERSION; kind: 'goal'; job_id: string; goal_id: string; user_id: string };
+
+/** Tags the saves and reminders that were there before a goal was. */
+export function goalJob(jobId: string, goalId: string, userId: string): GoalJob {
+  return { v: JOB_VERSION, kind: 'goal', job_id: jobId, goal_id: goalId, user_id: userId };
+}

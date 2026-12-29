@@ -1,0 +1,43 @@
+appId: com.percemato.scribe
+name: 65-profile-goals
+tags:
+  - profile
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: goal-add-input
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Goals'
+
+# Each goal says how many saves and reminders it has. (Other flows add to these, so only that there is a number.)
+- assertVisible:
+    id: goal-${ID_GOAL_ROLE}
+    text: 'Land a product role by spring.*, [0-9]+ linked'
+- assertVisible:
+    id: goal-${ID_GOAL_TOKYO}
+    text: 'Eat well in Tokyo without the lines, [0-9]+ linked'
+
+# A new goal is one line and a tap on Add.
+- tapOn:
+    id: goal-add-input
+- inputText: 'Learn to juggle three balls'
+- tapOn:
+    id: goal-add
+- assertVisible: 'Learn to juggle three balls, 0 linked'
+
+# A goal swipes left to Delete. Undo puts it back.
+- swipe:
+    from:
+      id: goal-${ID_GOAL_PUSH}
+    direction: LEFT
+- tapOn:
+    id: swipe-${ID_GOAL_PUSH}-action
+- assertVisible: 'Goal removed'
+- assertNotVisible: 'Push day twice a week.*'
+- tapOn: 'Undo'
+- assertVisible: 'Push day twice a week.*'

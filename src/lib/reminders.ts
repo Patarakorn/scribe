@@ -5,6 +5,7 @@ import * as Crypto from 'expo-crypto';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { callCapture } from '@/lib/capture-api';
 import { saveKey } from '@/lib/library';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
@@ -16,7 +17,7 @@ import { supabase } from '@/lib/supabase';
 // from the server and by the app's own changes, which show at once and go back if they fail.
 // Alerts follow this list by themselves (see alerts.ts), so nothing here schedules one.
 
-const COLUMNS = 'id,title,due_date,due_time,repeat_rule,flagged,status,source_item_id,created_via,completed_at,snoozed_until,created_at,reminder_areas(area_id)';
+const COLUMNS = 'id,title,due_date,due_time,repeat_rule,flagged,status,source_item_id,created_via,completed_at,snoozed_until,created_at,goal_id,reminder_areas(area_id)';
 /** How many finished reminders the Completed list keeps. */
 const DONE_LIMIT = 200;
 
@@ -138,6 +139,9 @@ export async function createReminder(userId: string, payload: ReminderPayload): 
       return payload.area_ids.length === 0 || fileReminder(userId, id, payload.area_ids);
     },
   );
+  // A reminder made from a save takes that save's goal in the database. One typed by hand is read
+  // for the goal it helps (PRD 11); the answer arrives with the live feed, and it is fine if none does.
+  if (ok && !payload.source_item_id) void callCapture({ action: 'tag_reminder', id });
   const undo = async () => (await deleteReminder(userId, id)).ok;
   return { ok, undo, id };
 }

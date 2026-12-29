@@ -2,6 +2,9 @@
 // covers and 35 saves, including the full content behind the design's article, list, thread and
 // event boards, the Tokyo reel as a map and the harness talk as a transcript (M5). Screen tests and
 // side-by-side checks against the design start from it.
+// For goals and relations (M7): the PM guide is a real combination of three saves that stay in Files,
+// the harness talk has its AI chat linked, the evals talk carries the offer to link that chat, and
+// every goal has the saves and reminders the design gives it.
 // For Ask (M3) it also writes what search reads (passages with the stand-in embedding), where the
 // Tokyo places are, the design's five past conversations, and its goals and facts.
 //
@@ -18,6 +21,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
 import { linkRawText, parseLink } from '../supabase/functions/_shared/shared/links.ts';
+import { pageLabel } from '../supabase/functions/_shared/shared/relate.ts';
 import { AUDIO_KEEP_DAYS, audioPath, BUCKET_AUDIO, recordingRawText, SEGMENT_MIME, SEGMENT_SECONDS } from '../supabase/functions/_shared/shared/recording.ts';
 import { demoUuid, saveDemoIds } from './demo-ids.mjs';
 import { assertLocal, localStack } from './local-stack.mjs';
@@ -356,7 +360,8 @@ sv('finals', 'school', 'chat', 'Dec 2', 'A study plan for finals week', 'Built i
 sv('pm', 'career', 'document', 'Dec 3', 'Your PM interview guide, in one place', 'A doc, class notes and one handwritten page, merged.', {
   img: 'pmdoc',
   source: 'From 3 sources, saved Nov 20 to Dec 3',
-  name: 'PM Interview Guide.pdf',
+  // Written from these three, oldest first. Each is a page under "Original" (PRD 10.4).
+  guide: ['pmdoc', 'pmnotes', 'pmpage'],
   blocks: [
     p('You have been collecting interview advice in three places since November. They overlap more than they disagree. This is the combined version, organized by the three kinds of question you will actually be asked.'),
     h('Product sense'),
@@ -371,6 +376,10 @@ sv('pm', 'career', 'document', 'Dec 3', 'Your PM interview guide, in one place',
   todos: [todo('Draft five behavioral stories'), todo('Practice one product-sense question out loud'), todo('Build a metric tree for an app you use'), todo('Book a mock interview')],
   remind: { title: 'Work through the PM guide', due_date: inDays(1), due_time: '10:00' },
 });
+// What the guide was made from. They are kept, and listed in Files, but not in the Area.
+sv('pmdoc', 'career', 'document', 'Nov 20', 'PM Interview Guide', 'A shared doc of frameworks and sample answers.', { img: 'pmdoc', name: 'PM Interview Guide.docx', hidden: true });
+sv('pmnotes', 'career', 'document', 'Nov 27', 'Class notes, week 9', 'Product sense in four boxes: users, problems, solutions, metrics.', { img: 'pdf', name: 'class-notes-week-9.pdf', pdf: true, hidden: true });
+sv('pmpage', 'career', 'photo', 'Dec 3', 'Handwritten page', 'The metric tree, with the order to split it in circled in red.', { img: 'hand', name: 'IMG_2188.jpg', hidden: true });
 sv('stories', 'career', 'chat', 'Nov 24', 'Five stories for behavioral rounds', 'Drafted in an AI chat, tightened here.');
 sv('mock', 'career', 'screenshot', 'Nov 20', 'Mock interview feedback, by hand', 'One page of notes, typed and sorted.', { img: 'hand', name: 'IMG_2104.jpg' });
 sv('coffee', 'career', 'recording', 'Nov 14', 'Coffee chat: what the job is really like', 'A 30-minute conversation, summarized.', { img: 'wave', minutes: 30 });
@@ -466,6 +475,23 @@ sv('hchat', 'building', 'chat', 'Dec 16', 'Permissions: prompt or harness?', 'Th
     ],
   },
 });
+// The talk Scribe offers to link the same chat to ("Suggestion · link"). Dated so it is not the newest save.
+sv('evals', 'building', 'video', 'Dec 19', 'Evals that catch regressions', 'A conference talk on small, fixed test sets.', {
+  img: 'evals',
+  source: 'From a YouTube video, saved Dec 19',
+  link: 'youtube.com/watch?v=ev4ls',
+  secs: 1112,
+  platform: 'youtube',
+  author: 'Agent Lab',
+  blocks: [
+    p('Scribe watched the talk and pulled the three ideas the speaker keeps returning to. Tap a timestamp to jump to it.'),
+    ts('1:20', 'Start with twenty tasks', 'Small enough to read every result by hand.'),
+    ts('6:45', 'Grade outcomes, not steps', 'Check the final state of the repo, not the path the agent took to get there.'),
+    ts('11:10', 'Run it on every change', 'A harness tweak can fix one task and break three.'),
+  ],
+  marks: marks(['1:20', 'Twenty tasks'], ['6:45', 'Grading'], ['11:10', 'Every change']),
+  todos: [todo('Write twenty eval tasks'), todo('Grade final state, not steps')],
+});
 sv('deck', 'building', 'document', 'Dec 9', 'Five slides from a pitch deck that worked', 'What each slide does, and why it sits where it does.', { img: 'slides', name: 'pitch-deck.pdf' });
 sv('pricing', 'building', 'document', 'Dec 2', 'Pricing page notes', 'Three tiers, and the one line that sells each.', { name: 'pricing-notes.pdf' });
 sv('interview', 'building', 'recording', 'Nov 28', 'User interview 7', 'Where the onboarding lost her.', { img: 'wave', minutes: 41 });
@@ -491,8 +517,27 @@ const ABOUT = {
   mock: 'From a mock PM interview.',
 };
 
-const FACTS = [['🗾', 'Planning a trip to Japan in January'], ['📍', 'Wants places grouped by neighborhood'], ['💼', 'Interviewing for product roles'], ['🏋️', 'Lifts in the evening, push/pull/legs'], ['🍲', 'Hosting lists go under Fun']];
-const GOALS = [['🎯', 'Land a product role by spring'], ['🍜', 'Eat well in Tokyo without the lines'], ['💪', 'Push day twice a week'], ['🚀', 'Ship the agent side project']];
+const FACTS = [
+  ['japan', '🗾', 'Planning a trip to Japan in January'],
+  ['neighborhood', '📍', 'Wants places grouped by neighborhood'],
+  ['interviewing', '💼', 'Interviewing for product roles'],
+  ['lifts', '🏋️', 'Lifts in the evening, push/pull/legs'],
+  ['hosting', '🍲', 'Hosting lists go under Fun'],
+];
+// Each goal with the saves and reminders the design lists under it ("Goal view"). The guide's three
+// sources helped the same goal before they were combined.
+const GOALS = [
+  ['role', '🎯', 'Land a product role by spring', ['pm', 'pmdoc', 'pmnotes', 'pmpage', 'stories', 'mock', 'coffee', 'resume'], ['r2', 'r9']],
+  ['tokyo', '🍜', 'Eat well in Tokyo without the lines', ['tokyo1', 'tokyo2', 'tokyo3', 'tokyo4', 'rail', 'ryokan'], ['r6', 'r7']],
+  ['push', '💪', 'Push day twice a week', ['workout', 'mobility', 'hoop'], ['r3']],
+  ['ship', '🚀', 'Ship the agent side project', ['harness', 'hchat', 'deck', 'pricing', 'interview'], ['r4']],
+];
+const goalOfReminder = (key) => GOALS.find(([, , , , reminders]) => reminders.includes(key))?.[0];
+// Offers and what was done with them: the same chat is linked to one talk and offered for another.
+const LINKS = [
+  ['harness', 'hchat', 'accepted', 'You asked about tool permissions the day after'],
+  ['evals', 'hchat', 'proposed', 'It is about the same talk series'],
+];
 
 const TYPE_LABELS = { reel: 'Reel', video: 'Video', screenshot: 'Screenshot', photo: 'Photo', document: 'Document', chat: 'Chat', recording: 'Recording', note: 'Note', article: 'Article' };
 const PASSAGE_CHARS = 1600;
@@ -638,6 +683,7 @@ for (const save of SAVES) {
     source_platform: save.platform ?? parseLink(save.link ? `https://${save.link}` : (chatLink ?? ''))?.platform ?? null,
     source_author: save.author ?? null,
     captured_at: at(save.day),
+    hidden_in_areas: save.hidden === true,
     audio_delete_after: save.audio ? keptUntil(at(save.day)) : null,
     audio_deleted_at: save.audio === 'gone' ? keptUntil(at(save.day)) : null,
   });
@@ -664,16 +710,36 @@ for (const save of SAVES) {
   }
 }
 
+// A guide's pages are its sources, oldest first, each shown by its picture and named as the pipeline names it.
+const relations = [];
+const relate = (parent, child, kind, status, reason = null) =>
+  relations.push({ id: uuid(`relation:${parent}:${child}`), user_id: userId, parent_item_id: itemId(parent), child_item_id: itemId(child), kind, status, reason });
+for (const save of SAVES.filter((entry) => entry.guide)) {
+  const sources = save.guide.map((key) => items.find((item) => item.id === itemId(key))).sort((a, b) => a.captured_at.localeCompare(b.captured_at));
+  items.find((item) => item.id === itemId(save.key)).article.pages = sources.map((source) => {
+    const own = (source.type === 'screenshot' || source.type === 'photo') && source.original_path;
+    return { label: pageLabel(source), path: own ? source.original_path : source.thumb_path, bucket: own ? 'originals' : source.thumb_path ? 'derived' : null, item_id: source.id };
+  });
+  // The offer was on the newest source and named the others; accepting it made the guide, which lists all of them.
+  const [anchor, ...others] = [...save.guide].reverse();
+  for (const other of others) relate(anchor, other, 'combined', 'accepted', 'Same topic as your other PM interview saves');
+  for (const source of save.guide) relate(save.key, source, 'combined', 'accepted');
+}
+for (const [talk, chat, status, reason] of LINKS) relate(talk, chat, 'linked', status, reason);
+
 await rest('POST', 'items', items);
 await rest('POST', 'item_areas', links);
+await rest('POST', 'item_relations', relations);
+await rest('POST', 'goals', GOALS.map(([key, emoji, text], sort) => ({ id: uuid(`goal:${key}`), user_id: userId, emoji, text, sort })));
+await rest('POST', 'item_goals', GOALS.flatMap(([key, , , saves]) => saves.map((save) => ({ item_id: itemId(save), goal_id: uuid(`goal:${key}`), user_id: userId }))));
+await rest('POST', 'memory_facts', FACTS.map(([key, emoji, text], index) => ({ id: uuid(`fact:${key}`), user_id: userId, emoji, text, created_at: new Date(Date.now() - (FACTS.length - index) * 60_000).toISOString() })));
 await rest('POST', 'actionables', actionables);
+// A suggestion from a save that helps a goal takes that goal as it is written (the database does this).
 await rest('POST', 'reminders', reminders);
 await rest('POST', 'places', places);
 await rest('POST', 'item_chunks', chunks);
 await rest('POST', 'recording_segments', segments);
 await rest('POST', 'recording_notes', notes);
-await rest('POST', 'goals', GOALS.map(([emoji, text], sort) => ({ user_id: userId, emoji, text, sort })));
-await rest('POST', 'memory_facts', FACTS.map(([emoji, text]) => ({ user_id: userId, emoji, text })));
 
 // ---------------------------------------------------------------- past conversations
 // The five in the design's drawer, stored the way the chat function stores an answer.
@@ -752,6 +818,7 @@ const boardReminders = BOARD_REMINDERS.map(([key, title, , days, due_time, more]
   completed_at: more.done ? new Date(Date.now() - (9 - index) * 3600_000).toISOString() : null,
   created_via: 'manual',
   source_item_id: more.src ? itemId(more.src) : null,
+  goal_id: goalOfReminder(key) ? uuid(`goal:${goalOfReminder(key)}`) : null,
   // Made in the board's order, so rows of one day keep that order.
   created_at: new Date(Date.now() - (20 - index) * 60_000).toISOString(),
 }));

@@ -1,0 +1,131 @@
+appId: com.percemato.scribe
+name: 68-combine
+tags:
+  - saves
+---
+# The `prep` account (scripts/seed-prep.mjs): three saves about PM interviews that Scribe offers to
+# combine, and a chat it offers to link to a talk. One library for every lane, so this flow stays in the first.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: prep
+    permissions:
+      calendar: unset
+      notifications: allow
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-areas
+- extendedWaitUntil:
+    visible:
+      id: area-career
+    timeout: 15000
+- tapOn:
+    id: area-career
+- assertVisible: '5 saves'
+
+# The offer is on the newest of the three, in the list and on its page.
+# (Brought to the middle of the screen first: the round Ask button floats over the foot of the list.)
+- scrollUntilVisible:
+    element: 'Frameworks, by hand.*Combine with 2 related saves\?'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn: 'Frameworks, by hand.*'
+- assertVisible:
+    id: proposal-card
+- assertVisible: 'Combine with 2 related saves\?'
+- assertVisible: 'Same topic as your other PM interview saves'
+
+# Combine writes one save from the three. Undo takes it apart again.
+# ("Combining…" is not looked for: the stand-in model writes the guide before Maestro's next look.)
+- tapOn:
+    id: proposal-accept
+- extendedWaitUntil:
+    visible: 'Combined into one save'
+    timeout: 60000
+- assertVisible: 'Your PM interview guide, in one place'
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: proposal-card
+    timeout: 15000
+- assertVisible: 'Frameworks, by hand'
+
+# Combined again, and kept this time.
+- tapOn:
+    id: proposal-accept
+- extendedWaitUntil:
+    visible: 'Combined into one save'
+    timeout: 60000
+- assertVisible: 'Your PM interview guide, in one place'
+- assertNotVisible:
+    id: proposal-card
+
+# The originals are all there, one page at a time.
+- scrollUntilVisible:
+    element: 'From 3 sources, saved Nov 20 to Dec 3'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- scrollUntilVisible:
+    element:
+      id: pager-label
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Doc: PM Interview Guide · 1 of 3'
+- tapOn:
+    id: pager-next
+- assertVisible: 'PDF: Class notes, week 9 · 2 of 3'
+- tapOn:
+    id: pager-next
+- assertVisible: 'Photo: Frameworks, by hand · 3 of 3'
+- tapOn:
+    id: pager-prev
+- assertVisible: 'PDF: Class notes, week 9 · 2 of 3'
+
+# The Area lists the guide in place of its three sources.
+- tapOn:
+    id: save-back
+- assertVisible: '3 saves'
+- assertVisible: 'Your PM interview guide, in one place.*'
+- assertNotVisible: 'Frameworks, by hand.*'
+
+# "Not now" is the end of an offer: it is not made again, from either save.
+- assertVisible: 'How to evaluate an agent.*Link the AI chat from Dec 16\?'
+- scrollUntilVisible:
+    element: 'Which evals first\?.*'
+    direction: UP
+    centerElement: true
+    speed: 40
+- tapOn: 'Which evals first\?.*'
+- assertVisible: 'Link this chat to “How to evaluate an agent”\?'
+- tapOn:
+    id: proposal-not-now
+- assertNotVisible:
+    id: proposal-card
+- tapOn:
+    id: save-back
+- assertNotVisible: '.*Link the AI chat from Dec 16\?'
+- tapOn: 'How to evaluate an agent.*'
+- assertVisible:
+    id: headline
+- assertNotVisible:
+    id: proposal-card
+- tapOn:
+    id: save-back
+
+# Files still has every save, the three sources among them.
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: files-images
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: files-images
+- assertVisible: 'IMG_2188.jpg.*'

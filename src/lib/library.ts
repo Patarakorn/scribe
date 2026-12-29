@@ -17,9 +17,11 @@ import {
   setItemAreas,
   type AreaRow,
   type Change,
+  type GoalLinkRow,
   type ItemRow,
   type Library,
   type LinkRow,
+  type RelationRow,
 } from '@/lib/library-logic';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
@@ -34,11 +36,13 @@ const ITEM_LIMIT = 500;
 export const libraryKey = (userId: string | undefined) => ['library', userId] as const;
 
 async function fetchLibrary(): Promise<Library> {
-  const [areas, items, links, places] = await Promise.all([
+  const [areas, items, links, places, relations, goalLinks] = await Promise.all([
     supabase.from('areas').select(AREA_COLUMNS).is('deleted_at', null).order('sort').order('created_at'),
     supabase.from('items').select(ITEM_COLUMNS).is('deleted_at', null).order('captured_at', { ascending: false }).limit(ITEM_LIMIT),
     supabase.from('item_areas').select('item_id,area_id'),
     supabase.from('places').select('item_id'),
+    supabase.from('item_relations').select('id,parent_item_id,child_item_id,kind,status,reason'),
+    supabase.from('item_goals').select('item_id,goal_id'),
   ]);
   if (areas.error) throw areas.error;
   if (items.error) throw items.error;
@@ -50,6 +54,9 @@ async function fetchLibrary(): Promise<Library> {
     links: (links.data as LinkRow[]).filter((link) => live.has(link.area_id)),
     // Which saves hold places decides whether an Area offers its Map; not having the answer only hides that.
     placeItemIds: places.error ? [] : [...new Set((places.data as { item_id: string }[]).map((place) => place.item_id))],
+    // Proposals and goal tags are extras: without them the library still opens, with no cards and empty goals.
+    relations: relations.error ? [] : (relations.data as RelationRow[]),
+    goalLinks: goalLinks.error ? [] : (goalLinks.data as GoalLinkRow[]),
   };
 }
 
@@ -74,7 +81,7 @@ const refetch = refetchLibrary;
 /** One save, opened: its article, actionables and reminders (see save.ts). */
 export const saveKey = (itemId: string | undefined) => ['save', itemId] as const;
 
-/** Live changes to saves, Areas and filing (PRD 3.4). Rows of other people never arrive: RLS applies to the feed too. */
+/** Live changes to saves, Areas, filing, proposals and goal tags (PRD 3.4). Rows of other people never arrive: RLS applies to the feed too. */
 export function useLibraryRealtime(userId: string | undefined) {
   useEffect(() => {
     if (!userId) return;
@@ -93,6 +100,9 @@ export function useLibraryRealtime(userId: string | undefined) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'areas', filter }, apply('areas'))
       // Removals carry only the row's key, so they cannot be filtered by owner; RLS still decides who hears them.
       .on('postgres_changes', { event: '*', schema: 'public', table: 'item_areas' }, apply('item_areas'))
+      // Proposals (combine, link) and goal tags arrive when the pipeline has looked at a save.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'item_relations' }, apply('item_relations'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'item_goals' }, apply('item_goals'))
       .subscribe((status) => {
         // Anything that changed while the feed was down is picked up by reading again.
         if (status === 'SUBSCRIBED') void refetch(userId);

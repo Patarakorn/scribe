@@ -6,6 +6,8 @@
 //   cover   paints new covers for an Area, on request (M2)
 //   rewrite writes a save's article again around a changed context note (M2)
 //   retranscribe  transcribes a recording's segments again and rewrites its page (M6)
+//   combine writes one guide from the saves the person chose to combine (M7)
+//   goal    tags the saves and reminders that were there before a goal was (M7)
 //
 // A recording's `segment` job never comes here: the dispatcher sends it to the plain segment function.
 //
@@ -20,7 +22,9 @@ import { z } from 'zod';
 import { loadSupabaseConfig } from './config';
 import { markJobDone, type SupabaseConfig } from './job-log';
 import { loadPipeline } from './load-pipeline';
+import { runCombine } from './pipeline/combine';
 import { regenerateCover } from './pipeline/cover';
+import { runGoalTag } from './pipeline/goal-tag';
 import { runRetranscribe } from './pipeline/retranscribe';
 import { runRewrite } from './pipeline/rewrite';
 import { runPipeline } from './pipeline/run';
@@ -38,7 +42,8 @@ export type IngestDeps = {
 export type IngestResult =
   | { job_id: string; status: 'done'; finished_at: string }
   | { job_id: string; item_id: string; status: 'ready' | 'failed' | 'skipped' }
-  | { job_id: string; area_id: string; status: 'ready' | 'failed' | 'skipped' };
+  | { job_id: string; area_id: string; status: 'ready' | 'failed' | 'skipped' }
+  | { job_id: string; goal_id: string; status: 'done' | 'failed' | 'skipped' };
 
 // A model or network hiccup gets three tries a few seconds apart. A failure the stage knows is
 // final never reaches here: the stage returns it as a result instead of throwing.
@@ -94,6 +99,20 @@ export function createIngestHandler(deps: IngestDeps) {
           isStageFailure: (error) => error instanceof StepError,
         });
         return { job_id: job.job_id, ...result };
+      }
+      case 'combine': {
+        const result = await runCombine(job, deps.loadPipeline, {
+          step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          isStageFailure: (error) => error instanceof StepError,
+        });
+        return { job_id: job.job_id, ...result };
+      }
+      case 'goal': {
+        const result = await runGoalTag(job, deps.loadPipeline, {
+          step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          isStageFailure: (error) => error instanceof StepError,
+        });
+        return { job_id: job.job_id, goal_id: result.goal_id, status: result.status };
       }
       case 'segment':
         // Not retried: the dispatcher sends these to the segment function, so one here is a wiring mistake.

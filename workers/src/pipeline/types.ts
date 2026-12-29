@@ -2,7 +2,7 @@
 // and a clock. The deployed function gets the real ones; tests and local runs swap them.
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
-import type { PromptGoal } from '@scribe/shared/prompts';
+import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
 
 export type Row = Record<string, unknown>;
@@ -55,6 +55,12 @@ export type UnderstandCall = {
   notes?: readonly { t: number; text: string }[];
   /** A long recording: `rawText` is its chapters, already written, not the words themselves. */
   digest?: boolean;
+  /** What the person told Scribe about themselves. */
+  facts?: readonly string[];
+  /** A combined guide: how many saves `rawText` is made of. */
+  combined?: number;
+  /** AI chats the person linked to this save. */
+  linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
 };
 
 export type TranscribeCall = {
@@ -88,6 +94,10 @@ export type Ai = {
   triage(input: TriageCall): Promise<{ raw: unknown; usage: Usage }>;
   /** Chapters for one part of a long transcript. The answer is checked by readChapters. */
   chapter(input: ChapterCall): Promise<{ raw: unknown; usage: Usage }>;
+  /** Should a save be combined with or linked to the saves nearest to it? The answer is checked by normalizeRelate. */
+  relate(input: RelateInput): Promise<{ raw: unknown; usage: Usage }>;
+  /** Which earlier saves and reminders a new goal is about. The answer is checked by normalizeGoalMatch. */
+  matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */
   paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };

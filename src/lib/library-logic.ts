@@ -45,8 +45,14 @@ export type ItemRow = {
 };
 
 export type LinkRow = { item_id: string; area_id: string };
-/** `placeItemIds`: the saves that hold places, which is what gives an Area its Map. */
-export type Library = { areas: AreaRow[]; items: ItemRow[]; links: LinkRow[]; placeItemIds?: string[] };
+/** One save offered to be combined with, or linked to, another (PRD 10.4). A guide lists its sources the same way. */
+export type RelationRow = { id: string; parent_item_id: string; child_item_id: string; kind: 'combined' | 'linked'; status: 'proposed' | 'accepted' | 'declined'; reason: string | null };
+export type GoalLinkRow = { item_id: string; goal_id: string };
+/**
+ * `placeItemIds`: the saves that hold places, which is what gives an Area its Map.
+ * `relations`: proposals and what came of them. `goalLinks`: which save helps which goal.
+ */
+export type Library = { areas: AreaRow[]; items: ItemRow[]; links: LinkRow[]; placeItemIds?: string[]; relations?: RelationRow[]; goalLinks?: GoalLinkRow[] };
 
 export const EMPTY_LIBRARY: Library = { areas: [], items: [], links: [] };
 
@@ -86,7 +92,8 @@ export function areaRows(library: Library, areaId: string, waiting: readonly Wai
   const here = new Set(library.links.filter((link) => link.area_id === areaId).map((link) => link.item_id));
   const rows: SaveRow[] = [
     ...waiting.filter((item) => item.areaIds.includes(areaId)).map((item) => ({ item: stripWaiting(item), kind: 'queued' as const })),
-    ...library.items.filter((item) => here.has(item.id) && !waitingIds.has(item.id)).map((item) => ({ item, kind: rowKind(item, false) })),
+    // A save that went into a combined guide steps back: the guide is listed, and the save stays in Files.
+    ...library.items.filter((item) => here.has(item.id) && !waitingIds.has(item.id) && !item.hidden_in_areas).map((item) => ({ item, kind: rowKind(item, false) })),
   ];
   return rows.sort((a, b) => b.item.captured_at.localeCompare(a.item.captured_at));
 }
@@ -112,7 +119,7 @@ export type AreaCard = {
 };
 
 export function areaCards(library: Library, waiting: readonly WaitingItem[]): AreaCard[] {
-  const live = new Set(library.items.map((item) => item.id));
+  const live = new Set(library.items.filter((item) => !item.hidden_in_areas).map((item) => item.id));
   const members = new Map<string, Set<string>>();
   const add = (areaId: string, itemId: string) => {
     if (!members.has(areaId)) members.set(areaId, new Set());
@@ -184,13 +191,13 @@ export function fileRows(library: Library, filter: FileFilter): FileRow[] {
     }));
 }
 
-// ---------------------------------------------------------------- Related (until M7 finds real relations)
+// ---------------------------------------------------------------- Related: the same Area, when Scribe found nothing nearer
 
 export function relatedItems(library: Library, itemId: string, limit = 4): ItemRow[] {
   const home = library.links.find((link) => link.item_id === itemId)?.area_id;
   if (!home) return [];
   const there = new Set(library.links.filter((link) => link.area_id === home).map((link) => link.item_id));
-  return library.items.filter((item) => item.id !== itemId && there.has(item.id) && item.status === 'ready').slice(0, limit);
+  return library.items.filter((item) => item.id !== itemId && there.has(item.id) && item.status === 'ready' && !item.hidden_in_areas).slice(0, limit);
 }
 
 // ---------------------------------------------------------------- the app's own changes
@@ -322,5 +329,35 @@ export function applyChange(library: Library, change: Change): Library {
     return has ? library : { ...library, links: [...library.links, { item_id, area_id }] };
   }
 
+  if (change.table === 'item_relations') {
+    const relations = library.relations ?? [];
+    if (change.eventType === 'DELETE') {
+      const id = text(change.old.id);
+      return id && relations.some((row) => row.id === id) ? { ...library, relations: relations.filter((row) => row.id !== id) } : library;
+    }
+    const row = toRelation(change.new);
+    if (!row) return library;
+    const at = relations.findIndex((entry) => entry.id === row.id);
+    return { ...library, relations: at < 0 ? [...relations, row] : relations.map((entry, index) => (index === at ? row : entry)) };
+  }
+
+  if (change.table === 'item_goals') {
+    const row = change.eventType === 'DELETE' ? change.old : change.new;
+    const item_id = text(row.item_id);
+    const goal_id = text(row.goal_id);
+    if (!item_id || !goal_id) return library;
+    const goalLinks = library.goalLinks ?? [];
+    const has = goalLinks.some((link) => link.item_id === item_id && link.goal_id === goal_id);
+    if (change.eventType === 'DELETE') return has ? { ...library, goalLinks: goalLinks.filter((link) => !(link.item_id === item_id && link.goal_id === goal_id)) } : library;
+    return has ? library : { ...library, goalLinks: [...goalLinks, { item_id, goal_id }] };
+  }
+
   return library;
+}
+
+export function toRelation(row: Record<string, unknown>): RelationRow | null {
+  const { id, parent_item_id, child_item_id, kind, status } = row;
+  if (typeof id !== 'string' || typeof parent_item_id !== 'string' || typeof child_item_id !== 'string') return null;
+  if ((kind !== 'combined' && kind !== 'linked') || (status !== 'proposed' && status !== 'accepted' && status !== 'declined')) return null;
+  return { id, parent_item_id, child_item_id, kind, status, reason: text(row.reason) };
 }

@@ -1,5 +1,6 @@
 // The stages of reading one save (PRD 10.3): extract, understand, embed, finish, then settle
-// where it is filed. Cover art is in cover.ts, rewrites in rewrite.ts. `relate` arrives with M7.
+// where it is filed. Cover art is in cover.ts, rewrites in rewrite.ts, proposals to combine or
+// link saves in relate.ts, and the guide a combination becomes in combine.ts.
 //
 // Rules every stage keeps:
 //   * It names the owner in every read and write of the person's data. The server key bypasses
@@ -13,11 +14,11 @@ import { findSimilarArea } from '@scribe/shared/areas';
 import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
-import { localDate } from '@scribe/shared/dates';
+import { localDate, shortDate } from '@scribe/shared/dates';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
-import { normalizeUnderstand } from '@scribe/shared/understand';
+import { type Article, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
@@ -43,7 +44,9 @@ type Item = {
   status: string;
   raw_text: string | null;
   context_note: string | null;
-  article?: { hero?: { path: string; focus: string | null } | null } | null;
+  /** `pages` is filled for a combined guide: its sources, which a rewrite keeps. */
+  article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages'] } | null;
+  source_line?: string | null;
   title: string | null;
   title_edited: boolean;
   dek: string | null;
@@ -65,7 +68,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -234,12 +237,28 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const started = Date.parse(deps.now());
     if (!options.again) await deps.db.update('items', owned(job), { status: 'understanding' });
 
-    const [areas, goals, profiles] = await Promise.all([
+    const [areas, goals, profiles, facts, links] = await Promise.all([
       deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji' }),
       deps.db.select<{ id: string; text: string; emoji: string | null }>('goals', { user_id: job.user_id, active: true }, { columns: 'id,text,emoji' }),
       deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
+      // What the person told Scribe about themselves, and the AI chats they linked to this save.
+      deps.db.select<{ text: string }>('memory_facts', { user_id: job.user_id, active: true }, { columns: 'text', limit: 20 }),
+      deps.db.select<{ child_item_id: string }>('item_relations', { user_id: job.user_id, parent_item_id: job.item_id, kind: 'linked', status: 'accepted' }, { columns: 'child_item_id', limit: 3 }),
     ]);
     const timeZone = profiles[0]?.timezone ?? 'UTC';
+    const chats =
+      links.length > 0
+        ? await deps.db.select<{ id: string; title: string | null; raw_text: string | null; captured_at: string }>(
+            'items',
+            { id: links.map((row) => row.child_item_id), user_id: job.user_id, deleted_at: null },
+            { columns: 'id,title,raw_text,captured_at' },
+          )
+        : [];
+    const linkedChats = chats.filter((chat) => chat.raw_text?.trim()).map((chat) => ({ title: chat.title, text: chat.raw_text!, date: shortDate(new Date(chat.captured_at), timeZone) }));
+    // A combined guide lists its sources as pages. They, its source line and its picture are
+    // decided when it is combined, so a read or a rewrite keeps them as they are.
+    const pages = item.article?.pages ?? [];
+    const guide = pages.length > 0;
     const rawText = item.raw_text ?? '';
     const turns = item.type === 'chat' ? parseChatTurns(rawText) : [];
     const link = isLinkType(item.type) ? readLinkRawText(rawText) : null;
@@ -261,6 +280,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       contextNote: item.context_note,
       areas,
       goals,
+      facts: facts.map((fact) => fact.text),
+      ...(guide ? { combined: pages.length } : {}),
+      ...(linkedChats.length > 0 ? { linkedChats } : {}),
       today: localDate(new Date(deps.now()), timeZone),
       hasTurns: turns.length > 0,
       timed,
@@ -271,7 +293,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // An image save's article opens with the picture itself. A screenshot is read from the top.
     // A rewrite never loses the picture the article already opened with.
     const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
-    const kept = options.again && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
+    const kept = (options.again || guide) && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
     const hero = saved ?? kept;
     const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed });
     if (!result) throw new Error('understand answer was not usable');
@@ -280,7 +302,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const title = item.title_edited && item.title ? item.title : result.title;
     const platform = item.source_platform && isLinkPlatform(item.source_platform) ? item.source_platform : 'web';
     const source =
-      item.source_url && (link || item.type === 'chat')
+      guide && item.source_line
+        ? item.source_line
+        : item.source_url && (link || item.type === 'chat')
         ? linkSourceLine({ type: item.type, platform, author: item.type === 'article' ? null : item.source_author, capturedAt: item.captured_at, timeZone, basis: link && isVideoType(item.type) ? link.basis : undefined })
         : sourceLine(item.type, item.captured_at, timeZone);
     await deps.db.update('items', owned(job), {
@@ -289,7 +313,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
       view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : result.view_data,
-      article: result.article ? { ...result.article, headline: title, source_line: source } : null,
+      article: result.article ? { ...result.article, headline: title, source_line: source, pages } : null,
       source_line: source,
     });
 
@@ -304,10 +328,13 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     await deps.db.insert('item_goals', result.goal_ids.map((goal_id) => ({ ...mine, goal_id })), { onConflict: 'item_id,goal_id' });
 
     // One suggestion per save. If triage already made one, or the person dealt with it, leave it.
+    // A reminder that came from this save belongs to the goal the save helps, unless it has one.
+    const goalId = result.goal_ids[0] ?? null;
+    if (goalId) await deps.db.update('reminders', { user_id: job.user_id, source_item_id: job.item_id, goal_id: null }, { goal_id: goalId });
     if (result.reminder && profiles[0]?.settings?.suggestions_on !== false) {
       const suggested = await deps.db.select('reminders', { user_id: job.user_id, source_item_id: job.item_id }, { columns: 'id', limit: 1 });
       if (suggested.length === 0) {
-        await deps.db.insert('reminders', { user_id: job.user_id, ...result.reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id });
+        await deps.db.insert('reminders', { user_id: job.user_id, ...result.reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
       }
     }
 

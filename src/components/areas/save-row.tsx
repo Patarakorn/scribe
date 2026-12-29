@@ -72,9 +72,10 @@ function RecordingRow({ item }: { item: ItemRow }) {
 
 /**
  * One save in an Area's list, in one of five states: being recorded, being read, could not be read,
- * still on this phone, or ready (PRD 6.4). A ready row opens its save.
+ * still on this phone, or ready (PRD 6.4). A ready row opens its save. `hint`: what Scribe offers
+ * to do with this save (combine it, link a chat), in the words of the card inside (PRD 10.4).
  */
-export function SaveRow({ row, onRetry, onOpen }: { row: Row; onRetry: () => void; onOpen?: () => void }) {
+export function SaveRow({ row, onRetry, onOpen, hint }: { row: Row; onRetry: () => void; onOpen?: () => void; hint?: string | null }) {
   const { colors, reduceMotion } = useTheme();
   const { item, kind } = row;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -153,6 +154,11 @@ export function SaveRow({ row, onRetry, onOpen }: { row: Row; onRetry: () => voi
           <Text numberOfLines={1} style={meta}>
             {rowMeta(item, kind, new Date(), zone)}
           </Text>
+          {hint ? (
+            <Text numberOfLines={1} testID={`save-hint-${item.id}`} style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}>
+              {hint}
+            </Text>
+          ) : null}
         </View>
       </Press>
     </Animated.View>

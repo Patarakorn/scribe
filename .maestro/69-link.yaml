@@ -1,0 +1,58 @@
+appId: com.percemato.scribe
+name: 69-link
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-building
+- assertVisible: 'Evals that catch regressions.*Link the AI chat from Dec 16\?'
+- tapOn:
+    id: save-${ID_ITEM_EVALS}
+- assertVisible:
+    id: proposal-card
+- assertVisible: 'Link the AI chat from Dec 16\?'
+- assertVisible: 'It is about the same talk series'
+
+# Link, and Undo.
+- tapOn:
+    id: proposal-accept
+- assertVisible: 'Linked'
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: proposal-card
+    timeout: 10000
+
+# Linked for good: the article gains what the chat settled, and the chat is one tap away.
+- tapOn:
+    id: proposal-accept
+- assertVisible: 'Linked'
+- assertNotVisible:
+    id: proposal-card
+- scrollUntilVisible:
+    element: 'From your AI chat'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: linked-chat-${ID_ITEM_HCHAT}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Linked AI chat, Dec 16.*'
+- tapOn:
+    id: linked-chat-${ID_ITEM_HCHAT}
+- assertVisible: 'Permissions: prompt or harness\?'
+- assertNotVisible:
+    id: proposal-card
+
+# Both saves stay in the Area, and the offer is gone from the row.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-back
+- assertVisible: 'Permissions: prompt or harness\?.*'
+- assertNotVisible: '.*Link the AI chat from Dec 16\?'

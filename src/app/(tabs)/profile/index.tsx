@@ -4,6 +4,7 @@ import { Linking, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
+import { Facts, Goals } from '@/components/profile/memory-sections';
 import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
@@ -57,7 +58,7 @@ export default function Profile() {
   ];
 
   return (
-    <Screen>
+    <Screen keyboard>
       <LargeTitle style={{ marginTop: 8, marginBottom: 20 }}>Profile</LargeTitle>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -73,6 +74,10 @@ export default function Profile() {
           <Caption style={{ fontSize: 14 }}>{counts.data ? `${counts.data.saves} saves · ${counts.data.areas} Areas` : ' '}</Caption>
         </View>
       </View>
+
+      {/* What Scribe uses to file, write and answer for this person (PRD 11). Both lists are theirs to change. */}
+      <Facts />
+      <Goals />
 
       {/* Everything that was saved, by kind (PRD 6.11). Each row opens Files on that kind. */}
       <SectionTitle>Files</SectionTitle>

@@ -22,6 +22,8 @@ export type ReminderRow = {
   snoozed_until: string | null;
   created_at: string;
   area_ids: string[];
+  /** The goal this is a step toward (PRD 11), when there is one. */
+  goal_id?: string | null;
 };
 
 const hhmm = (time: string | null | undefined): string | null => (time && isTime(time.slice(0, 5)) ? time.slice(0, 5) : null);

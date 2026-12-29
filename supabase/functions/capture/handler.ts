@@ -11,6 +11,10 @@
 //   segment       one minute of audio is in Storage: note it and queue its transcription (M6)
 //   record_stop   Stop and save: close the recording, file it and queue the whole read (M6)
 //   retranscribe  "Transcribe again", while the audio is kept (M6)
+//   relation      Combine or Link accepted, or undone (M7, relations.ts)
+//   memory        a new fact or goal, with the emoji Scribe picks (M7, memory.ts)
+//   tag_reminder  a reminder typed by hand: the goal it helps (M7, memory.ts)
+//   correction    a correction was just made: one fact to offer, never saved here (M7, memory.ts)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -51,6 +55,8 @@ import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '.
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
+import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
+import { relation } from './relations.ts';
 
 export type CaptureDeps = {
   env: { get(name: string): string | undefined };
@@ -70,6 +76,9 @@ const CAPTURE_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 /** Re-filing reads a whole Area's titles in one call, so it may take longer than one triage. */
 const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
+/** What the person told Scribe about themselves (Profile), for triage to file by. */
+const FACTS = 'memory_facts?select=text&active=is.true&order=created_at.asc&limit=20';
+const factTexts = (rows: Row[]) => rows.map((row) => String(row.text ?? '')).filter(Boolean);
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
 const FAILED = 'Something went wrong while reading this.';
 
@@ -204,7 +213,7 @@ async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-type Context = {
+export type Context = {
   settings: Settings;
   deps: CaptureDeps;
   userId: string;
@@ -317,6 +326,14 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await recordStop(context, parsed.data);
       case 'retranscribe':
         return await retranscribe(context, parsed.data.id);
+      case 'relation':
+        return await relation(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'memory':
+        return await memory(context, parsed.data, (jobId, goalId, message) => queueJob(context, jobId, 'goal', { goal_id: goalId }, message));
+      case 'tag_reminder':
+        return await tagReminder(context, parsed.data.id);
+      case 'correction':
+        return await factFromCorrection(context, parsed.data);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -370,12 +387,13 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
   // The save itself and what triage needs to know, together.
   const saveStarted = performance.now();
-  const [inserted, areasResult, profileResult, goalsResult, correctionsResult, preview] = await Promise.all([
+  const [inserted, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview] = await Promise.all([
     user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
     user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
+    user.select(FACTS),
     link ? linkPreview(context, link) : null,
   ]);
   if (!inserted.ok) {
@@ -401,6 +419,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
     corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
+    facts: factTexts(factsResult.rows),
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
@@ -537,7 +556,7 @@ type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_im
 async function triage(
   context: Context,
   input: TriageSubject,
-  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; today: string; link: KnownLink | null },
+  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null },
 ): Promise<TriageOutcome> {
   const { settings, deps } = context;
   if (settings.ai.mode === 'fake') {
@@ -558,6 +577,7 @@ async function triage(
     areas: known.areas,
     goals: known.goals,
     corrections: known.corrections,
+    facts: known.facts,
     today: known.today,
     weekday: weekdayName(known.today),
   });
@@ -652,7 +672,7 @@ async function retry(context: Context, id: string): Promise<Response> {
 // ------------------------------------------------------------------ M2 jobs: rewrite and cover
 
 /** Records a job and sends it. Returns false when it could not be queued; the caller undoes its claim. */
-async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover' | 'segment' | 'retranscribe', subject: { item_id?: string; area_id?: string }, message: unknown): Promise<boolean> {
+async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover' | 'segment' | 'retranscribe' | 'combine' | 'goal', subject: { item_id?: string; area_id?: string; goal_id?: string }, message: unknown): Promise<boolean> {
   const { settings, deps, server, userId } = context;
   const recorded = await server.insert('job_log', { id: jobId, user_id: userId, ...subject, stage, status: 'queued' });
   let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
@@ -1011,11 +1031,12 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     return await existing(context, id);
   }
 
-  const [areasResult, profileResult, goalsResult, correctionsResult, heard, links] = await Promise.all([
+  const [areasResult, profileResult, goalsResult, correctionsResult, factsResult, heard, links] = await Promise.all([
     user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
     user.select(`profiles?select=timezone&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
+    user.select(FACTS),
     user.select(`recording_segments?select=ord,text&item_id=eq.${id}&status=eq.done&order=ord.asc&limit=8`),
     user.select(`item_areas?select=area_id,assigned_by&item_id=eq.${id}`),
   ]);
@@ -1028,6 +1049,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
     corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
+    facts: factTexts(factsResult.rows),
     today: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'),
     link: null,
   });

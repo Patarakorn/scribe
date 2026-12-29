@@ -1,0 +1,43 @@
+appId: com.percemato.scribe
+name: 64-profile-facts
+tags:
+  - profile
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- assertVisible: 'What Scribe knows about you'
+- assertVisible: 'Planning a trip to Japan in January'
+- assertVisible: 'Hosting lists go under Fun'
+
+# A new fact is one line and a tap on Add. Scribe picks the emoji.
+- tapOn:
+    id: fact-add-input
+- inputText: 'Reads on the train to class'
+- tapOn:
+    id: fact-add
+- assertVisible: 'Reads on the train to class'
+
+# A fact is edited in place.
+- tapOn:
+    id: fact-input-${ID_FACT_NEIGHBORHOOD}
+- inputText: ', then by price'
+- pressKey: Enter
+- assertVisible: 'Wants places grouped by neighborhood, then by price'
+
+# The cross removes it, and Undo puts it back where it was.
+- tapOn:
+    id: fact-remove-${ID_FACT_LIFTS}
+- assertVisible: 'Removed. Scribe will stop using it.'
+- assertNotVisible: 'Lifts in the evening, push/pull/legs'
+- tapOn: 'Undo'
+- assertVisible: 'Lifts in the evening, push/pull/legs'
+
+# What was changed is still there after the app starts again.
+- stopApp
+- launchApp
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- assertVisible: 'Reads on the train to class'
+- assertVisible: 'Wants places grouped by neighborhood, then by price'

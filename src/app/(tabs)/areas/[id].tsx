@@ -25,6 +25,7 @@ import { LargeTitle } from '@/components/text';
 import { chipsFor } from '@/lib/ask-logic';
 import { useFrame } from '@/lib/frame';
 import { areaCards, areaHasPlaces, areaRows, filterRows, galleryRows, itemAreaIds, type ItemRow } from '@/lib/library-logic';
+import { rowHint } from '@/lib/relations-logic';
 import { useGoToAsk } from '@/lib/routes';
 import { glass } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
@@ -76,6 +77,7 @@ export default function AreaDetail() {
   const [showing, setShowing] = useState<Showing>('list');
   const [filter, setFilter] = useState<AreaFilter>('all');
   const [preview, setPreview] = useState<string | null>(null);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const area = library.areas.find((entry) => entry.id === id);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/areas'));
@@ -176,7 +178,12 @@ export default function AreaDetail() {
         renderItem={({ item: row }) => (
           <SwipeRow label="Delete" enabled={row.kind === 'ready'} onAction={() => deleteSave(row.item.id)} testID={`swipe-${row.item.id}`}>
             <View style={{ paddingHorizontal: SIDE }}>
-              <SaveRow row={row} onRetry={() => retry(row.item)} onOpen={row.kind === 'ready' ? rowPress(() => open(row.item)) : undefined} />
+              <SaveRow
+                row={row}
+                onRetry={() => retry(row.item)}
+                onOpen={row.kind === 'ready' ? rowPress(() => open(row.item)) : undefined}
+                hint={row.kind === 'ready' ? rowHint(library, row.item.id, zone) : null}
+              />
             </View>
           </SwipeRow>
         )}

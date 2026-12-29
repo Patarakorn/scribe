@@ -16,6 +16,7 @@ import { Article, ARTICLE_SIDE } from '@/components/save/article';
 import { useSaveAreas } from '@/components/save/footer';
 import { GlassBar } from '@/components/save/glass-bar';
 import { PlaybackProvider, usePlayback } from '@/components/save/playback';
+import { ProposalCard } from '@/components/save/proposal-card';
 import { chipsFor } from '@/lib/ask-logic';
 import { useGoToAsk } from '@/lib/routes';
 import { useAsk } from '@/providers/ask';
@@ -28,12 +29,14 @@ import { MediaView } from '@/components/save/views/media';
 import { THREAD_SIDE, ThreadView } from '@/components/save/views/thread';
 import { TranscriptView } from '@/components/save/views/transcript';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
+import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { saveHeadline, setSaveView, useSave } from '@/lib/save';
 import { availableViews, eventOf, openView, SAVE_VIEWS, threadOf, transcriptOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
 import { motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
+import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -78,13 +81,15 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
   const goToAsk = useGoToAsk();
   const { item } = detail;
   const areas = useSaveAreas(item.id);
+  const { library } = useCapture();
 
   // The button on the bar flips between the save's own view and its article for this visit;
   // "Show as…" changes how the save opens from now on.
   const [override, setOverride] = useState<SaveView | null>(startView);
   const [headline, setHeadline] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
-  const [viewing, setViewing] = useState(false);
+  /** The save whose original is open full screen: this one, or one source of a combined guide. */
+  const [viewing, setViewing] = useState<string | null>(null);
   const [past, setPast] = useState(false);
   const read = useSharedValue(0);
 
@@ -166,7 +171,7 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
       void WebBrowser.openBrowserAsync(item.source_url).catch(() => toast.show({ text: 'Couldn’t open the original.' }));
       return;
     }
-    setViewing(true);
+    setViewing(item.id);
   };
   const showAs = (view: SaveView) => {
     setMenu(false);
@@ -176,11 +181,14 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
     setPast(false);
     read.set(0);
     void setSaveView(item.id, view).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t change the view. Try again.' });
+      if (!ok) return toast.show({ text: 'Couldn’t change the view. Try again.' });
+      // The same change made twice may be a habit worth one line in Profile (PRD 11).
+      if (userId) void offerFactFrom(userId, { kind: 'view', item_id: item.id }, toast.show);
     });
   };
 
   const side = SIDES[shown];
+  const viewed = viewing === item.id ? item : viewing ? library.items.find((entry) => entry.id === viewing) : null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID={`save-${shown}`}>
       {shown === 'map' ? (
@@ -198,16 +206,18 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: hasBar ? frame.top(116) : 0, paddingHorizontal: side, paddingBottom: frame.bottom(150) }}>
           <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
+            {/* Scribe's offer to combine or link sits above the save, in whichever view it opened. */}
+            {shown === 'media_only' ? null : <ProposalCard itemId={item.id} />}
             {shown === 'media_only' ? (
-              <MediaView detail={detail} areas={areas} onOpenOriginal={() => setViewing(true)} />
+              <MediaView detail={detail} areas={areas} onOpenOriginal={() => setViewing(item.id)} />
             ) : shown === 'list' ? (
               <ListView detail={detail} areas={areas} />
             ) : shown === 'thread' && thread ? (
               <ThreadView detail={detail} thread={thread} areas={areas} />
             ) : shown === 'event' && event ? (
-              <EventView detail={detail} event={event} onOpenOriginal={() => setViewing(true)} />
+              <EventView detail={detail} event={event} onOpenOriginal={() => setViewing(item.id)} />
             ) : (
-              <Article detail={detail} areas={areas} headlineDraft={headline} onHeadline={setHeadline} onOpenOriginal={openOriginal} onJump={hasVideo ? jump : undefined} onOriginalLayout={onOriginalLayout} />
+              <Article detail={detail} areas={areas} headlineDraft={headline} onHeadline={setHeadline} onOpenOriginal={openOriginal} onOpenSource={setViewing} onJump={hasVideo ? jump : undefined} onOriginalLayout={onOriginalLayout} />
             )}
           </Animated.View>
         </KeyboardAwareScrollView>
@@ -240,7 +250,12 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
       ) : null}
       {viewing ? (
         <Portal>
-          <Viewer itemId={item.id} title={item.title ?? ''} meta={`${typeLabel(item.type)}, added ${shortDate(new Date(item.captured_at), Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`} onClose={() => setViewing(false)} />
+          <Viewer
+            itemId={viewing}
+            title={viewed?.title ?? ''}
+            meta={viewed ? `${typeLabel(viewed.type)}, added ${shortDate(new Date(viewed.captured_at), Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}` : ''}
+            onClose={() => setViewing(null)}
+          />
         </Portal>
       ) : null}
     </View>

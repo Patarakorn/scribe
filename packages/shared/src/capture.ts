@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import { CAPTURE_TYPES, isLinkType } from './items';
 import { LINK_TYPES, MAX_URL_CHARS, parseLink } from './links';
+import { FACT_MAX, type FactOffer } from './memory';
 import { MAX_OVERLAP_SECONDS, MAX_RECORDING_SECONDS, MAX_SEGMENT_SECONDS, RECORDING_SLACK_SECONDS } from './recording';
+import { RELATION_KINDS } from './relate';
 import type { TriageResult } from './triage';
 
 /** PRD section 14: 25 MB per image or PDF. The storage bucket enforces the same limit. */
@@ -128,7 +130,62 @@ const RecordStop = z.object({
 /** "Transcribe again": only while the audio is kept. */
 const Retranscribe = z.object({ action: z.literal('retranscribe'), id: z.uuid() });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe]);
+/**
+ * A proposal answered (PRD 10.4). Combine: `item_id` is the save the card is on when accepting,
+ * and the guide when undoing. Link: `item_id` and `other_id` are the two saves, in either order.
+ * "Not now" is not sent here: the app marks the proposal declined itself.
+ */
+const Relation = z
+  .object({
+    action: z.literal('relation'),
+    op: z.enum(['accept', 'undo']),
+    kind: z.enum(RELATION_KINDS),
+    item_id: z.uuid(),
+    other_id: z.uuid().optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.kind === 'linked' && !value.other_id) context.addIssue({ code: 'custom', path: ['other_id'], message: 'a link names both saves' });
+  });
+
+/** A new fact or goal (PRD 11). The id is made on the phone; Scribe picks the emoji unless one is sent. */
+const Memory = z.object({
+  action: z.literal('memory'),
+  kind: z.enum(['fact', 'goal']),
+  id: z.uuid(),
+  text: z.string().trim().min(1).max(FACT_MAX),
+  emoji: z.string().trim().min(1).max(16).optional(),
+  /** A fact the person confirmed after a correction. */
+  source: z.literal('correction').optional(),
+});
+
+/** A reminder typed by hand: Scribe looks for the goal it helps. */
+const TagReminder = z.object({ action: z.literal('tag_reminder'), id: z.uuid() });
+
+export const MAX_CORRECTION_NOTE_CHARS = 500;
+/**
+ * A correction was just made: is there one fact worth offering to remember? `answer` carries
+ * what the person typed under "What was off?"; `area` and `view` name the save that was moved
+ * or shown differently. Nothing is saved by this.
+ */
+const Correction = z
+  .object({
+    action: z.literal('correction'),
+    kind: z.enum(['answer', 'area', 'view']),
+    item_id: z.uuid().optional(),
+    message_id: z.uuid().optional(),
+    note: z.string().trim().min(1).max(MAX_CORRECTION_NOTE_CHARS).optional(),
+    /** For an answer: the question it answered, so the note can be read in context. */
+    context: z.string().max(1000).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.kind === 'answer' && !value.note) context.addIssue({ code: 'custom', path: ['note'], message: 'what was off is required' });
+    if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
+  });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction]);
+export type CaptureRelation = z.infer<typeof Relation>;
+export type CaptureMemory = z.infer<typeof Memory>;
+export type CaptureCorrection = z.infer<typeof Correction>;
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
 export type CaptureRecordStart = z.infer<typeof RecordStart>;
 export type CaptureRecordSegment = z.infer<typeof RecordSegment>;
@@ -156,6 +213,13 @@ export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
 export type CoverResponse = { area_id: string; status: 'painting' };
+export type RelationResponse =
+  | { kind: 'combined'; status: 'combining'; guide_id: string }
+  | { kind: 'linked'; status: 'linked' }
+  | { kind: 'combined' | 'linked'; status: 'undone' };
+export type MemoryResponse = { id: string; emoji: string; text: string };
+export type TagReminderResponse = { id: string; goal_id: string | null };
+export type CorrectionResponse = { offer: FactOffer | null };
 export type RefileResponse = { moves: { item_id: string; area_id: string }[]; created: { id: string; name: string; emoji: string } | null };
 
 /** Every file of a save lives under the owner's folder, which is what storage policies check. */

@@ -1,8 +1,8 @@
 import { router, useNavigation, usePathname } from 'expo-router';
 
 // A save opens inside the tab it was reached from: the Areas stack, the Ask stack when it was
-// opened from an answer, or the Reminders stack when it was opened from a reminder's source, so
-// Back returns to where the person was.
+// opened from an answer, the Reminders stack when it was opened from a reminder's source, or the
+// Profile stack when it was opened from Files or a goal, so Back returns to where the person was.
 
 const ASK_TAB = '(ask)';
 
@@ -13,10 +13,25 @@ export function useOpenSave(): (itemId: string, view?: string) => void {
   const pathname = usePathname();
   return (itemId, view) => {
     const params = view ? { id: itemId, view } : { id: itemId };
-    if (inAsk(pathname)) router.push({ pathname: '/item/[id]', params });
-    else if (pathname.startsWith('/reminders')) router.push({ pathname: '/reminders/item/[id]', params });
-    else router.push({ pathname: '/areas/item/[id]', params });
+    router.push({ pathname: savePath(pathname), params });
   };
+}
+
+/** The route a save has in the tab the person is in. */
+function savePath(pathname: string) {
+  if (inAsk(pathname)) return '/item/[id]' as const;
+  if (pathname.startsWith('/reminders')) return '/reminders/item/[id]' as const;
+  if (pathname.startsWith('/profile')) return '/profile/item/[id]' as const;
+  return '/areas/item/[id]' as const;
+}
+
+/**
+ * Puts another save where the open one is, so Back still leads to where the person came from.
+ * A combined guide takes the place of the save it was made on, and Undo puts that save back.
+ */
+export function useReplaceSave(): (itemId: string) => void {
+  const pathname = usePathname();
+  return (itemId) => router.replace({ pathname: savePath(pathname), params: { id: itemId } });
 }
 
 /**

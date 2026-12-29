@@ -1,0 +1,51 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Length 1258 >>
+stream
+BT /F2 20 Tf 64 730 Td (Class notes, week 9) Tj ET
+BT /F1 11 Tf 64 696 Td (Product management seminar. Topic: PM interview practice, product sense.) Tj ET
+BT /F2 14 Tf 64 677 Td (The four boxes) Tj ET
+BT /F1 11 Tf 64 649 Td (Users, problems, solutions, metrics. Fill them in that order.) Tj ET
+BT /F1 11 Tf 64 630 Td (Say out loud when you move from one box to the next, so the interviewer can follow.) Tj ET
+BT /F1 11 Tf 64 611 Td (Professor: "Clarify, then narrow. Nobody fails a product question for asking) Tj ET
+BT /F1 11 Tf 64 592 Td (who it is for.") Tj ET
+BT /F2 14 Tf 64 573 Td (In-class exercise) Tj ET
+BT /F1 11 Tf 64 545 Td (Design a better alarm clock for shift workers.) Tj ET
+BT /F1 11 Tf 64 526 Td (Users: nurses on rotating shifts. Problem: waking a partner. Solution we chose:) Tj ET
+BT /F1 11 Tf 64 507 Td (a wrist band that vibrates. Metric: nights the partner was not woken.) Tj ET
+BT /F2 14 Tf 64 488 Td (Common mistakes) Tj ET
+BT /F1 11 Tf 64 460 Td (Jumping to a feature in the first minute. Listing ten ideas and choosing none.) Tj ET
+BT /F1 11 Tf 64 441 Td (Forgetting to say what you would measure.) Tj ET
+BT /F2 14 Tf 64 422 Td (For next week) Tj ET
+BT /F1 11 Tf 64 394 Td (Bring a metric tree for an app you use every day.) Tj ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 5 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+6 0 obj
+<< /Type /Catalog /Pages 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000106 00000 n 
+0000000208 00000 n 
+0000001518 00000 n 
+0000001654 00000 n 
+0000001711 00000 n 
+trailer
+<< /Size 7 /Root 6 0 R >>
+startxref
+1760
+%%EOF

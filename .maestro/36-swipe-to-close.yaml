@@ -54,6 +54,12 @@ tags:
 # The original viewer closes on a swipe down.
 - tapOn:
     id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: files-images
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - tapOn:
     id: files-images
 - tapOn:

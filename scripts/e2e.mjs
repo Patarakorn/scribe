@@ -20,7 +20,7 @@ import { buildIsCurrent, cacheDir, ensureSimulators, installedApp, root } from '
 import { localStack } from './local-stack.mjs';
 
 // LANES. Each simulator in a run is a lane with its own copy of the demo library, so demo flows can
-// go to any lane. The flows that use the `owner` and `friend` accounts share those two, so they all
+// go to any lane. The flows that use the `owner`, `friend` and `prep` accounts share those, so they all
 // stay in the first lane. Demo flows are dealt out to even up the lanes, by how long each took last time.
 const DEMO_ACCOUNTS = ['demo', 'demo2', 'demo3'];
 const DEFAULT_SECONDS = 40;
@@ -51,9 +51,10 @@ const allFlows = readdirSync(flowsDir)
     const text = readFileSync(`${flowsDir}/${file}`, 'utf8');
     const head = text.slice(0, text.indexOf('\n---'));
     const tags = [...(head.match(/^tags:\n((?: +- .*\n?)*)/m)?.[1] ?? '').matchAll(/- *(\S+)/g)].map((match) => match[1]);
-    // Owner and friend flows share those accounts; a demo flow has a library to itself in every lane.
-    const shared = /common\/sign-in\.yaml|e2eAccount: (owner|friend)|\$\{EMAIL\}/.test(text);
-    return { name: file.replace(/\.yaml$/, ''), file: `.maestro/${file}`, tags, shared };
+    // Owner, friend and prep flows share those accounts; a demo flow has a library to itself in every lane.
+    const shared = /common\/sign-in\.yaml|e2eAccount: (owner|friend|prep)|\$\{EMAIL\}/.test(text);
+    // `prep` holds the saves Scribe offers to combine and link (scripts/seed-prep.mjs).
+    return { name: file.replace(/\.yaml$/, ''), file: `.maestro/${file}`, tags, shared, prep: /e2eAccount: prep/.test(text) };
   });
 
 function chosen() {
@@ -133,8 +134,9 @@ const node = (script, ...rest) => new Promise((resolve) => {
   child.on('close', (code) => resolve(code ?? 1));
 });
 const accounts = lanes.map((lane) => lane.account);
-if ((await node('./seed-local-users.mjs', 'owner', 'friend', ...accounts)) !== 0) process.exit(1);
-const seeded = await Promise.all(accounts.map((account) => node('./seed-demo.mjs', '--account', account)));
+const prep = flows.some((flow) => flow.prep);
+if ((await node('./seed-local-users.mjs', 'owner', 'friend', ...(prep ? ['prep'] : []), ...accounts)) !== 0) process.exit(1);
+const seeded = await Promise.all([...accounts.map((account) => node('./seed-demo.mjs', '--account', account)), ...(prep ? [node('./seed-prep.mjs')] : [])]);
 if (seeded.some((code) => code !== 0)) process.exit(1);
 
 const { users } = JSON.parse(readFileSync(new URL('../supabase/local/test-users.json', import.meta.url), 'utf8'));

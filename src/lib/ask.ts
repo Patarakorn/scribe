@@ -83,6 +83,11 @@ export async function markNotRight(messageId: string, value: boolean): Promise<b
   return fine(noted);
 }
 
+/** Keeps what the person said was off with the mark on that answer. */
+export async function noteWhatWasOff(messageId: string, note: string): Promise<boolean> {
+  return fine(await supabase.from('corrections').update({ after: { note } }).eq('message_id', messageId).eq('kind', 'answer'));
+}
+
 // ------------------------------------------------------------------ the reminder on a card
 
 export type LiveReminder = { id: string; title: string; due_date: string | null; due_time: string | null; status: string; deleted_at: string | null };

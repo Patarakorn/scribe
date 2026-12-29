@@ -61,11 +61,13 @@ type AnswerProps = {
   noted: boolean;
   onOpenSave: (itemId: string, view?: string) => void;
   onNotRight: (messageId: string) => void;
+  /** What the person typed under "What was off?" for an answer. */
+  onWhatWasOff: (messageId: string, note: string) => void;
   onRetry: () => void;
   onOriginal: (original: Original) => void;
 };
 
-function Answer({ turn, noted, onOpenSave, onNotRight, onRetry, onOriginal }: AnswerProps) {
+function Answer({ turn, noted, onOpenSave, onNotRight, onWhatWasOff, onRetry, onOriginal }: AnswerProps) {
   const { colors } = useTheme();
   const live = turn.phase === 'thinking';
   const original = originalOf(turn);
@@ -86,7 +88,7 @@ function Answer({ turn, noted, onOpenSave, onNotRight, onRetry, onOriginal }: An
       {turn.phase === 'error' ? <ErrorCard onRetry={onRetry} /> : null}
       {turn.showActions ? (
         <Rise>
-          <AnswerActions copyText={turn.copyText} noted={noted} onNotRight={() => onNotRight(turn.id)} onOriginal={original ? () => onOriginal(original) : undefined} />
+          <AnswerActions copyText={turn.copyText} noted={noted} onNotRight={() => onNotRight(turn.id)} onWhatWasOff={(note) => onWhatWasOff(turn.id, note)} onOriginal={original ? () => onOriginal(original) : undefined} />
         </Rise>
       ) : null}
     </View>

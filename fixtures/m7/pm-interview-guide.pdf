@@ -1,0 +1,68 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Length 1176 >>
+stream
+BT /F2 20 Tf 64 730 Td (PM Interview Guide) Tj ET
+BT /F1 11 Tf 64 696 Td (A working document for product manager interviews. Three kinds of question come up.) Tj ET
+BT /F2 14 Tf 64 677 Td (1. Product sense) Tj ET
+BT /F1 11 Tf 64 649 Td (Start with who the user is and what they are trying to get done.) Tj ET
+BT /F1 11 Tf 64 630 Td (Do not name a feature until you have named a user and a problem.) Tj ET
+BT /F1 11 Tf 64 611 Td (Pick one user group and say why you picked it. Then list three problems they have,) Tj ET
+BT /F1 11 Tf 64 592 Td (choose one, and only then propose solutions. End with how you would know it worked.) Tj ET
+BT /F2 14 Tf 64 573 Td (2. Execution) Tj ET
+BT /F1 11 Tf 64 545 Td (Pick one north-star metric and two guardrail metrics.) Tj ET
+BT /F1 11 Tf 64 526 Td (When a number drops, split it before you explain it: by platform, by cohort,) Tj ET
+BT /F1 11 Tf 64 507 Td (and by step in the funnel. Rule out a logging change first.) Tj ET
+BT /F1 11 Tf 64 488 Td (Example: daily active users fell 8 percent. Check the release calendar, then the) Tj ET
+BT /F1 11 Tf 64 469 Td (platforms, then new against returning users, then each step of sign-in.) Tj ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 7 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Length 876 >>
+stream
+BT /F2 14 Tf 64 730 Td (3. Behavioral) Tj ET
+BT /F1 11 Tf 64 702 Td (Prepare five stories and reuse them across questions.) Tj ET
+BT /F1 11 Tf 64 683 Td (Each story needs a decision you made, what it cost, and what you would change.) Tj ET
+BT /F1 11 Tf 64 664 Td (Keep each one under two minutes. Lead with the decision, not the background.) Tj ET
+BT /F1 11 Tf 64 645 Td (The five to prepare: a conflict with an engineer, a launch that slipped, a time you) Tj ET
+BT /F1 11 Tf 64 626 Td (changed your mind because of data, a project you killed, and a time you led) Tj ET
+BT /F1 11 Tf 64 607 Td (without authority.) Tj ET
+BT /F2 14 Tf 64 588 Td (Before the interview) Tj ET
+BT /F1 11 Tf 64 560 Td (Practice one product-sense question out loud each day for a week.) Tj ET
+BT /F1 11 Tf 64 541 Td (Book a mock interview with a friend at least three days before the real one.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 7 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+8 0 obj
+<< /Type /Catalog /Pages 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000106 00000 n 
+0000000208 00000 n 
+0000001436 00000 n 
+0000001572 00000 n 
+0000002499 00000 n 
+0000002635 00000 n 
+0000002698 00000 n 
+trailer
+<< /Size 9 /Root 8 0 R >>
+startxref
+2747
+%%EOF

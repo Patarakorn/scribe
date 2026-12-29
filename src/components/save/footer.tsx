@@ -9,7 +9,10 @@ import { Label } from '@/components/save/parts';
 import { useThumbUri } from '@/components/thumb';
 import { typeIcon } from '@/lib/capture-logic';
 import { useOpenSave } from '@/lib/routes';
-import { itemAreaIds, relatedItems, type AreaRow, type ItemRow, type Library } from '@/lib/library-logic';
+import { offerFactFrom } from '@/lib/fact-offer';
+import { itemAreaIds, type AreaRow, type ItemRow, type Library } from '@/lib/library-logic';
+import { useRelatedIds } from '@/lib/relations';
+import { orderRelated } from '@/lib/relations-logic';
 import { setSaveAreas } from '@/lib/save';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -48,7 +51,9 @@ export function AreaChips({ itemId }: { itemId: string }) {
   const file = (ids: string[]) => {
     if (!userId) return;
     void setSaveAreas(userId, itemId, ids).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t change the Areas. Try again.' });
+      if (!ok) return toast.show({ text: 'Couldn’t change the Areas. Try again.' });
+      // The same move made twice may be a habit worth one line in Profile (PRD 11).
+      if (ids.length > 0) void offerFactFrom(userId, { kind: 'area', item_id: itemId }, toast.show);
     });
   };
 
@@ -136,11 +141,12 @@ function RelatedCard({ item }: { item: ItemRow }) {
 
 /**
  * What every opened save ends with: other saves beside it, then its Areas.
- * Until Scribe finds real relations (M7), Related shows other saves from the same Area.
+ * Related shows the saves nearest to this one by what they say, and saves from the same Area when there are few.
  */
 export function SaveFooter({ itemId, side }: { itemId: string; /** The page's side padding, so the cards scroll to the screen's edge. */ side: number }) {
   const { library } = useCapture();
-  const related = relatedItems(library, itemId);
+  const nearest = useRelatedIds(itemId);
+  const related = orderRelated(library, itemId, nearest.data ?? null);
   return (
     <View>
       {related.length > 0 ? (

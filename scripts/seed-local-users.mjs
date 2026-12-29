@@ -1,5 +1,5 @@
 // Creates the test accounts in supabase/local/test-users.json on the LOCAL Supabase stack,
-// puts their settings back to the defaults and clears their saves, reminders and Areas, so
+// puts their settings back to the defaults and clears their saves, reminders, Areas, goals and facts, so
 // screen tests start from a known state.
 // Run it again at any time: existing accounts are updated, not duplicated.
 //
@@ -51,7 +51,7 @@ for (const user of users.filter((entry) => only.length === 0 || only.includes(en
   if (!reset.ok) throw new Error(`Could not reset the profile of ${user.email}: ${reset.status} ${await reset.text()}`);
   // Start from a known state: no saves, no reminders, and exactly the Areas listed for this account
   // (the six from the design for the owner, none for the friend, who covers the first-run screens).
-  for (const table of ['items', 'reminders', 'areas', 'usage_daily']) {
+  for (const table of ['items', 'reminders', 'areas', 'goals', 'memory_facts', 'usage_daily']) {
     const cleared = await fetch(`${url}/rest/v1/${table}?user_id=eq.${id}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=minimal' } });
     if (!cleared.ok) throw new Error(`Could not clear ${table} for ${user.email}: ${cleared.status} ${await cleared.text()}`);
   }
