@@ -60,5 +60,35 @@ for (const user of users.filter((entry) => only.length === 0 || only.includes(en
     const added = await fetch(`${url}/rest/v1/areas`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(areas) });
     if (!added.ok) throw new Error(`Could not seed Areas for ${user.email}: ${added.status} ${await added.text()}`);
   }
+  // What the day has used already, for the accounts that test the day's limits. Three days, so it is "today" in any time zone.
+  if (user.usage) {
+    const days = [-1, 0, 1].map((offset) => new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    const used = await fetch(`${url}/rest/v1/usage_daily`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(days.map((day) => ({ user_id: id, day, ...user.usage }))) });
+    if (!used.ok) throw new Error(`Could not set the usage of ${user.email}: ${used.status} ${await used.text()}`);
+  }
+  // A typed note or two, filed in one of the account's Areas.
+  for (const note of user.notes ?? []) {
+    const made = await fetch(`${url}/rest/v1/items`, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=representation' },
+      body: JSON.stringify({
+        user_id: id,
+        type: 'note',
+        status: 'ready',
+        view: 'article',
+        article: { kicker: null, headline: note.title, dek: null, source_line: null, hero: null, blocks: [{ type: 'p', text: note.text }], marks: [], pages: [] },
+        title: note.title,
+        raw_text: `${note.title}\n\n${note.text}`,
+        captured_at: new Date().toISOString(),
+      }),
+    });
+    if (!made.ok) throw new Error(`Could not seed a note for ${user.email}: ${made.status} ${await made.text()}`);
+    const [item] = await made.json();
+    const found = await fetch(`${url}/rest/v1/areas?user_id=eq.${id}&name=eq.${encodeURIComponent(note.area)}&select=id`, { headers });
+    const [area] = await found.json();
+    if (!area) throw new Error(`${user.email} has no Area named ${note.area}.`);
+    const filed = await fetch(`${url}/rest/v1/item_areas`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ item_id: item.id, area_id: area.id, user_id: id, assigned_by: 'user' }) });
+    if (!filed.ok) throw new Error(`Could not file a note for ${user.email}: ${filed.status} ${await filed.text()}`);
+  }
   console.log(`seeded ${user.email} (${areas.length} Areas)`);
 }

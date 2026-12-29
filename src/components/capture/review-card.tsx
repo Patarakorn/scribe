@@ -1,10 +1,9 @@
 import { localDate } from '@scribe/shared/dates';
 import { Image } from 'expo-image';
-import * as Haptics from 'expo-haptics';
 import { useEffect, type ReactNode } from 'react';
 import { AccessibilityInfo, ScrollView, Text, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, FadeInDown, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { Chip, chipTestID } from '@/components/chip';
 import { Glass } from '@/components/glass';
@@ -13,16 +12,14 @@ import { Press } from '@/components/press';
 import { Shimmer } from '@/components/shimmer';
 import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
+import { FADE_OUT, RISE } from '@/lib/motion';
 import { reminderWhen, reviewChips, reviewSubtitle, reviewTitle, type ReviewState } from '@/lib/review-logic';
-import { layout, motion } from '@/lib/tokens';
+import { layout } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
-const LEAVE = FadeOut.duration(motion.fade.duration);
 
 export const CARD_SIDE = 12;
 export const CARD_RADIUS = 28;
@@ -47,7 +44,7 @@ export function CardSlot({ lift, children }: { lift: number; children: ReactNode
 export function CardRise({ children }: { children: ReactNode }) {
   const { reduceMotion } = useTheme();
   return (
-    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : LEAVE}>
+    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : FADE_OUT}>
       {children}
     </Animated.View>
   );
@@ -197,7 +194,7 @@ function ReviewBody({ review }: { review: ReviewState }) {
           <CardAction
             label="Done"
             onPress={() => {
-              if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
+              haptic('tick');
               finishReview();
             }}
             testID="review-done"

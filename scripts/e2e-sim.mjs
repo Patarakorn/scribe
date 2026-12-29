@@ -87,7 +87,7 @@ export function install(udid, appPath) {
 // ---------------------------------------------------------------- which code the test app holds
 
 // Everything that ends up inside the app. A change anywhere else needs no new build.
-const APP_PATHS = ['src', 'packages/shared/src', 'modules', 'targets', 'assets', 'fixtures', 'app.json', 'package-lock.json', 'supabase/local/test-users.json'];
+const APP_PATHS = ['src', 'packages/shared/src', 'modules', 'targets', 'assets', 'fixtures', 'app.json', 'app.config.ts', 'package-lock.json', 'supabase/local/test-users.json'];
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
 /** A fingerprint of the app's code as it is on disk now: committed, changed and new files alike. */

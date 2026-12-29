@@ -7,17 +7,20 @@ import Animated from 'react-native-reanimated';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { rowPress, SwipeRow } from '@/components/swipe-row';
+import { SaveLink } from '@/components/zoom-link';
 import { typeIcon } from '@/lib/capture-logic';
-import { useOpenSave } from '@/lib/routes';
-import { layout } from '@/lib/tokens';
+import { transition } from '@/lib/motion';
+import { completeTiming } from '@/lib/motion-logic';
+import { layout, motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 
 /** The board's timing: the check fills, the row fades from 320 ms, and at 620 ms it is gone. */
-const FADE_AFTER = 320;
-const FADE_FOR = 280;
-const LEAVE_AFTER = FADE_AFTER + FADE_FOR + 20;
+const FADE_AFTER = motion.complete.hold;
+const FADE_FOR = motion.complete.leave;
+/** A frame past the end of the fade, so the row is not taken away while it can still be seen. */
+const SLACK = 20;
 
 function Tag({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme();
@@ -33,7 +36,6 @@ export function ReminderRow({ row }: { row: Reminder }) {
   const { colors, reduceMotion } = useTheme();
   const { library } = useCapture();
   const { today, now, complete, reopen, remove, openEdit } = useRemindersApi();
-  const openSave = useOpenSave();
 
   const done = row.status === 'done';
   // What the circle shows while its tap is on the way: the opposite of what is stored.
@@ -55,7 +57,9 @@ export function ReminderRow({ row }: { row: Reminder }) {
       else complete(row.id);
     };
     setFlipped(true);
-    pending.current = { run, timer: setTimeout(run, reduceMotion ? 0 : LEAVE_AFTER) };
+    // With Reduce Motion the row still holds, ticked, so a mistaken tap can be taken back; then it goes at once.
+    const wait = completeTiming(reduceMotion);
+    pending.current = { run, timer: setTimeout(run, wait.hold + wait.leave + (reduceMotion ? 0 : SLACK)) };
   };
   // Leaving the screen before the row has gone still counts.
   useEffect(
@@ -82,13 +86,11 @@ export function ReminderRow({ row }: { row: Reminder }) {
           paddingLeft: 10,
           paddingRight: 20,
           opacity: flipped && !reduceMotion ? 0 : 1,
-          transitionProperty: 'opacity',
-          transitionDuration: flipped ? FADE_FOR : 120,
+          ...transition('opacity', flipped ? FADE_FOR : motion.restore.duration, reduceMotion),
           transitionDelay: flipped ? FADE_AFTER : 0,
-          transitionTimingFunction: 'ease-out',
         }}>
         <Press
-          haptic
+          haptic={checked ? 'tick' : 'reminderCompleted'}
           onPress={press}
           accessibilityRole="checkbox"
           accessibilityLabel={`Complete ${row.title}`}
@@ -105,9 +107,7 @@ export function ReminderRow({ row }: { row: Reminder }) {
               backgroundColor: checked ? colors.accent : 'transparent',
               alignItems: 'center',
               justifyContent: 'center',
-              transitionProperty: ['backgroundColor', 'borderColor'],
-              transitionDuration: reduceMotion ? 0 : 100,
-              transitionTimingFunction: 'ease-out',
+              ...transition(['backgroundColor', 'borderColor'], motion.tick.duration, reduceMotion),
             }}>
             {checked ? <Icon name="tick" small color={colors.ink} /> : null}
           </Animated.View>
@@ -127,19 +127,20 @@ export function ReminderRow({ row }: { row: Reminder }) {
                 </Tag>
               ))}
               {source ? (
-                <Press
-                  onPress={() => openSave(source.id)}
-                  hitSlop={{ top: 9, bottom: 9, left: 3, right: 3 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${typeLabel(source.type)}: ${source.title ?? 'the save'}`}
-                  accessibilityHint="Opens the save this came from"
-                  testID={`reminder-source-${row.id}`}
-                  style={{ borderRadius: 13 }}>
-                  <Tag>
-                    <Icon name={typeIcon(source.type)} size={13} strokeWidth={layout.icon.smallStroke} color={colors.t2} />
-                    <Text style={{ fontSize: 12, fontWeight: '500', color: colors.t2 }}>{typeLabel(source.type)}</Text>
-                  </Tag>
-                </Press>
+                <SaveLink id={source.id}>
+                  <Press
+                    hitSlop={{ top: 9, bottom: 9, left: 3, right: 3 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${typeLabel(source.type)}: ${source.title ?? 'the save'}`}
+                    accessibilityHint="Opens the save this came from"
+                    testID={`reminder-source-${row.id}`}
+                    style={{ borderRadius: 13 }}>
+                    <Tag>
+                      <Icon name={typeIcon(source.type)} size={13} strokeWidth={layout.icon.smallStroke} color={colors.t2} />
+                      <Text style={{ fontSize: 12, fontWeight: '500', color: colors.t2 }}>{typeLabel(source.type)}</Text>
+                    </Tag>
+                  </Press>
+                </SaveLink>
               ) : null}
             </View>
           ) : null}

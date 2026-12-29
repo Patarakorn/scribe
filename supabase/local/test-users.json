@@ -78,6 +78,53 @@
       "display_name": "Perce Mato",
       "about": "A copy of the demo library for testing by hand (npm run seed:walk). The screen tests never touch it, so a run in the background does not change what is on screen.",
       "areas": []
+    },
+    {
+      "key": "capped",
+      "email": "capped@scribe.test",
+      "password": "capped-5b1c0e7a94d2",
+      "display_name": "Perce Mato",
+      "about": "Has used the day's 100 captures (flow 84, and the Capture limit board by hand). The count is set for yesterday, today and tomorrow, so it holds in any time zone. One Area, so a capture kept while offline has somewhere to show.",
+      "areas": [
+        {
+          "name": "Errands",
+          "emoji": "🧾"
+        }
+      ],
+      "usage": {
+        "captures": 100
+      }
+    },
+    {
+      "key": "longday",
+      "email": "longday@scribe.test",
+      "password": "longday-93e4a1f6c08b",
+      "display_name": "Perce Mato",
+      "about": "Three seconds short of the day's eight hours of recording (flow 85): the first segment of a recording reaches the limit.",
+      "areas": [],
+      "usage": {
+        "recording_seconds": 28797
+      }
+    },
+    {
+      "key": "leaver",
+      "email": "leaver@scribe.test",
+      "password": "leaver-7d20c5be316f",
+      "display_name": "Perce Mato",
+      "about": "The account that is deleted (flows 86 and 87, and Profile · Account by hand). Flow 87 removes it for good; seeding makes it again.",
+      "areas": [
+        {
+          "name": "Keepsakes",
+          "emoji": "🧺"
+        }
+      ],
+      "notes": [
+        {
+          "area": "Keepsakes",
+          "title": "A note worth keeping",
+          "text": "Kept here to see that Undo brings everything back."
+        }
+      ]
     }
   ]
 }

@@ -1,13 +1,13 @@
 import { FACT_MAX, type MemoryKind } from '@scribe/shared/memory';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { Keyboard, Text, TextInput, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
-import { rowPress, SwipeRow } from '@/components/swipe-row';
+import { rowOpens, SwipeRow } from '@/components/swipe-row';
 import { SectionTitle } from '@/components/text';
+import { ZoomLink } from '@/components/zoom-link';
 import { goalCount, type MemoryLine } from '@/lib/goals-logic';
 import { addMemory, editMemory, removeMemory, useFacts, useGoals } from '@/lib/memory';
 import { useReminders } from '@/lib/reminders';
@@ -184,20 +184,21 @@ export function Goals() {
           const count = goalCount(library, reminders, goal.id);
           return (
             <SwipeRow key={goal.id} label="Delete" surface={colors.s1} onAction={() => remove(goal.id)} testID={`swipe-${goal.id}`}>
-              <Press
-                onPress={rowPress(() => router.push({ pathname: '/profile/goal/[id]', params: { id: goal.id } }))}
-                flashRadius={0}
-                accessibilityRole="button"
-                accessibilityLabel={`${goal.text}, ${count} linked`}
-                testID={`goal-${goal.id}`}
-                style={[ROW, { gap: 6, paddingLeft: 10, paddingRight: 12 }]}>
-                <Text style={EMOJI}>{goal.emoji}</Text>
-                <Text numberOfLines={1} style={[LINE, { flex: 1, minWidth: 0, color: colors.t1 }]}>
-                  {goal.text}
-                </Text>
-                <Text style={{ fontSize: 15, color: colors.t3, fontVariant: ['tabular-nums'] }}>{libraryReady ? count : ''}</Text>
-                <Icon name="chevRight" size={18} color={colors.t3} />
-              </Press>
+              <ZoomLink href={{ pathname: '/profile/goal/[id]', params: { id: goal.id } }} when={rowOpens}>
+                <Press
+                  flashRadius={0}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${goal.text}, ${count} linked`}
+                  testID={`goal-${goal.id}`}
+                  style={[ROW, { gap: 6, paddingLeft: 10, paddingRight: 12 }]}>
+                  <Text style={EMOJI}>{goal.emoji}</Text>
+                  <Text numberOfLines={1} style={[LINE, { flex: 1, minWidth: 0, color: colors.t1 }]}>
+                    {goal.text}
+                  </Text>
+                  <Text style={{ fontSize: 15, color: colors.t3, fontVariant: ['tabular-nums'] }}>{libraryReady ? count : ''}</Text>
+                  <Icon name="chevRight" size={18} color={colors.t3} />
+                </Press>
+              </ZoomLink>
             </SwipeRow>
           );
         })}

@@ -1,9 +1,9 @@
-import * as Haptics from 'expo-haptics';
 import { useRef, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { Press } from '@/components/press';
+import { haptic } from '@/lib/haptics';
 import { rowTap, type SwipeState } from '@/lib/swipe-logic';
 import { useTheme } from '@/providers/theme';
 
@@ -34,10 +34,15 @@ const dragEnded = () => {
  */
 export function rowPress(action: () => void): () => void {
   return () => {
-    const tap = rowTap({ ...swipe, open: openRow !== null }, Date.now());
-    if (tap === 'open') action();
-    else if (tap === 'close') closeOpenRow();
+    if (rowOpens()) action();
   };
+}
+
+/** The same for a row that is a link: whether this press opens it. A tap on a row showing its button only closes it. */
+export function rowOpens(): boolean {
+  const tap = rowTap({ ...swipe, open: openRow !== null }, Date.now());
+  if (tap === 'close') closeOpenRow();
+  return tap === 'open';
 }
 
 type SwipeRowProps = {
@@ -64,7 +69,7 @@ export function SwipeRow({ children, label, onAction, enabled = true, surface, t
   if (!enabled) return <View>{children}</View>;
 
   const act = () => {
-    if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    haptic('removed');
     row.current?.close();
     if (openRow === row.current) openRow = null;
     onAction();

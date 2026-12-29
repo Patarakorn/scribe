@@ -1,8 +1,7 @@
-import * as Haptics from 'expo-haptics';
 import { AppleMaps } from 'expo-maps';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
@@ -11,12 +10,13 @@ import { PlaceCard } from '@/components/places/place-card';
 import { PlacesSheet, type PlacesSheetHandle, type SheetGroup } from '@/components/places/places-sheet';
 import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import type { ItemRow } from '@/lib/library-logic';
 import { focusCamera, type Camera } from '@/lib/map-logic';
+import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { toggleSavedPlaceReminder, usePlaceReminder } from '@/lib/places';
 import { canZoomOut, clusterCamera, clusterPins, nearCamera, placesCamera, saveHeading, spanAt, zoomOutCamera, type At, type PlacePin, type PlacesSheet as SheetModel } from '@/lib/places-logic';
 import { useOpenSave } from '@/lib/routes';
-import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -48,7 +48,7 @@ function SavedPlaceCard({ pin, save, onClose }: { pin: PlacePin; save: Save | un
       onClose={onClose}
       // The video is on the save's article, under "Original", and plays there from this moment.
       time={{ label: (time) => time, hint: 'Opens the save and plays from here', onPress: (seconds) => openSave(pin.item_id, 'article', seconds) }}
-      save={save ? { title: saveHeading(save), icon: typeIcon(save.type), onOpen: () => openSave(pin.item_id) } : undefined}
+      save={save ? { title: saveHeading(save), icon: typeIcon(save.type), itemId: pin.item_id } : undefined}
     />
   );
 }
@@ -131,9 +131,7 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
     // The map keeps its own idea of what is selected; without clearing it, a second tap on the same pin says nothing.
     else map.current?.selectAnnotation(undefined);
   };
-  const tick = () => {
-    if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
-  };
+  const tick = () => haptic('picked');
   const tapped = (id: string) => {
     const cluster = drawn.clusters.find((entry) => entry.id === id);
     if (!cluster) return choose(id);
@@ -199,8 +197,8 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
       </View>
       {far ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-          exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+          entering={reduceMotion ? undefined : FADE_IN}
+          exiting={reduceMotion ? undefined : FADE_OUT}
           style={{ position: 'absolute', right: 16, top: zoomOutTop }}>
           <CircleButton icon="minus" label="Zoom out" onPress={zoomOut} testID="map-zoom-out" />
         </Animated.View>

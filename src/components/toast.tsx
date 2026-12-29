@@ -1,19 +1,16 @@
 import { Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, FadeInDown, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { Glass } from '@/components/glass';
 import { Press } from '@/components/press';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { useFrame } from '@/lib/frame';
-import { layout, motion } from '@/lib/tokens';
+import { FADE_OUT, RISE } from '@/lib/motion';
+import { layout } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
-const LEAVE = FadeOut.duration(motion.fade.duration);
 
 /** A toast is small: a short swipe down, or a flick, sends it away. */
 const SWIPE_AWAY = 36;
@@ -36,7 +33,7 @@ export function ToastHost({ lift = layout.toast.lift }: { lift?: number }) {
       <Animated.View
         key={current.id}
         entering={reduceMotion ? undefined : RISE}
-        exiting={reduceMotion ? undefined : LEAVE}
+        exiting={reduceMotion ? undefined : FADE_OUT}
         pointerEvents="box-none"
         style={{ position: 'absolute', left: layout.toast.side, right: layout.toast.side, bottom: frame.bottom(lift) }}>
         <Animated.View style={follow}>

@@ -1,9 +1,9 @@
-import Animated, { cubicBezier } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Press } from '@/components/press';
+import { KNOB_EASING, transition } from '@/lib/motion';
+import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
-
-const KNOB_EASING = cubicBezier(0.2, 0.9, 0.3, 1.15);
 
 type SwitchProps = { value: boolean; onChange: (next: boolean) => void; label: string; testID?: string };
 
@@ -12,7 +12,7 @@ export function Switch({ value, onChange, label, testID }: SwitchProps) {
   const { colors, reduceMotion } = useTheme();
   return (
     <Press
-      haptic
+      haptic="toggle"
       flashRadius={16}
       accessibilityRole="switch"
       accessibilityLabel={label}
@@ -26,9 +26,7 @@ export function Switch({ value, onChange, label, testID }: SwitchProps) {
           height: 31,
           borderRadius: 16,
           backgroundColor: value ? colors.accent : colors.s3,
-          transitionProperty: 'backgroundColor',
-          transitionDuration: reduceMotion ? 0 : 140,
-          transitionTimingFunction: 'ease-out',
+          ...transition('backgroundColor', motion.switch.track, reduceMotion),
         }}>
         <Animated.View
           style={{
@@ -40,9 +38,7 @@ export function Switch({ value, onChange, label, testID }: SwitchProps) {
             borderRadius: 14,
             backgroundColor: '#ffffff',
             transform: [{ translateX: value ? 20 : 0 }],
-            transitionProperty: 'transform',
-            transitionDuration: reduceMotion ? 0 : 180,
-            transitionTimingFunction: KNOB_EASING,
+            ...transition('transform', motion.switch.knob, reduceMotion, KNOB_EASING),
           }}
         />
       </Animated.View>

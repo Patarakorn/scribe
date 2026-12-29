@@ -1,8 +1,7 @@
 import type { DeckData, DeckPage } from '@scribe/shared/understand';
-import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { EdgeFade } from '@/components/edge-fade';
 import { Glass } from '@/components/glass';
@@ -19,10 +18,12 @@ import { countLabel, deckSubLine, fitBox, jumpAnimates, noteRuns, pageAt, pagerL
 import { serif } from '@/lib/fonts';
 import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import type { AreaRow } from '@/lib/library-logic';
+import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { tickActionable } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
-import { layout, motion, typography } from '@/lib/tokens';
+import { layout, typography } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -76,7 +77,7 @@ function SummaryActionables({ detail }: { detail: SaveDetail }) {
   const toast = useToast();
   const rows = [...detail.actionables].sort((a, b) => a.ord - b.ord);
   const tick = (id: string) => {
-    if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
+    haptic('tick');
     void tickActionable(detail.item.id, id).then((ok) => {
       if (!ok) toast.show({ text: 'Couldn’t save that tick. Try again.' });
     });
@@ -286,7 +287,7 @@ export function DeckView({ detail, data, areas }: { detail: SaveDetail; data: De
       if (!said) return;
       if (said.slide !== here.current) {
         // One light tick for each slide change, as a picker gives.
-        if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
+        haptic('picked');
         jumpTo(said.slide, false);
       }
       setScrub(said.end ? null : said.slide);
@@ -368,8 +369,8 @@ export function DeckView({ detail, data, areas }: { detail: SaveDetail; data: De
       {label ? (
         <Animated.View
           pointerEvents="none"
-          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-          exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+          entering={reduceMotion ? undefined : FADE_IN}
+          exiting={reduceMotion ? undefined : FADE_OUT}
           style={{ position: 'absolute', left: 0, right: 0, bottom: frame.bottom(COUNT_BOTTOM), alignItems: 'center' }}>
           <Glass fades radius={15} style={{ height: 30, paddingHorizontal: 12, justifyContent: 'center' }}>
             <Text style={[tabular, { fontSize: 13, fontWeight: '600', color: colors.t1 }]} testID="deck-count">

@@ -1,23 +1,18 @@
-import * as Haptics from 'expo-haptics';
 import { Text, View } from 'react-native';
-import Animated, { Easing, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
 import { mmss, repsLabel, setLabel, type BarState, type TimerView } from '@/lib/follow-logic';
+import { haptic } from '@/lib/haptics';
+import { FADE_OUT, RISE, transition } from '@/lib/motion';
 import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 // What a step of the follow-along player is worked with (PRD 7.3): the bar across the top, the
 // dots of its sets, the rest between them, and its timer.
-
-/** How a page, or a card on it, arrives: up by a little as it fades in. */
-export const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
-const LEAVE = FadeOut.duration(motion.fade.duration);
 
 const TRACK = 'rgba(255,255,255,0.14)';
 const DOT = 46;
@@ -62,7 +57,7 @@ type SetDotsProps = { total: number; done: number; reps: string | null; onDot: (
 
 /** A workout step's sets: what one set is, which set is next, and a dot to tick for each. */
 export function SetDots({ total, done, reps, onDot }: SetDotsProps) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
@@ -77,7 +72,7 @@ export function SetDots({ total, done, reps, onDot }: SetDotsProps) {
               key={dot}
               onPress={() => {
                 // A set is a thing done: it lands under the finger.
-                if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                haptic('tick');
                 onDot(dot);
               }}
               flashRadius={DOT / 2}
@@ -95,8 +90,7 @@ export function SetDots({ total, done, reps, onDot }: SetDotsProps) {
                   backgroundColor: on ? colors.accent : 'transparent',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transitionProperty: ['backgroundColor', 'borderColor'],
-                  transitionDuration: 100,
+                  ...transition(['backgroundColor', 'borderColor'], motion.tick.duration, reduceMotion),
                 }}>
                 {on ? <Icon name="tick" color={colors.ink} /> : null}
               </Animated.View>
@@ -112,7 +106,7 @@ export function SetDots({ total, done, reps, onDot }: SetDotsProps) {
 export function RestCard({ left, share, onSkip }: { left: number; share: number; onSkip: () => void }) {
   const { colors, reduceMotion } = useTheme();
   return (
-    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : LEAVE} style={{ marginTop: 18 }}>
+    <Animated.View entering={reduceMotion ? undefined : RISE} exiting={reduceMotion ? undefined : FADE_OUT} style={{ marginTop: 18 }}>
       <Glass radius={24} fades style={{ paddingVertical: 12, paddingLeft: 18, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 14 }} testID="steps-rest">
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 13.5, color: colors.t3 }}>Rest</Text>

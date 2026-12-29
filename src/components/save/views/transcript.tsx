@@ -3,7 +3,7 @@ import type { TranscriptData } from '@scribe/shared/understand';
 import { NO_SPEECH } from '@scribe/shared/recording';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { EdgeFade } from '@/components/edge-fade';
 import { Glass } from '@/components/glass';
@@ -19,13 +19,13 @@ import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import type { AreaRow } from '@/lib/library-logic';
+import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { playerHeight } from '@/lib/player-logic';
 import { useReplay } from '@/lib/replay';
 import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
 import { transcribeAgain } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
 import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
-import { motion } from '@/lib/tokens';
 import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -344,8 +344,8 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
 
       {playback.active ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-          exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+          entering={reduceMotion ? undefined : FADE_IN}
+          exiting={reduceMotion ? undefined : FADE_OUT}
           style={{ position: 'absolute', top: dockTop, right: 16, ...dockSize, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#000', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
           testID="transcript-dock">
           <Player style={{ flex: 1 }} />

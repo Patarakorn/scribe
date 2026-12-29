@@ -138,6 +138,10 @@ describe('a link the share card could not send', () => {
     expect(entry.waiting).toBe(true);
   });
 
+  it('is a promise the day’s limit cannot break', () => {
+    expect(entryFromShare(parseSharedLink(stored({}))!, true)?.promised).toBe(true);
+  });
+
   it('keeps a kept note to the length of a context note', () => {
     expect(parseSharedLink(stored({ note: 'x'.repeat(5000) }))?.note).toHaveLength(4000);
   });

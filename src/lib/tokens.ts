@@ -182,6 +182,14 @@ export const layout = {
 } as const;
 
 export const motion = {
+  "ease": {
+    "out": [
+      0.2,
+      0.8,
+      0.2,
+      1
+    ]
+  },
   "press": {
     "scale": 0.955,
     "duration": 160,
@@ -227,11 +235,23 @@ export const motion = {
   },
   "sheet": {
     "in": 270,
-    "out": 180
+    "out": 180,
+    "bezier": [
+      0.2,
+      0.9,
+      0.25,
+      1.06
+    ]
   },
   "grow": {
     "in": 280,
-    "out": 200
+    "out": 200,
+    "bezier": [
+      0.2,
+      0.85,
+      0.25,
+      1
+    ]
   },
   "drawer": {
     "duration": 240
@@ -245,6 +265,51 @@ export const motion = {
   },
   "shareTimer": {
     "duration": 2000
+  },
+  "switch": {
+    "track": 140,
+    "knob": 180,
+    "bezier": [
+      0.2,
+      0.9,
+      0.3,
+      1.15
+    ]
+  },
+  "tick": {
+    "duration": 100
+  },
+  "restore": {
+    "duration": 120
+  },
+  "drop": {
+    "duration": 160
+  },
+  "push": {
+    "distance": 36,
+    "duration": 220
+  },
+  "settle": {
+    "duration": 500
+  },
+  "shutter": {
+    "duration": 280
+  },
+  "pulse": {
+    "duration": 1200
+  },
+  "bars": {
+    "duration": 900
+  },
+  "spring": {
+    "settle": {
+      "duration": 300,
+      "dampingRatio": 1
+    },
+    "snap": {
+      "duration": 300,
+      "dampingRatio": 0.8
+    }
   }
 } as const;
 

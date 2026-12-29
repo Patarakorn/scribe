@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { Text, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
-import { motion, typography } from '@/lib/tokens';
+import { RISE } from '@/lib/motion';
+import { typography } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
 
 /** A piece of an answer arrives by rising 10 pt into place. With Reduce Motion it is simply there. */
 export function Rise({ children, style, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {

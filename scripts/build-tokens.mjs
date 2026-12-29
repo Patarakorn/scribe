@@ -89,6 +89,9 @@ const tokens = {
     edge: { top: 124, bottom: 150, blur: 7 },
   },
   motion: {
+    // PRD section 9. Every curve is ease-out or ends in a small overshoot; none eases in.
+    // The numbers are the design's own CSS (project/Main.dc.html).
+    ease: { out: [0.2, 0.8, 0.2, 1] },
     press: { scale: 0.955, duration: 160, bezier: [0.2, 0.9, 0.3, 1.25] },
     // The white flash under a finger: up at once, away slowly enough that a quick tap still shows it.
     flash: { opacity: 0.18, in: 40, out: 300 },
@@ -97,12 +100,32 @@ const tokens = {
     fade: { duration: 200 },
     keyboard: { duration: 240, bezier: [0.2, 0.8, 0.2, 1] },
     barFade: { duration: 160 },
-    sheet: { in: 270, out: 180 },
-    grow: { in: 280, out: 200 },
+    // The capture sheet scales up from the + button and lands with a slight overshoot.
+    sheet: { in: 270, out: 180, bezier: [0.2, 0.9, 0.25, 1.06] },
+    // A card or a row opening into its Area or save. The app uses the system's zoom for this
+    // (docs/DEVIATIONS.md, M9), which sets its own timing; these are the board's.
+    grow: { in: 280, out: 200, bezier: [0.2, 0.85, 0.25, 1] },
     drawer: { duration: 240 },
     complete: { hold: 320, leave: 280 },
     shimmer: { duration: 1500 },
     shareTimer: { duration: 2000 },
+    // Smaller moves the table does not name, as the design draws them.
+    switch: { track: 140, knob: 180, bezier: [0.2, 0.9, 0.3, 1.15] },
+    tick: { duration: 100 },
+    // A row that was fading out and is wanted back.
+    restore: { duration: 120 },
+    // A dragged row let go where it was.
+    drop: { duration: 160 },
+    // The next step of a routine comes in from the side.
+    push: { distance: 36, duration: 220 },
+    // A save that has just been read settles into its row.
+    settle: { duration: 500 },
+    shutter: { duration: 280 },
+    // The loops: the recording dot, and the bars while Scribe listens.
+    pulse: { duration: 1200 },
+    bars: { duration: 900 },
+    // A released gesture. `settle` comes to rest with no overshoot; `snap` is for something that was thrown.
+    spring: { settle: { duration: 300, dampingRatio: 1 }, snap: { duration: 300, dampingRatio: 0.8 } },
   },
   typography: {
     largeTitle: { fontSize: 34, fontWeight: '700', letterSpacing: -0.75, lineHeight: 37.4 },

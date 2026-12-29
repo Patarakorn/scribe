@@ -3,6 +3,7 @@ import Animated from 'react-native-reanimated';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
+import { transition } from '@/lib/motion';
 import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
@@ -37,7 +38,7 @@ export function PrimaryButton({
   style,
   testID,
 }: PrimaryButtonProps) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const quiet = tone === 'quiet';
   const done = tone === 'off';
   const background = dimmed ? colors.disabled : quiet || done ? colors.s2 : colors.t1;
@@ -67,10 +68,10 @@ export function PrimaryButton({
       {/* The fill is its own layer so that it can change colour smoothly as the button becomes available. */}
       <Animated.View
         pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { borderRadius: height / 2, backgroundColor: background, transitionProperty: 'backgroundColor', transitionDuration: motion.press.duration }]}
+        style={[StyleSheet.absoluteFill, { borderRadius: height / 2, backgroundColor: background, ...transition('backgroundColor', motion.press.duration, reduceMotion) }]}
       />
       {icon ? <Icon name={icon} small color={foreground} /> : null}
-      <Animated.Text numberOfLines={1} style={{ fontSize, fontWeight: '600', color: foreground, transitionProperty: 'color', transitionDuration: motion.press.duration }}>
+      <Animated.Text numberOfLines={1} style={{ fontSize, fontWeight: '600', color: foreground, ...transition('color', motion.press.duration, reduceMotion) }}>
         {label}
       </Animated.Text>
     </Press>

@@ -4,7 +4,7 @@ import { typeLabel } from '@scribe/shared/items';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import Animated, { LinearTransition } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Chip } from '@/components/chip';
 import { CircleButton } from '@/components/circle-button';
@@ -19,6 +19,7 @@ import { LargeTitle } from '@/components/text';
 import { Thumb } from '@/components/thumb';
 import { useFrame } from '@/lib/frame';
 import { fileRows, type FileFilter, type FileRow } from '@/lib/library-logic';
+import { REFLOW } from '@/lib/motion';
 import { useCapture } from '@/providers/capture';
 import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
@@ -78,7 +79,7 @@ export default function Files() {
         keyExtractor={(row) => row.item.id}
         onScrollBeginDrag={closeOpenRow}
         showsVerticalScrollIndicator={false}
-        itemLayoutAnimation={reduceMotion ? undefined : LinearTransition.duration(280)}
+        itemLayoutAnimation={reduceMotion ? undefined : REFLOW}
         contentContainerStyle={{ paddingTop: frame.top(112), paddingBottom: frame.bottom(130) }}
         ListHeaderComponent={
           <View>

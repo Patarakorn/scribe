@@ -2,7 +2,7 @@ import { MenuView } from '@expo/ui/community/menu';
 import { conversationGroups, type ConversationRow } from '@scribe/shared/ask';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
@@ -11,6 +11,7 @@ import { Backdrop } from '@/components/sheet';
 import { deleteConversation, useConversations } from '@/lib/ask';
 import { DismissScroll, DismissScrollView, useDragToDismiss } from '@/lib/drag-dismiss';
 import { useFrame } from '@/lib/frame';
+import { RISE_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { glass, layout, motion } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
@@ -27,7 +28,6 @@ const LIST_INSET = 12;
 /** The menu around a row sizes itself to the row, so the row says how wide it is: the list's full width. */
 const ROW_WIDTH = DRAWER_WIDTH - LIST_INSET * 2;
 const DELETE = [{ id: 'delete', title: 'Delete', image: 'trash' as const, attributes: { destructive: true } }];
-const EASING = Easing.bezier(...motion.rise.bezier);
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 /** One flat colour, not the glass gradient: the menu's lifted preview of a row sits on it. */
 const SURFACE = glass.solid.dark;
@@ -91,7 +91,7 @@ export function Drawer({ open, onClose, reveal, pulling }: DrawerProps) {
   const toast = useToast();
   const { store, state, userId } = useAsk();
   const list = useConversations(userId);
-  const { mounted, progress } = usePresence(open, { in: motion.drawer.duration, out: motion.drawer.duration, easingIn: EASING, from: reveal });
+  const { mounted, progress } = usePresence(open, { in: motion.drawer.duration, out: motion.drawer.duration, easingIn: RISE_EASING, from: reveal }, reduceMotion);
   // The drawer follows a finger that pushes it back towards the edge it came from, anywhere on it.
   const dismiss = useDragToDismiss({ direction: 'left', open, onClose, enabled: open, closeAt: CLOSE_DRAG, flick: CLOSE_FLICK });
   const shown = useDerivedValue(() => Math.max(progress.get(), reveal.get()));

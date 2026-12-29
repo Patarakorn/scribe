@@ -1,21 +1,24 @@
-import * as Haptics from 'expo-haptics';
 import { useState, type Ref } from 'react';
 import { Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type StyleProp, type View, type ViewStyle } from 'react-native';
-import Animated, { cubicBezier, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
+import { haptic as feel, type HapticEvent } from '@/lib/haptics';
+import { flashTiming, PRESS_EASING, transition } from '@/lib/motion';
 import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const PRESS_EASING = cubicBezier(...motion.press.bezier);
 /** The flash of a control that draws no shape of its own, such as words alone. */
 const PLAIN_RADIUS = 12;
 
 export type PressProps = Omit<PressableProps, 'style' | 'children' | 'ref'> & {
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
-  /** A light tick under the finger, for toggles and chips (PRD section 9). */
-  haptic?: boolean;
+  /**
+   * What the finger feels on a tap (PRD section 9). `true` is the light tick of a tick or a chip;
+   * a name from haptics-logic.ts says otherwise, such as `picked` for a choice among several.
+   */
+  haptic?: boolean | HapticEvent;
   /**
    * The corner radius of the white flash. It follows the `borderRadius` in `style`;
    * set this when the shape comes from a child, such as a glass circle.
@@ -55,7 +58,7 @@ export function Press({ style, children, haptic = false, flashRadius, ownFeedbac
       pressRetentionOffset={12}
       onPressIn={(event: GestureResponderEvent) => {
         setPressed(true);
-        flash.set(withTiming(motion.flash.opacity, { duration: motion.flash.in, reduceMotion: ReduceMotion.Never }));
+        flash.set(withTiming(motion.flash.opacity, flashTiming(motion.flash.in)));
         onPressIn?.(event);
       }}
       onPressOut={(event: GestureResponderEvent) => {
@@ -63,23 +66,21 @@ export function Press({ style, children, haptic = false, flashRadius, ownFeedbac
         // It reaches full strength first, so a tap shorter than the way up still shows.
         flash.set(
           withSequence(
-            withTiming(motion.flash.opacity, { duration: motion.flash.in, reduceMotion: ReduceMotion.Never }),
-            withTiming(0, { duration: motion.flash.out, reduceMotion: ReduceMotion.Never }),
+            withTiming(motion.flash.opacity, flashTiming(motion.flash.in)),
+            withTiming(0, flashTiming(motion.flash.out)),
           ),
         );
         onPressOut?.(event);
       }}
       onPress={(event: GestureResponderEvent) => {
-        if (haptic && process.env.EXPO_OS === 'ios') Haptics.selectionAsync();
+        if (haptic) feel(haptic === true ? 'tick' : haptic);
         onPress?.(event);
       }}
       style={[
         style,
         {
           transform: [{ scale: active && !reduceMotion ? motion.press.scale : 1 }],
-          transitionProperty: 'transform',
-          transitionDuration: reduceMotion ? 0 : motion.press.duration,
-          transitionTimingFunction: PRESS_EASING,
+          ...transition('transform', motion.press.duration, reduceMotion, PRESS_EASING),
         },
       ]}
       {...rest}>

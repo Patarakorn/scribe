@@ -1,21 +1,20 @@
 import type { Step } from '@scribe/shared/ask';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import Animated, { cubicBezier, FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { ShimmerText } from '@/components/shimmer';
+import { FADE_IN, transition } from '@/lib/motion';
 import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
-
-const EASE_OUT = cubicBezier(0.23, 1, 0.32, 1);
 
 /** What Scribe did to answer, one step under another, joined by a line. */
 function Timeline({ steps }: { steps: Step[] }) {
   const { colors, reduceMotion } = useTheme();
   return (
-    <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)} style={{ paddingTop: 4 }}>
+    <Animated.View entering={reduceMotion ? undefined : FADE_IN} style={{ paddingTop: 4 }}>
       {steps.map((step, index) => {
         const last = index === steps.length - 1;
         return (
@@ -60,7 +59,7 @@ export function Thinking({ label, steps, live }: { label: string; steps: Step[];
         style={{ alignSelf: 'flex-start', minHeight: layout.minTouch, marginVertical: -6, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         {live ? <ShimmerText style={text}>{label}</ShimmerText> : <Text style={text}>{label}</Text>}
         {canOpen ? (
-          <Animated.View style={{ transform: [{ rotate: shown ? '90deg' : '0deg' }], transitionProperty: 'transform', transitionDuration: reduceMotion ? 0 : 200, transitionTimingFunction: EASE_OUT }}>
+          <Animated.View style={{ transform: [{ rotate: shown ? '90deg' : '0deg' }], ...transition('transform', motion.fade.duration, reduceMotion) }}>
             <Icon name="chevRight" small color={colors.t3} />
           </Animated.View>
         ) : null}

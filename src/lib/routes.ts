@@ -1,4 +1,4 @@
-import { router, useNavigation, usePathname } from 'expo-router';
+import { router, useNavigation, usePathname, type Href } from 'expo-router';
 
 // A save opens inside the tab it was reached from: the Areas stack, the Ask stack when it was
 // opened from an answer, the Reminders stack when it was opened from a reminder's source, or the
@@ -13,10 +13,16 @@ const inAsk = (pathname: string) => pathname === '/' || pathname.startsWith('/it
  * playing from a moment (in seconds) when it names that too.
  */
 export function useOpenSave(): (itemId: string, view?: string, at?: number) => void {
+  const saveHref = useSaveHref();
+  return (itemId, view, at) => router.push(saveHref(itemId, view, at));
+}
+
+/** Where a save is, from the screen the person is on. For a link, which opens it by itself (ZoomLink). */
+export function useSaveHref(): (itemId: string, view?: string, at?: number) => Href {
   const pathname = usePathname();
   return (itemId, view, at) => {
     const params = { id: itemId, ...(view ? { view } : {}), ...(at === undefined ? {} : { at: String(Math.max(0, Math.round(at))) }) };
-    router.push({ pathname: savePath(pathname), params });
+    return { pathname: savePath(pathname), params };
   };
 }
 

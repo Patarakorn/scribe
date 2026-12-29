@@ -1,6 +1,5 @@
 import { addedToast } from '@scribe/shared/reminders';
 import type { FollowAlongData } from '@scribe/shared/understand';
-import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -10,6 +9,7 @@ import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
 import { addAgainReminder } from '@/lib/follow';
 import { againAdded, againOffer, againTitle, finishStats, finishTitle, type FollowState } from '@/lib/follow-logic';
+import { haptic } from '@/lib/haptics';
 import { itemAreaIds } from '@/lib/library-logic';
 import type { SaveDetail } from '@/lib/save-logic';
 import { layout } from '@/lib/tokens';
@@ -50,7 +50,7 @@ export function FinishPage({ detail, data, state, now, onClose }: FinishPageProp
   const add = () => {
     if (!userId || added) return;
     // The button answers at once, with the tap; it goes back if the reminder could not be kept.
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptic('reminderCreated');
     setAnswer('added');
     void addAgainReminder(userId, item, itemAreaIds(library, item.id), offer).then((result) => {
       if (!result.ok) {

@@ -51,6 +51,8 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | `npm run seed:prep` | Fills the local `prep` account: three saves about PM interviews with the offer to combine them, a video and the AI chat about it with the offer to link them, and one goal. For walking the two offers by hand; the screen tests seed it themselves |
 | `node scripts/acceptance-m7.mjs --local` | Adds a goal and a fact, saves three notes on one topic on the local stack and checks that they are tagged to the goal and offered as one guide, that Combine writes one save with three pages and hides its sources, that the goal lists the guide and its reminders, that a later goal tags what is already there, that Undo and "Not now" hold, that a chat can be linked to a save and unlinked, that a correction offers one fact and saves nothing without the tap, and that a second person can reach none of it. Without `--local` it sends two PDFs and a handwritten page (`fixtures/m7/`, made by `scripts/make-fixtures-m7.py`) to the hosted project with the real models, and removes what it made |
 | `node scripts/acceptance-m8.mjs --local` | Saves the push-day reel, a recipe reel, the 60-slide lecture PDF, a reel of places and a plain PDF on the local stack (with `npm run functions:local` and `npm run worker:local` running) and checks that the reel becomes a follow-along with its sets, reps and rests, the recipe one with ingredients whose ticks survive a rewrite, the lecture a deck of 60 pages each with a picture, a small picture and notes, that the plain PDF stays an article, that places carry their city and keep where they are across a rewrite, and that another account can read none of it. Without `--local` it runs against the hosted project with two public YouTube videos and the real models |
+| `node scripts/acceptance-m9.mjs --local` | Takes a day to its 100 captures and its 8 hours of recording on the local stack and checks that the next capture and the next recording are refused with nothing saved; that a note naming a day gets a suggested reminder; that "Delete account and data" followed by Undo leaves the account whole; and that without Undo its rows, its files in all four buckets and its sign-in are gone while another person's stay. It makes three accounts of its own and removes them. Without `--local` it runs against the hosted project, where the alert for the suggestion goes through the Expo push service to a made-up phone |
+| `npm run seed:edge` | Makes the three local accounts for the M9 edges again: `capped` (at the day's 100 captures), `longday` (at the day's 8 hours of recording) and `leaver` (the one that is deleted). The screen tests reset them before the flows that use them |
 | `node scripts/make-m8-fixtures.mjs` | Writes `fixtures/m8/lecture-14-island-biogeography.pdf` again: sixty slides from the list in `packages/shared/src/fake-deck.ts` |
 
 `src/lib/tokens.ts` is generated. Change `scripts/build-tokens.mjs` and run `npm run tokens`.
@@ -75,7 +77,7 @@ They run on simulators of their own, named `Scribe E2E 1` to `3`, which `npm run
 | `npm run e2e` | Every flow, on one simulator. About 30 minutes |
 | `npm run e2e -- --lanes 3` | Every flow, side by side on three simulators. About 11 minutes. `npm run e2e:build -- 3` installs the test app on all three |
 | `npm run e2e -- --smoke` | The ten flows tagged `smoke`, one per part of the app. About 5 minutes on one simulator, 2 on three |
-| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile` |
+| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`. `journey` picks the five walks from one end of the app to the other (flows 79 to 83) |
 | `npm run e2e -- 37 38` | Flows by number, or by file name |
 | `npm run e2e -- --failed` | Only the flows that failed last time |
 | `npm run e2e -- --list` | Shows what would run, and runs nothing |
@@ -93,6 +95,10 @@ Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-de
 The share card is its own target, so a change to `targets/share` needs a native build (`npx expo run:ios`), not a reload. It talks to the `capture` function with a capture token that Scribe makes at sign-in and removes at sign-out; the server keeps only the token's hash. To try it on a simulator, sign in to Scribe, open a page in Safari, choose Share, then Scribe.
 
 The Supadata key that reads videos and reels lives in Parameter Store. Store it with `node workers/scripts/wire-secrets.mjs supadata`. The local worker uses a stand-in reader unless `SUPADATA_API_KEY` is set.
+
+## Release
+
+`eas.json` holds the build profiles and `docs/RELEASE.md` the steps to TestFlight, in order: joining the Apple Developer Program, credentials, the build, the testers, the friends' accounts and one real push. Remote push is compiled in only when `SCRIBE_REMOTE_PUSH=1` is set (the `preview` and `production` profiles set it), so a build signed with a Personal Team still works.
 
 ## Accounts
 

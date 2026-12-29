@@ -1,20 +1,17 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Glass } from '@/components/glass';
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Hairline, MenuRow } from '@/components/save/parts';
 import { useFrame } from '@/lib/frame';
+import { FADE_IN, FADE_OUT, RISE } from '@/lib/motion';
 import { viewLabel, type SaveView } from '@/lib/save-logic';
-import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 const VIEW_ICONS: Record<SaveView, IconName> = { article: 'doc', list: 'list', thread: 'chat', event: 'calendar', media_only: 'photo', transcript: 'note', map: 'map', follow_along: 'steps', deck: 'slides' };
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
 
 type ShareMenuProps = {
   views: readonly SaveView[];
@@ -32,8 +29,8 @@ export function ShareMenu({ views, current, onShare, onOpenOriginal, onShowAs, o
   return (
     <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
       <Animated.View
-        entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-        exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+        entering={reduceMotion ? undefined : FADE_IN}
+        exiting={reduceMotion ? undefined : FADE_OUT}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)' }]}>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" testID="share-menu-close" style={StyleSheet.absoluteFill} />
       </Animated.View>

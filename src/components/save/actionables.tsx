@@ -1,10 +1,9 @@
 import { localDate } from '@scribe/shared/dates';
-import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { LinearTransition, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon } from '@/components/icon';
@@ -12,9 +11,12 @@ import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Label } from '@/components/save/parts';
 import { SwipeRow } from '@/components/swipe-row';
+import { haptic } from '@/lib/haptics';
+import { DROP, REFLOW } from '@/lib/motion';
+import { completeTiming } from '@/lib/motion-logic';
 import { addActionableRow, moveActionableRow, removeActionableRow, renameActionable, setSuggestion, tickActionable, toggleActionableReminder } from '@/lib/save';
 import { actionablePill, reminderFor, splitDone, suggestionState, type Actionable, type SaveDetail } from '@/lib/save-logic';
-import { layout, motion } from '@/lib/tokens';
+import { layout } from '@/lib/tokens';
 import { useRemindersApi } from '@/providers/reminders';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -81,7 +83,7 @@ function ViewRow({ detail, entry, shownDone, withDetail, onTick, index }: { deta
       return;
     }
     if (!result.set) return;
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptic('reminderCreated');
     const label = actionablePill({ ...detail, actionables: detail.actionables.map((row) => (row.id === entry.id ? { ...row, reminder_id: null } : row)) }, entry.id, today());
     const short = suggestionState(detail, today())?.short;
     toast.show({
@@ -92,7 +94,7 @@ function ViewRow({ detail, entry, shownDone, withDetail, onTick, index }: { deta
   };
 
   return (
-    <Animated.View layout={reduceMotion ? undefined : LinearTransition.duration(motion.complete.leave)} style={{ flexDirection: 'row', alignItems: 'flex-start', minHeight: ROW_HEIGHT, paddingRight: 12 }}>
+    <Animated.View layout={reduceMotion ? undefined : REFLOW} style={{ flexDirection: 'row', alignItems: 'flex-start', minHeight: ROW_HEIGHT, paddingRight: 12 }}>
       <Tick on={shownDone} onPress={onTick} label={entry.text} />
       <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', minHeight: ROW_HEIGHT, paddingVertical: 8, gap: 3 }}>
         <Text testID={`actionable-${index}`} style={{ fontSize: 16, lineHeight: 20.8, color: shownDone ? colors.t3 : colors.t1, textDecorationLine: shownDone ? 'line-through' : 'none' }}>
@@ -145,7 +147,7 @@ function EditRow({ itemId, entry, index, count }: { itemId: string; entry: Actio
     .onEnd(() => {
       const slots = Math.round(drag.get() / ROW_HEIGHT);
       lifted.set(0);
-      drag.set(slots === 0 ? withTiming(0, { duration: 160 }) : 0);
+      drag.set(slots === 0 ? withTiming(0, DROP) : 0);
       scheduleOnRN(move, slots);
     });
   const style = useAnimatedStyle(() => ({
@@ -247,7 +249,7 @@ type ActionablesProps = {
  * are the same list: a tick or an edit in one shows in the other.
  */
 export function Actionables({ detail, editing, variant }: ActionablesProps) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const toast = useToast();
   const { added } = useRemindersApi();
   const itemId = detail.item.id;
@@ -255,11 +257,12 @@ export function Actionables({ detail, editing, variant }: ActionablesProps) {
   // A ticked row holds for a moment before it moves under "Done".
   const [held, setHeld] = useState<readonly string[]>([]);
 
+  const wait = completeTiming(reduceMotion);
   const tick = (entry: Actionable) => {
-    if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
+    haptic('tick');
     if (variant === 'list' && !entry.done) {
       setHeld((ids) => [...ids, entry.id]);
-      setTimeout(() => setHeld((ids) => ids.filter((id) => id !== entry.id)), motion.complete.hold + motion.complete.leave);
+      setTimeout(() => setHeld((ids) => ids.filter((id) => id !== entry.id)), wait.hold + wait.leave);
     }
     void tickActionable(itemId, entry.id).then((ok) => {
       if (!ok) toast.show({ text: 'Couldn’t save that tick. Try again.' });
@@ -275,7 +278,7 @@ export function Actionables({ detail, editing, variant }: ActionablesProps) {
       return;
     }
     if (!set) return;
-    if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptic('reminderCreated');
     const due = detail.reminders.find((row) => row.id === suggestion.reminderId)?.due_date ?? null;
     toast.show({ text: suggestion.toast, durationMs: REMINDER_TOAST_MS, actions: [{ label: 'Undo', onPress: () => void setSuggestion(itemId, suggestion.reminderId, false) }, added(due)] });
   };

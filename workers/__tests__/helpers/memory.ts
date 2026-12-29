@@ -21,6 +21,8 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
   const table = (name: string) => (tables[name] ??= []);
   const log: { op: string; table: string; filter?: Filter; patch?: Row }[] = [];
   let nextId = 1;
+  /** People whose accounts were deleted, in order. */
+  const removed: string[] = [];
 
   const db: Db = {
     async select(name, filter, options = {}) {
@@ -79,7 +81,24 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
       row.cover_generations = ((row.cover_generations as number) ?? 0) + 1;
       return true as never;
     },
+    async list(bucket, prefix) {
+      log.push({ op: 'list', table: `${bucket}/${prefix}` });
+      const head = `${bucket}/${prefix ? `${prefix}/` : ''}`;
+      const seen = new Map<string, boolean>();
+      for (const key of Object.keys(files)) {
+        if (!key.startsWith(head)) continue;
+        const [name, ...rest] = key.slice(head.length).split('/');
+        seen.set(name, (seen.get(name) ?? false) || rest.length > 0);
+      }
+      return [...seen].map(([name, folder]) => ({ name, folder }));
+    },
+    async removeUser(userId) {
+      log.push({ op: 'removeUser', table: userId });
+      // What the database's cascade does: every row that names the person goes with them.
+      for (const name of Object.keys(tables)) tables[name] = tables[name].filter((row) => row.user_id !== userId && !(name === 'profiles' && row.id === userId));
+      removed.push(userId);
+    },
   };
 
-  return { db, tables, table, log, files };
+  return { db, tables, table, log, files, removed };
 }

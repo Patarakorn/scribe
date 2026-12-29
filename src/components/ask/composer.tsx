@@ -11,7 +11,8 @@ import { PermissionSheet } from '@/components/save/permission-sheet';
 import { composerAction, placeholderFor } from '@/lib/ask-logic';
 import { dictationAccess, requestDictation, startDictation } from '@/lib/dictation';
 import { dismissKeyboard } from '@/lib/keyboard';
-import { layout } from '@/lib/tokens';
+import { loop } from '@/lib/motion';
+import { layout, motion } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -35,7 +36,7 @@ function Wave() {
             { width: 2.5, height: 18, borderRadius: 1.25, backgroundColor: colors.accent },
             reduceMotion
               ? { transform: [{ scaleY: index % 2 ? 0.5 : 0.9 }] }
-              : { animationName: PULSE, animationDuration: '900ms', animationDelay: `${Math.round(delay * 1000)}ms`, animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out' },
+              : loop(PULSE, motion.bars.duration, Math.round(delay * 1000)),
           ]}
         />
       ))}

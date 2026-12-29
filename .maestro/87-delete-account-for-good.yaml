@@ -1,0 +1,58 @@
+# Delete account and data, with no Undo. Once the toast has gone the account is removed within a
+# minute, and the email and password that opened it no longer do.
+appId: com.percemato.scribe
+name: 87-delete-account-for-good
+tags:
+  - profile
+  - auth
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: leaver
+    permissions:
+      notifications: allow
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: delete-account
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: delete-account
+
+- assertVisible: 'Scribe is invitation only.'
+- assertVisible: 'Account and data deleted'
+- assertVisible: 'Undo'
+- extendedWaitUntil:
+    notVisible: 'Undo'
+    timeout: 12000
+
+# Closing the app changes nothing: it opens on sign-in, signed out.
+- stopApp
+- launchApp
+- assertVisible: 'Scribe is invitation only.'
+
+# The removal waits out the Undo and then runs. Signing in before it has run would keep the
+# account, so the flow gives it its minute.
+- extendedWaitUntil:
+    visible: 'this text never shows; the wait is the point'
+    timeout: 50000
+    optional: true
+
+- tapOn:
+    id: email
+- inputText: ${LEAVER_EMAIL}
+- tapOn:
+    id: password
+- inputText: ${LEAVER_PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'That email and password don’t match.'
+- assertNotVisible:
+    id: tab-ask

@@ -1,0 +1,72 @@
+# Journey (PRD 15, M9): paste a link, see where it was filed, add a line of context, and read
+# the save once Scribe has been through it.
+appId: com.percemato.scribe
+name: 80-journey-capture-by-paste
+tags:
+  - journey
+  - capture
+  - links
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-link
+- tapOn:
+    id: link-input
+- inputText: 'youtube.com/watch?v=t00lperm123'
+- tapOn:
+    id: link-save
+
+# The review card says where it went, within a couple of seconds.
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- assertVisible: 'Video · just now'
+- tapOn:
+    id: review-context
+- inputText: 'For the agents reading group'
+- tapOn:
+    id: review-done
+- assertNotVisible:
+    id: review-card
+
+# It is in its Area, read, and opens as a transcript with a summary.
+- tapOn:
+    id: tab-areas
+- tapOn: 'Building'
+- extendedWaitUntil:
+    visible: 'What an agent harness actually does.*Video · Today'
+    timeout: 20000
+- tapOn: 'What an agent harness actually does.*Video · Today'
+- assertVisible:
+    id: transcript-view
+- assertVisible: 'Summary'
+# The line written on the review card is on its article, as "Your context".
+- tapOn:
+    id: other-view
+- scrollUntilVisible:
+    element:
+      id: context-card
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Your context: For the agents reading group'
+
+# And it is among the links in Files.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: files-links
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: files-links
+- assertVisible: 'What an agent harness actually does.*'

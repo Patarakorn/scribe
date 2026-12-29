@@ -25,10 +25,12 @@ Skills from GitHub are pinned in `skills-lock.json`. Update them with `npx skill
 ## Checks
 Run the cheapest check that can catch the mistake, and the full screen-test suite once.
 - **After every change:** `npm run check` (types for the app and the workers, lint, unit tests, Edge Function tests, together in about 5 s). `npm run test:db` when a migration or policy changed.
-- **After a fix to a screen:** only that part of the app, `npm run e2e -- --tags <area>` (`auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`) or single flows by number (`npm run e2e -- 37 38`), then `npm run e2e -- --smoke` (ten flows, one per part of the app).
+- **After a fix to a screen:** only that part of the app, `npm run e2e -- --tags <area>` (`auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`; `journey` for the five end-to-end walks) or single flows by number (`npm run e2e -- 37 38`), then `npm run e2e -- --smoke` (ten flows, one per part of the app).
 - **Once, before the pull request:** the whole suite, `npm run e2e -- --lanes 3` (about 11 min on three simulators, 30 on one), started in the background. A failure does not stop the run; rerun what failed with `npm run e2e -- --failed`, not the whole suite.
 - The screen tests run a Release build on their own simulators (`Scribe E2E 1` to `3`), so the development simulator and its Debug build stay as they are. After a change inside the app, `npm run e2e:build` (about 2 min) before the next run; a change to a flow or a script needs no build.
-- Test by hand as the `walk` account (`npm run seed:walk`): the screen tests never touch it, so a run in the background does not change what is on screen. The `prep` account (`npm run seed:prep`) holds the offers to combine and to link; the screen tests seed it again when they use it.
+- Test by hand as the `walk` account (`npm run seed:walk`): the screen tests never touch it, so a run in the background does not change what is on screen. The `prep` account (`npm run seed:prep`) holds the offers to combine and to link; the screen tests seed it again when they use it. The `capped`, `longday` and `leaver` accounts (`npm run seed:edge`) are at the day's capture limit, at the day's recording limit, and there to be deleted.
+- After `npm run seed:walk` or `seed:edge`, sign out and in again on the development simulator: seeding sets the password again, which ends that account's sessions, and Ask, capture and account deletion then answer 401 until you do.
+- Release: `eas.json` and `docs/RELEASE.md`. No EAS build is started without Perce asking for it.
 
 ## Rules
 - Never commit secrets. Keep keys in `.env` (gitignored); `EXPO_PUBLIC_` vars ship inside the app, so only the publishable key goes there, never a secret or service-role key.

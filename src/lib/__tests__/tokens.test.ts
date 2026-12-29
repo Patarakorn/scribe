@@ -104,6 +104,41 @@ describe('motion tokens', () => {
     expect(motion.keyboard.duration).toBe(240);
     expect(motion.shimmer.duration).toBe(1500);
   });
+
+  it('has every other row of the table (PRD section 9)', () => {
+    expect(motion.sheet).toMatchObject({ in: 270, out: 180 });
+    expect(motion.grow).toMatchObject({ in: 280, out: 200 });
+    expect(motion.drawer.duration).toBe(240);
+    expect(motion.complete).toEqual({ hold: 320, leave: 280 });
+    expect(motion.shareTimer.duration).toBe(2000);
+  });
+
+  it('gives press and the capture sheet a slight overshoot, and nothing else', () => {
+    expect(motion.press.bezier[3]).toBeGreaterThan(1);
+    expect(motion.sheet.bezier[3]).toBeGreaterThan(1);
+    expect(motion.ease.out[3]).toBe(1);
+    expect(motion.grow.bezier).toEqual([0.2, 0.85, 0.25, 1]);
+  });
+
+  it('never eases in: every curve starts faster than it ends', () => {
+    const curves: number[][] = [];
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) {
+        if (value.length === 4 && value.every((part) => typeof part === 'number')) curves.push(value as number[]);
+        return;
+      }
+      if (value && typeof value === 'object') Object.values(value).forEach(walk);
+    };
+    walk(motion);
+    expect(curves.length).toBeGreaterThanOrEqual(5);
+    for (const [x1, y1] of curves) expect(y1).toBeGreaterThan(x1);
+  });
+
+  it('settles a released gesture with a spring that barely overshoots', () => {
+    expect(motion.spring.settle).toEqual({ duration: 300, dampingRatio: 1 });
+    expect(motion.spring.snap.dampingRatio).toBeGreaterThanOrEqual(0.8);
+    expect(motion.spring.snap.dampingRatio).toBeLessThan(1);
+  });
 });
 
 describe('type tokens', () => {

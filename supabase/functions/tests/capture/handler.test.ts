@@ -370,7 +370,7 @@ Deno.test('capture: writes as the caller, and uses the server key only for the j
     if (!url.pathname.startsWith('/rest/v1/')) continue;
     const table = url.pathname.replace('/rest/v1/', '');
     const server = call.request.headers.get('apikey') === SECRET_KEY;
-    assertEquals(server, table === 'job_log' || table === 'rpc/bump_usage', `${call.request.method} ${table}`);
+    assertEquals(server, table === 'job_log' || table === 'rpc/claim_capture', `${call.request.method} ${table}`);
     if (!server) assertEquals(call.request.headers.get('authorization'), `Bearer ${TOKEN_A}`);
   }
 });

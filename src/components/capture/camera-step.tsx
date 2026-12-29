@@ -6,7 +6,8 @@ import Animated from 'react-native-reanimated';
 import { Press } from '@/components/press';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
-import { layout } from '@/lib/tokens';
+import { once } from '@/lib/motion';
+import { layout, motion } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
@@ -48,7 +49,7 @@ export function CameraStep() {
             pointerEvents="none"
             style={[
               StyleSheet.absoluteFill,
-              { backgroundColor: '#fff', opacity: 0, animationName: FLASH, animationDuration: 280, animationTimingFunction: 'ease-out', animationFillMode: 'both' },
+              { backgroundColor: '#fff', opacity: 0, ...once(FLASH, motion.shutter.duration) },
             ]}
           />
         ) : null}

@@ -1205,6 +1205,133 @@ On his iPhone (this milestone adds native code, `expo-keep-awake`, so it needs a
 6. **A place's time chip on a YouTube video** should start at the moment; on an Instagram reel it starts at the beginning (known limit).
 7. **VoiceOver** in the player: the set dots, the rest countdown and the timer.
 
+## M9 Polish and friends release
+
+### Where the design has moved on from the PRD (agreement 8)
+
+The design was read again before the build: it is the version M8 was built from, and nothing had moved. Three boards belong to this milestone.
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| The day's limit | "A friendly message" (section 14) | Capture limit: the sheet closes and a toast over the screen you were on reads "That’s today’s limit for captures." and, under it, "It resets at midnight." |
+| Delete account | "Delete account and data" in Profile (section 14) | Profile · Account: the last card has "Increase contrast", "Sign out" and, in red, "Delete account and data". A tap lands on sign-in with "Account and data deleted" and "Undo" for seven seconds. There is no "Are you sure?" |
+| The alert for a suggestion | Remote push for suggested reminders (6.9) | Notifications · lock screen: "Remind you Saturday morning?", "Scribe found a date in the note you typed, “Hot pot Saturday.”", with "Add reminder" and "Not now". A tap opens Reminders |
+| Opening an Area or a save | "Grows from the tapped frame, 280 ms; back 200 ms" (section 9) | The boards do not draw motion. See decision 5 |
+
+### Decisions taken with Perce before the build (29 Dec 2026)
+
+1. **The Apple Developer Program is not joined yet.** Everything is built and tested on the simulator. The TestFlight upload, a push on a real iPhone and the friends' accounts wait for the membership; `docs/RELEASE.md` lists the steps in order. No EAS build was started.
+2. **Remote push goes through the Expo push service.**
+3. **Claude merges the M9 pull request** once every check is green, then shuts the local stack and the simulators down.
+4. **Deploy and run on hosted:** push the migration, deploy the functions and the workers, and run `scripts/acceptance-m9.mjs` three times in a row.
+5. **Opening an Area or a save is the native iOS zoom** (Expo Router's `Link.AppleZoom`). iOS sets its timing and its curve, so it is not the 280 ms and 200 ms of section 9, and it brings the system's own way back: a swipe from the edge, a pull down or a pinch.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The Undo has 20 seconds on the server (`LEAVE_GRACE_SECONDS`), not seven. | The toast is up for seven; the request that takes the deletion back needs a few more to arrive. The job then looks at the profile again and removes the account only if it still carries the moment that job was queued with, so an Undo, or asking again later, never meets an old job |
+| 2 | Deleting an account removes the files first and the person second, and the job's own row in `job_log` lets go of the person before that. | Every table goes with the account; the four buckets do not, and every path in them starts with the person's id. Run twice, each part changes nothing. The row stays as the record that the deletion finished, with no name on it |
+| 3 | The sweeper is the backstop: a deletion asked for more than an hour ago and still there is finished by it. It also now removes rows deleted more than an hour ago with their files, covers no Area points at, folders with no row (both only after a day), and phones not seen for 90 days. | This is the purge M2, M6 and M8 left for M9. The app marks its phone as seen once a day |
+| 4 | A capture refused for the day's limit is never retried, and one that was kept while offline is never dropped by a limit: it waits and is sent again after the person's midnight. | A 429 used to mean "busy, try again", which would have retried a refused capture for ever (`classifyFailure` now knows `limit`) |
+| 5 | A recording segment is always stored, and the answer says when the day has reached its eight hours; the recorder then stops and saves. | Audio already recorded is never thrown away for a limit |
+| 6 | The alert step marks the reminder as told before it sends, in one statement, and takes the mark off again if the push service could not be reached. | A stage that runs twice sends once; a failed try can be sent again |
+| 7 | The alert step leaves a row in `job_log` (stage `alert`) for a send or a failed try, and none when there was nothing to announce. | It is where to look when a phone stayed quiet (`docs/RELEASE.md`). Added when the first acceptance run found the checklist promising a row that nothing wrote |
+| 8 | A phone the push service calls unregistered has its token cleared. | Expo answers `DeviceNotRegistered` for a phone that removed the app |
+| 9 | `app.json` became `app.config.ts`. Remote push, and with it the push entitlement, is compiled in only when `SCRIBE_REMOTE_PUSH=1` is set, which the `preview` and `production` profiles of `eas.json` do. | A build signed with a Personal Team cannot carry the entitlement; without the switch the app builds and runs as before |
+| 10 | The local worker has no push sender, so on the local stack the alert sends nothing and marks nothing. | The send is covered by the worker tests (a stand-in sender) and by the hosted run (the real service, a made-up phone) |
+| 11 | One module holds every duration and curve (`src/lib/motion.ts`, from the tokens), and one holds every haptic (`src/lib/haptics.ts`). A test reads the source and fails on a duration written as a number or a fade with no curve. | About 25 durations were written where they were used, and 16 files called `expo-haptics` directly |
+| 12 | `ZoomLink` flattens its child's style before handing it to the link. | Expo Router's link merges `style` as one object. A list of styles throws in a development build; outside development the same merge turns the list into an object with numbers for keys, which is not a style. Found when the development build was opened for the hand walk |
+| 13 | The tab highlight and the keyboard follow the system's own curves; the pulsing loops (a recording, a save being read) ease in and out. | The first two are the system's to draw; a loop that only eased out would jump at each turn |
+| 14 | Haptics beyond section 9's table: the system's selection tick for a choice among several (a slide, a pin, a step), a light tap when a long press opens a menu and when a sheet catches a height, medium when something is deleted with an Undo, success when a routine ends, a warning when a timer runs out or the app refuses something. | Section 9 names three events; these were already in the app from M4 to M8 and now go through the one helper |
+| 15 | Flow 82 hands the share to the app's outbox the way flow 56 does; Safari's real share sheet was walked by hand. Flow 88 answers the alert through a test-build launch argument. | Maestro cannot drive another app's share sheet into the extension's card, nor a notification's buttons, reliably |
+| 16 | The acceptance script makes three accounts for each run, and the alert has one to itself. | See "Run on the hosted project" |
+
+### For Perce to confirm (visible choices made in M9)
+
+1. **Words the boards do not draw.** A recording that cannot start: "That’s today’s limit for recording." / "It resets at midnight." A recording that reaches the day's eight hours while running: "Stopped at 8 hours, today’s limit for recording.", with its audio kept. The share card at the limit: its pill reads "That’s today’s limit for captures." and nothing is queued. A deletion that could not reach the server: "Couldn’t delete the account. Try again." An Undo that could not: "Couldn’t undo that."
+2. **The zoom is iOS's** (decision 5). Area cards, save rows, gallery tiles, the save cards in Ask, goal rows and the source chip of a reminder zoom open. A swipe back that starts while the zoom is still opening reverses it at once, which is the system's behaviour.
+3. **A row swiped open closes on a tap** and does not open the save.
+4. **With Reduce Motion on** nothing moves: an Area, a save and a sheet appear in one frame. Two things stay because they are feedback, not motion: the flash of a pressed row, and the hold on a reminder's circle before it completes. The share card's countdown bar stands still and the card still saves when its time is up.
+5. **Signing in again before the account has been removed cancels the removal.**
+6. **A capture kept while offline on a day that is already full** waits in its Area with its "waiting" mark and goes after midnight. It is shown in its Area only, not under Profile's Files, until it is saved.
+7. **The alert's words are built from the save**, as the board's are: "Remind you Tuesday evening?" and "Scribe found a date in the note you typed, “…”". While Scribe is open and in front no banner is shown, because the suggestion is already on screen as a card.
+8. **Nothing asks "Are you sure?"** before "Delete account and data", as on the board. The Undo is the safeguard.
+
+### Known limits
+
+- **Not done, by decision 1:** the TestFlight build, a push that reaches a real iPhone, and the friends' accounts.
+- **A zoomed row is read as a link by VoiceOver**, where it was a button. The label and the action are the same.
+- **Haptics cannot be felt on a simulator.** Which event gives which haptic is tested; how it feels is not.
+- **The development build prints "[Worklets] Cannot copy value of type PanGesture"** when a sheet, the drawer or a toast is first dragged. It is from 27 Dec (M6), not from this milestone, and nothing visible follows from it.
+
+### Walked by hand on the simulator (29 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack with the stand-in model. Accounts `walk`, `capped` and `leaver`. Screenshots are in `docs/walkthrough/m9/`.
+
+- **Zoom.** An Area card opens its Area; a save row opens its save, and a slow swipe from the edge shrinks the screen back toward the row, whose place in the list is empty meanwhile; a gallery tile the same. A row swiped open closes on a tap. The source chip of a reminder opens the save inside the Reminders tab. Goal rows open their goals.
+- **Ask.** "Where should I eat in Tokyo?" answers with a places card and save cards; a save card opens its save; "All 6 on the map" opens the map. Dragging the map moves the map and dragging the sheet's handle moves the sheet: neither sends the screen back.
+- **Reminders.** Completing one: the row leaves, "Completed · Undo" shows, Undo brings it back.
+- **Reduce Motion** (the simulator's setting): an Area and the capture sheet appear in one frame; the press flash is still there. **Increase Contrast:** stronger edges on the glass.
+- **The capture limit**, as `capped`: Note, a line of text, Save. The sheet closed and the toast read as the board does.
+- **Delete account**, as `leaver`: "Delete account and data" landed on sign-in with "Account and data deleted · Undo". Undo brought the account back with its Area and its note. A second time, left alone: the worker removed the account after its 20 seconds, and the old email and password then answered "That email and password don’t match."
+- **The alert.** A push with the worker's payload was sent to the simulator with `xcrun simctl push` while Scribe was in the background. The banner showed the title and the body; held, it offered "Add reminder" and "Not now". "Add reminder" turned the suggestion into a reminder and "Not now" dismissed it, both without Scribe opening; a tap on a third opened Reminders with its suggestions on top.
+- **Share from Safari.** Share, Scribe: the card read "Saved to Scribe · Link from example.com" with its Area chips and the context field, then "In Scribe, under School", and closed.
+
+Two things the walk found that were not the app's fault, written down because they cost time: **seeding an account again ends its sessions**, so after `npm run seed:walk` the development simulator must sign out and in again (Ask answered "Something went wrong" until it did; the server's answer was 401); and **this install of the development build had never been given notification permission**, so the first simulated push showed nothing until "See how they look" in Profile had asked for it.
+
+### Compared with the design (29 Dec 2026)
+
+The three boards were drawn from the design's own files at 393 × 852 and set beside the simulator.
+
+| Board | Result |
+| --- | --- |
+| Capture limit | The same two lines, in a pill just above the tab bar, over the screen the capture was started from |
+| Profile · Account | The same three rows in the same order, the last one red |
+| Notifications · lock screen | The suggestion's title, body and two actions are the board's. The banner itself is drawn by iOS, so its glass and its size are the system's |
+| Small labels | In sentence case, as everywhere |
+
+### Found by the screen tests (Maestro, Release build)
+
+Ten new flows, 79 to 88. Five are the journeys of PRD section 15, tagged `journey`: ask and retrieve, capture by paste, Area to save to reminder, share from another app, record and review. Five are this milestone's own: the capture limit and the recording limit (accounts `capped` and `longday`), delete account with Undo and delete for good with the old password refused (`leaver`), and the alert's two actions. The whole suite ran once on three simulators after the last change inside the app: 87 of 88 flows passed in 27 min 38 s, and the one that failed passed after the fix below. The first lane takes that long because every flow on a shared account runs there, one after another.
+
+- **Flow 82 found the link already saved.** It and flow 56 both use the stand-in share, which leaves the same link, and both signed in as `owner`; run alone 82 passed, after 56 it did not. It now uses its lane's demo library, which every run fills afresh.
+- **Flows 79, 80, 84, 85 and 86 were corrected after their first run** to follow what the app does: among them, a capture kept while offline is looked for in its Area (confirm 6), so the `capped` account was given an Area for it to show in.
+- **The flows did not catch the list-of-styles fault of technical difference 12.** They passed on the Release build made before the fix; it showed as an error in the development build, at the start of the hand walk. The flows find a row by its name, so they would pass on a row that had lost its layout, and whether that Release build drew any row wrongly was not looked at. The fix went in before the whole-suite run.
+- **The capture limit cannot be reached by a flow** in any reasonable time, so `capped` starts the day at 100; the count itself is tested in the database tests and in the acceptance script.
+
+### Run on the hosted project (29 Dec 2026)
+
+As agreed: `supabase db push --remote --dry-run` listed only `m9_polish`, which was then pushed; `capture` (version 14) and the new `account` function (version 1, with the platform's JWT check on) were deployed, and `chat` had no change to deploy; the workers were deployed with SAM (`sam validate --lint` clean, no new AWS resource), this time without a new `aws login`. Then `node scripts/acceptance-m9.mjs` ran against the hosted project. It makes three accounts of its own and removes them.
+
+| Check | Result |
+| --- | --- |
+| The day's captures | With 99 counted, capture 100 is kept; the next is refused with `limit: captures`, nothing is saved for it, sending it again is refused again, and the day stands at 100 |
+| The day's recording | At eight hours a recording cannot start and nothing is saved or counted; with a minute left one starts |
+| The alert | A note that begins "Hot pot Saturday" is read and gets a suggested reminder with a day. The worker hands the alert to the Expo push service once; the made-up phone comes back as not registered and its token is cleared; the reminder is marked as told; there is one `alert` row in the log, not two |
+| Delete, then Undo | The request stamps the profile, the Undo clears it, the job comes round and leaves everything: the account signs in, with its Area, its save and every file it had |
+| Delete for good | The account is gone 24 s after the request and not before its 20; no row of it is left in profiles, Areas, saves, reminders, phones or usage; no file in any of the four buckets; the old password answers 400 and the old session reads nothing; the job is on record as done with no name on it; the other accounts are untouched |
+| `supabase db advisors --remote` | One warning, not from M9: leaked-password protection is off in Auth (a dashboard setting) |
+
+The script then passed three times in a row, in 103 s, 97 s and 98 s. Before that, the first two hosted runs failed, and both faults were in the script, not in what it tests:
+
+- **The alert had no phone left to tell.** The script used one account for the limits and for the alert. The limit's own note ("Return the library books before the weekend.") also got a suggested reminder on the real model, and its alert reached the made-up phone first; the phone was forgotten, as it should be, and the "Hot pot" alert then found nobody to tell. The worker's own record of that run shows the step ending in 77 ms with nothing sent. The alert now has an account to itself.
+- **The kept account had more files than the script put there.** On hosted the new Area is given a painted cover while the Undo is being tested. The check now asks that every file the account had is still there.
+
+Not run on hosted: anything on a phone. The Release test build and the hand walk used the local stack.
+
+### Only Perce can check
+
+On his iPhone, with a new development build (this milestone changes the native project: the app config, the notification category and the share card):
+
+1. **The zoom**, on a 120 Hz screen: opening an Area, a save and a gallery tile, and going back by swipe, by pulling down and by pinching. Does a list row feel right as the thing a save grows from?
+2. **Haptics**: a light tap on a tick and a chip, a firmer one on Save, on a reminder made and on a reminder completed. Are any too many?
+3. **The capture limit is hard to reach by hand** (100 saves in a day); the `capped` account on the local stack shows it.
+4. **Delete account and data** on an account made for the purpose, not his own: the Undo within seven seconds, and after it has gone, that the email no longer signs in.
+5. **VoiceOver** on a zoomed row (it says "link"), and on the toast with Undo.
+
+After joining the Apple Developer Program, `docs/RELEASE.md` in order: credentials, the build, TestFlight, each friend's account in the Supabase dashboard, and one real push: save a note that names a day, lock the phone, and answer the alert from the lock screen.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

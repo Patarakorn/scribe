@@ -76,3 +76,15 @@ export async function readBytes(uri: string): Promise<ArrayBuffer> {
 export function fileSize(uri: string): number {
   return new File(uri).size ?? 0;
 }
+
+/** Account deletion: every capture's working files and every thumbnail on this phone. */
+export function discardEverything() {
+  known.clear();
+  for (const dir of [captures(), thumbs()]) {
+    try {
+      if (dir.exists) dir.delete();
+    } catch {
+      // A folder that will not delete is only wasted space.
+    }
+  }
+}

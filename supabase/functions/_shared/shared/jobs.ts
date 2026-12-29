@@ -86,7 +86,21 @@ export const GoalJob = z.object({
 });
 export type GoalJob = z.infer<typeof GoalJob>;
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob, CombineJob, GoalJob]);
+/**
+ * Removes a person who asked to leave: their files, then the account itself (PRD 14).
+ * requested_at is the moment they asked. The worker removes nothing unless the profile still
+ * carries exactly that moment, so an Undo, or asking again later, stops this job.
+ */
+export const AccountJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('account'),
+  job_id: z.uuid(),
+  user_id: z.uuid(),
+  requested_at: z.iso.datetime({ offset: true }),
+});
+export type AccountJob = z.infer<typeof AccountJob>;
+
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob, CombineJob, GoalJob, AccountJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };

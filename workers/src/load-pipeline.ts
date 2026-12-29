@@ -6,6 +6,7 @@ import { createGuardedFetch } from './links/ssrf';
 import { createSupadata, lazySupadata, type Supadata } from './links/supadata';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { createRestDb } from './pipeline/rest-db';
+import { createExpoPush } from './push';
 import type { PipelineDeps } from './pipeline/types';
 
 let supadata: Promise<Supadata> | undefined;
@@ -28,6 +29,7 @@ export function loadPipeline(): Promise<PipelineDeps> {
       db: createRestDb(config),
       ai: createOpenAiAi(apiKey),
       links: createMediaResolver({ supadata: lazySupadata(loadSupadata), guardedFetch: createGuardedFetch() }),
+      push: createExpoPush((input, init) => fetch(input, init)),
       now: () => new Date().toISOString(),
     }))
     .catch((error) => {

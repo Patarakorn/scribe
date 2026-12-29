@@ -23,7 +23,7 @@ export function Chip({ label, on = false, outlined = false, size = 'regular', on
   const height = small ? 30 : layout.chip.height;
   return (
     <Press
-      haptic
+      haptic="toggle"
       onPress={onPress}
       hitSlop={{ top: (layout.minTouch - height) / 2, bottom: (layout.minTouch - height) / 2 }}
       accessibilityRole="button"

@@ -17,13 +17,20 @@ export type OutboxEntry = CaptureInput & {
   attempts: number;
   /** No connection when it was last tried: shown as "Saved on this iPhone". */
   waiting: boolean;
+  /**
+   * It has been shown as "Saved on this iPhone" at some point. That is a promise: a capture the
+   * person was told is saved is never dropped because the day's limit was reached meanwhile.
+   */
+  promised?: boolean;
+  /** The day's limit refused it (PRD 14): it is not sent again before this moment, the person's midnight. */
+  heldUntil?: number;
 };
 
 export type OutboxStep = 'create' | 'upload' | 'confirm';
-export type StepOutcome = 'ok' | 'offline' | 'retry' | 'reject';
+export type StepOutcome = 'ok' | 'offline' | 'retry' | 'reject' | 'limit';
 
 export function newEntry(input: CaptureInput, online: boolean): OutboxEntry {
-  return { ...input, created: false, uploaded: false, confirmed: false, attempts: 0, waiting: !online };
+  return { ...input, created: false, uploaded: false, confirmed: false, attempts: 0, waiting: !online, ...(online ? {} : { promised: true }) };
 }
 
 /** What can be sent now. Creating and uploading run side by side; confirming needs both. */
@@ -42,12 +49,24 @@ export function isComplete(entry: OutboxEntry): boolean {
 
 const DONE: Record<OutboxStep, 'created' | 'uploaded' | 'confirmed'> = { create: 'created', upload: 'uploaded', confirm: 'confirmed' };
 
-/** The entry after a step ended. Null means the server refused it for good and it is dropped. */
-export function markStep(entry: OutboxEntry, step: OutboxStep, outcome: StepOutcome): OutboxEntry | null {
-  if (outcome === 'ok') return { ...entry, [DONE[step]]: true, waiting: false, attempts: 0 };
-  if (outcome === 'offline') return { ...entry, waiting: true };
+/**
+ * The entry after a step ended. Null means it is dropped: the server refused it for good, or the
+ * day's limit refused a capture made just now. `heldUntil` is when a limit lifts (see `isHeld`).
+ */
+export function markStep(entry: OutboxEntry, step: OutboxStep, outcome: StepOutcome, heldUntil?: number): OutboxEntry | null {
+  if (outcome === 'ok') {
+    const { heldUntil: _lifted, ...rest } = entry;
+    return { ...rest, [DONE[step]]: true, waiting: false, attempts: 0 };
+  }
+  if (outcome === 'offline') return { ...entry, waiting: true, promised: true };
   if (outcome === 'retry') return { ...entry, waiting: false, attempts: entry.attempts + 1 };
+  if (outcome === 'limit') return entry.promised ? { ...entry, waiting: true, attempts: 0, heldUntil } : null;
   return null;
+}
+
+/** True while a capture the limit refused is waiting for the day to turn. */
+export function isHeld(entry: Pick<OutboxEntry, 'heldUntil'>, now: number): boolean {
+  return entry.heldUntil !== undefined && now < entry.heldUntil;
 }
 
 /**
@@ -63,9 +82,11 @@ export function areasStillToFile(entry: Pick<OutboxEntry, 'areaIds'>, answer: { 
   return same ? null : [...chosen];
 }
 
-/** `status` is the HTTP status, or null when there was no answer at all. */
-export function classifyFailure(status: number | null): Exclude<StepOutcome, 'ok'> {
+/** `status` is the HTTP status, or null when there was no answer at all. `code` is the error the server named. */
+export function classifyFailure(status: number | null, code?: string): Exclude<StepOutcome, 'ok'> {
   if (status === null) return 'offline';
+  // The day's limit is not "busy, try again": trying again today gets the same answer.
+  if (status === 429 && code === 'limit') return 'limit';
   if (status === 401 || status === 408 || status === 425 || status === 429 || status >= 500) return 'retry';
   return 'reject';
 }

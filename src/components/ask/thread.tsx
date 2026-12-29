@@ -110,13 +110,14 @@ type ThreadProps = Omit<AnswerProps, 'turn' | 'noted'> & {
 
 /** The conversation: questions on the right, answers across the width, newest at the bottom. */
 export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...actions }: ThreadProps) {
+  const { reduceMotion } = useTheme();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const following = useRef(false);
   const away = useRef(false);
 
   const toLatest = (animated: boolean) => {
     following.current = true;
-    scroll.current?.scrollToEnd({ animated });
+    scroll.current?.scrollToEnd({ animated: animated && !reduceMotion });
   };
   useImperativeHandle(ref, () => ({ toLatest: () => toLatest(true) }));
 
@@ -126,9 +127,9 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
   useEffect(() => {
     if (!asked) return;
     following.current = true;
-    const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 40);
+    const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: !reduceMotion }), 40);
     return () => clearTimeout(timer);
-  }, [asked]);
+  }, [asked, reduceMotion]);
 
   // A past conversation opens where it was left, at its end.
   useEffect(() => {
@@ -137,8 +138,8 @@ export function Thread({ ref, turns, opening, top, bottom, notRight, onAway, ...
 
   // The keyboard coming up shortens the thread; what was being read at the end stays in view.
   useEffect(() => {
-    if (following.current) scroll.current?.scrollToEnd({ animated: true });
-  }, [bottom]);
+    if (following.current) scroll.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [bottom, reduceMotion]);
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;

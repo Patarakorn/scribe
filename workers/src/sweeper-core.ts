@@ -1,12 +1,22 @@
-// The sweeper (PRD 7.3, 8.4): once a day it deletes the audio of recordings that ended more
-// than seven days ago, keeping their transcripts, and finishes recordings that were never
-// stopped (the app was removed, the phone was lost) as far as their audio got.
+// The sweeper (PRD 3.5, 7.3, 8.4, 14): once a day it
+//   * deletes the audio of recordings that ended more than seven days ago, keeping their
+//     transcripts, and finishes recordings that were never stopped (the app was removed, the
+//     phone was lost) as far as their audio got;
+//   * finishes an account deletion whose own job never ran;
+//   * removes for good what was deleted more than an hour ago (saves, Areas, reminders,
+//     conversations) with the files they had;
+//   * removes files nothing points at any more: covers that were replaced, and folders whose
+//     save or Area no longer exists;
+//   * forgets a phone nothing has used for ninety days.
 //
 // It runs with the server key over every person's rows, so each change names the owner it read
 // with the row. It can run twice and change nothing the second time.
+import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
+import { BUCKET_COVERS } from '@scribe/shared/covers';
 import { JOB_VERSION, type IngestJob } from '@scribe/shared/jobs';
 import { audioDeleteAfter, BUCKET_AUDIO } from '@scribe/shared/recording';
 
+import { discardUnder, filesUnder, purgeAccount } from './pipeline/account';
 import type { Db } from './pipeline/types';
 
 export type SweepDeps = {
@@ -16,18 +26,39 @@ export type SweepDeps = {
   /** Starts the read of a recording the sweeper closed. Without it the queued job waits for whoever watches the job log. */
   start?: (job: IngestJob) => Promise<void>;
 };
-export type SweepResult = { audio_deleted: number; closed: number; removed: number };
+export type SweepResult = {
+  audio_deleted: number;
+  closed: number;
+  removed: number;
+  /** Account deletions finished here because their own job never ran. */
+  accounts: number;
+  /** Saves, Areas, reminders and conversations removed for good. */
+  purged: number;
+  /** Files removed because nothing points at them any more. */
+  files: number;
+  /** Phones forgotten. */
+  devices: number;
+};
 
 /** A recording left open this long is not coming back. */
 export const ABANDONED_AFTER_HOURS = 48;
+/** How long a deleted thing, or a request to delete an account, is left before it goes for good. */
+export const PURGE_AFTER_MINUTES = 60;
+/** A phone that nothing has used for this long is forgotten: its share token and its push token. */
+export const DEVICE_STALE_DAYS = 90;
+/** A file with no row is left alone this long: a capture's file can arrive before its row does. */
+const ORPHAN_AFTER_HOURS = 24;
 const BATCH = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The buckets whose folders are `{person}/{save}/…`. Covers are `{person}/{Area}/…`. */
+const ITEM_BUCKETS = [BUCKET_ORIGINALS, BUCKET_DERIVED, BUCKET_AUDIO] as const;
 
 type Owned = { id: string; user_id: string };
 
 export async function sweep(deps: SweepDeps): Promise<SweepResult> {
   const { db } = deps;
   const now = deps.now();
-  const result: SweepResult = { audio_deleted: 0, closed: 0, removed: 0 };
+  const result: SweepResult = { audio_deleted: 0, closed: 0, removed: 0, accounts: 0, purged: 0, files: 0, devices: 0 };
 
   // ------------------------------------------------------------ audio past its seven days
   const expired = await db.select<Owned>('items', { type: 'recording', audio_deleted_at: null, audio_delete_after: { lt: now } }, { columns: 'id,user_id', limit: BATCH });
@@ -60,6 +91,112 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
     await db.insert('job_log', { id: jobId, user_id: item.user_id, item_id: item.id, stage: 'ingest', status: 'queued' });
     await deps.start?.({ v: JOB_VERSION, kind: 'ingest', job_id: jobId, item_id: item.id, user_id: item.user_id });
     result.closed += 1;
+  }
+
+  const hourAgo = new Date(Date.parse(now) - PURGE_AFTER_MINUTES * 60 * 1000).toISOString();
+
+  // ------------------------------------------------------------ account deletions nobody finished
+  // The job normally does this within a minute. One still here an hour later was lost on the way.
+  const leaving = await db.select<{ id: string }>('profiles', { delete_requested_at: { lt: hourAgo } }, { columns: 'id', limit: BATCH });
+  for (const profile of leaving) {
+    await purgeAccount(profile.id, { db });
+    result.accounts += 1;
+  }
+
+  // ------------------------------------------------------------ what was deleted an hour ago
+  // Files first: if this stops halfway, the row is still there and the next run finds it again.
+  const deleted = { deleted_at: { lt: hourAgo } };
+  for (const item of await db.select<Owned>('items', deleted, { columns: 'id,user_id', limit: BATCH })) {
+    for (const bucket of ITEM_BUCKETS) await discardUnder(db, bucket, `${item.user_id}/${item.id}`);
+    await db.remove('items', { id: item.id, user_id: item.user_id });
+    result.purged += 1;
+  }
+  for (const area of await db.select<Owned>('areas', deleted, { columns: 'id,user_id', limit: BATCH })) {
+    await discardUnder(db, BUCKET_COVERS, `${area.user_id}/${area.id}`);
+    await db.remove('areas', { id: area.id, user_id: area.user_id });
+    result.purged += 1;
+  }
+  for (const table of ['reminders', 'conversations']) {
+    for (const row of await db.select<Owned>(table, deleted, { columns: 'id,user_id', limit: BATCH })) {
+      await db.remove(table, { id: row.id, user_id: row.user_id });
+      result.purged += 1;
+    }
+  }
+
+  // ------------------------------------------------------------ files nothing points at
+  const dayAgo = Date.parse(now) - ORPHAN_AFTER_HOURS * 60 * 60 * 1000;
+  /** False for a file stored so recently that its row may still be on the way. */
+  const settled = (entry: { created_at?: string }) => !entry.created_at || Date.parse(entry.created_at) < dayAgo;
+  /** Of these ids, the ones that still have a row of this person's. Asked a hundred at a time. */
+  const existing = async (table: string, userId: string, ids: string[]): Promise<Set<string>> => {
+    const found = new Set<string>();
+    for (let at = 0; at < ids.length; at += 100) {
+      const rows = await db.select<{ id: string }>(table, { user_id: userId, id: ids.slice(at, at + 100) }, { columns: 'id' });
+      for (const row of rows) found.add(row.id);
+    }
+    return found;
+  };
+  /** Deletes a folder with no row behind it, unless something in it is new. */
+  const discardOrphan = async (bucket: string, folder: string) => {
+    const entries = await db.list(bucket, folder);
+    if (!entries.every(settled)) return;
+    const paths = await filesUnder(db, bucket, folder);
+    if (paths.length > 0) await db.discard(bucket, paths);
+    result.files += paths.length;
+  };
+
+  for (const bucket of ITEM_BUCKETS) {
+    for (const person of await db.list(bucket, '')) {
+      if (!person.folder || !UUID.test(person.name)) continue;
+      // Only folders named like a save are looked at: anything else is not this sweep's to judge.
+      const folders = (await db.list(bucket, person.name)).filter((entry) => entry.folder && UUID.test(entry.name)).map((entry) => entry.name);
+      const kept = await existing('items', person.name, folders);
+      for (const folder of folders) {
+        if (!kept.has(folder)) await discardOrphan(bucket, `${person.name}/${folder}`);
+      }
+    }
+  }
+
+  for (const person of await db.list(BUCKET_COVERS, '')) {
+    if (!person.folder || !UUID.test(person.name)) continue;
+    const folders = (await db.list(BUCKET_COVERS, person.name)).filter((entry) => entry.folder && UUID.test(entry.name)).map((entry) => entry.name);
+    const areas = new Map<string, { cover_path: string | null; cover_alternates: unknown; cover_status: string | null }>();
+    for (let at = 0; at < folders.length; at += 100) {
+      const rows = await db.select<{ id: string; cover_path: string | null; cover_alternates: unknown; cover_status: string | null }>(
+        'areas',
+        { user_id: person.name, id: folders.slice(at, at + 100) },
+        { columns: 'id,cover_path,cover_alternates,cover_status' },
+      );
+      for (const row of rows) areas.set(row.id, row);
+    }
+    for (const folder of folders) {
+      const area = areas.get(folder);
+      if (!area) {
+        await discardOrphan(BUCKET_COVERS, `${person.name}/${folder}`);
+        continue;
+      }
+      // New covers are stored before the Area points at them, so one being painted is left alone.
+      if (area.cover_status === 'painting') continue;
+      const used = new Set<string>([area.cover_path, ...(Array.isArray(area.cover_alternates) ? area.cover_alternates : [])].filter((path): path is string => typeof path === 'string'));
+      const replaced = (await db.list(BUCKET_COVERS, `${person.name}/${folder}`))
+        .filter((entry) => !entry.folder && settled(entry))
+        .map((entry) => `${person.name}/${folder}/${entry.name}`)
+        .filter((path) => !used.has(path));
+      if (replaced.length > 0) await db.discard(BUCKET_COVERS, replaced);
+      result.files += replaced.length;
+    }
+  }
+
+  // ------------------------------------------------------------ phones nothing uses any more
+  // The app marks its phone as used every day it is opened, and the share card does when it saves.
+  const stale = new Date(Date.parse(now) - DEVICE_STALE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const unused = [
+    ...(await db.select<Owned>('devices', { last_used_at: { lt: stale } }, { columns: 'id,user_id', limit: BATCH })),
+    ...(await db.select<Owned>('devices', { last_used_at: null, created_at: { lt: stale } }, { columns: 'id,user_id', limit: BATCH })),
+  ];
+  for (const device of unused) {
+    await db.remove('devices', { id: device.id, user_id: device.user_id });
+    result.devices += 1;
   }
   return result;
 }

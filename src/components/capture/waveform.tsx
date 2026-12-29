@@ -1,5 +1,7 @@
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { loop } from '@/lib/motion';
+import { motion } from '@/lib/tokens';
 
 /** The dot beside "Live", on the pill and on the row: it breathes while recording and is still when paused. */
 const PULSE = { '50%': { opacity: 0.35 } } as const;
@@ -9,7 +11,7 @@ export function RecordingDot({ size, color, pulsing }: { size: number; color: st
     <Animated.View
       style={[
         { width: size, height: size, borderRadius: size / 2, backgroundColor: color },
-        pulsing ? { animationName: PULSE, animationDuration: 1200, animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite' } : null,
+        pulsing ? loop(PULSE, motion.pulse.duration) : null,
       ]}
     />
   );

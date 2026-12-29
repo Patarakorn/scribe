@@ -2,12 +2,13 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/glass';
 import { Press } from '@/components/press';
 import { DismissScroll, useDragToDismiss } from '@/lib/drag-dismiss';
+import { RISE_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { layout, motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
@@ -15,8 +16,6 @@ import { useTheme } from '@/providers/theme';
 /** Sheets sit 8 pt from the screen's edges, so their corners follow the phone's. */
 export const SHEET_INSET = 8;
 export const SHEET_RADIUS = 38;
-
-const RISE_EASING = Easing.bezier(...motion.rise.bezier);
 
 /** The dimmed layer behind a sheet. A tap on it closes the sheet. */
 export function Backdrop({ progress, dim, onPress, testID }: { progress: SharedValue<number>; dim: number; onPress: () => void; testID?: string }) {
@@ -51,7 +50,7 @@ type SheetProps = {
  */
 export function Sheet({ open, onClose, children, dim = 0.5, style, testID, still = false }: SheetProps) {
   const { reduceMotion } = useTheme();
-  const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING });
+  const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING }, reduceMotion);
   const { height } = useReanimatedKeyboardAnimation();
   const dismiss = useDragToDismiss({ direction: 'down', open, onClose, enabled: open && !still });
 

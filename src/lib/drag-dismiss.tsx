@@ -5,10 +5,8 @@ import { useSharedValue, withSpring, type SharedValue } from 'react-native-reani
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { followDrag, shouldDismiss } from '@/lib/drag-logic';
+import { SNAP } from '@/lib/motion';
 import { useTheme } from '@/providers/theme';
-
-/** Snapping back after a drag that did not close, carrying the finger's speed (the sheet spring from the motion guide). */
-const SNAP_BACK = { duration: 300, dampingRatio: 0.8 } as const;
 
 /** A list inside a draggable surface: the drag waits while the list is scrolled down, and takes over at its top. */
 export type ScrollLink = {
@@ -75,7 +73,7 @@ export function useDragToDismiss({ direction, onClose, open, enabled = true, clo
       const along = down ? event.translationY : -event.translationX;
       const speed = down ? event.velocityY : -event.velocityX;
       if (shouldDismiss(along, speed, { closeAt, flick })) scheduleOnRN(onClose);
-      else drag.set(withSpring(0, { ...SNAP_BACK, velocity: sign * speed }));
+      else drag.set(withSpring(0, { ...SNAP, velocity: sign * speed }));
     });
 
   const scroll: ScrollLink = { native, offset, down };

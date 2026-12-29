@@ -1,5 +1,6 @@
 import { FILE_KINDS, fileKindLabel, type FileKind } from '@scribe/shared/files';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -8,10 +9,12 @@ import { Facts, Goals } from '@/components/profile/memory-sections';
 import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
-import { alertPermission, sendSampleAlert } from '@/lib/alerts';
+import { alertPermission, answerSuggestionForTest, sendSampleAlert } from '@/lib/alerts';
 import { firstName, initial } from '@/lib/auth-logic';
+import { E2E } from '@/lib/env';
 import { fileCounts } from '@/lib/library-logic';
 import { useCounts, useProfile, useSetSettings, type ProfileSettings } from '@/lib/profile';
+import { suggestionCards } from '@/lib/reminders-logic';
 import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -22,7 +25,8 @@ import { useToast } from '@/providers/toast';
 const KIND_ICONS: Record<FileKind, IconName> = { images: 'photo', links: 'link', documents: 'file', recordings: 'wave', chats: 'chat', notes: 'note' };
 
 export default function Profile() {
-  const { session, signOut } = useAuth();
+  const { session, signOut, leave } = useAuth();
+  const [leavingNow, setLeavingNow] = useState(false);
   const { colors, userContrast, systemContrast, setUserContrast } = useTheme();
   const userId = session?.user.id;
   const profile = useProfile(userId);
@@ -32,7 +36,7 @@ export default function Profile() {
   const files = fileCounts(library);
   const settings = profile.data?.settings;
   const { mutate: setSettings } = useSetSettings(userId);
-  const { askForAlerts } = useRemindersApi();
+  const { askForAlerts, rows: reminders, today } = useRemindersApi();
   const toast = useToast();
 
   /** iOS has alerts turned off for Scribe, so only the Settings app can turn them on. */
@@ -51,6 +55,25 @@ export default function Profile() {
     if (!(await allowed())) return;
     if (await sendSampleAlert()) toast.show({ text: 'A sample alert is on its way' });
     else toast.show({ text: 'Couldn’t send the sample. Try again.' });
+  };
+  /** Delete account and data: on to sign-in, where the Undo is. Only a failure is said here. */
+  const deleteAccount = async () => {
+    if (leavingNow) return;
+    setLeavingNow(true);
+    const message = await leave();
+    if (message) {
+      setLeavingNow(false);
+      toast.show({ text: message });
+    }
+  };
+  /**
+   * Test builds only: answers the alert for the first suggested reminder as iOS would after a tap
+   * on one of its buttons, or on the alert itself. A screen test cannot send a simulator a push.
+   */
+  const answerAlert = (tapped: 'add' | 'dismiss' | 'open') => {
+    const [card] = suggestionCards(reminders, Object.fromEntries(library.items.map((item) => [item.id, item])), today);
+    if (card) answerSuggestionForTest(card.id, card.itemId, tapped);
+    else if (tapped === 'open') answerSuggestionForTest('00000000-0000-4000-8000-000000000000', null, tapped);
   };
   const switches: { key: keyof ProfileSettings; label: string; testID: string; onChange: (value: boolean) => void }[] = [
     { key: 'alerts_on', label: 'Alert me when a reminder is due', testID: 'alerts-on', onChange: setAlerts },
@@ -136,7 +159,24 @@ export default function Profile() {
           style={{ minHeight: 54, paddingHorizontal: 16, justifyContent: 'center' }}>
           <Text style={{ fontSize: 16, color: colors.t1 }}>Sign out</Text>
         </Press>
+        <Press
+          onPress={() => void deleteAccount()}
+          accessibilityRole="button"
+          testID="delete-account"
+          style={{ minHeight: 54, paddingHorizontal: 16, justifyContent: 'center' }}>
+          <Text style={{ fontSize: 16, color: colors.red }}>Delete account and data</Text>
+        </Press>
       </View>
+
+      {E2E ? (
+        <View style={{ flexDirection: 'row', gap: 16, marginTop: 14, paddingHorizontal: 16 }}>
+          {(['add', 'dismiss', 'open'] as const).map((tapped) => (
+            <Press key={tapped} onPress={() => answerAlert(tapped)} accessibilityRole="button" testID={`e2e-alert-${tapped}`} style={{ minHeight: layout.minTouch, justifyContent: 'center' }}>
+              <Text style={{ fontSize: 13, color: colors.t3 }}>Test: alert {tapped}</Text>
+            </Press>
+          ))}
+        </View>
+      ) : null}
     </Screen>
   );
 }

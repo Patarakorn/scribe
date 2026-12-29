@@ -208,7 +208,8 @@ export type CaptureResponse = {
 };
 
 export type RecordStartResponse = { id: string; status: 'recording'; duplicate?: true };
-export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' | 'failed'; duplicate?: true };
+/** `limit` once the day has its eight hours of recording: the phone stops the recording. */
+export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' | 'failed'; duplicate?: true; limit?: true };
 export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };

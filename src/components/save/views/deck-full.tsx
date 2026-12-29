@@ -2,7 +2,7 @@ import type { DeckPage } from '@scribe/shared/understand';
 import { useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { CircleButton } from '@/components/circle-button';
@@ -10,8 +10,9 @@ import { SlidePicture } from '@/components/save/views/deck-pictures';
 import { fullBox, slideRatio } from '@/lib/deck-logic';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { useFrame } from '@/lib/frame';
+import { FADE_IN, FADE_OUT, SETTLE } from '@/lib/motion';
 import type { Signed } from '@/lib/signed-url';
-import { layout, motion } from '@/lib/tokens';
+import { layout } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
 /** The slide can be pinched up to three times its size, as on the board. */
@@ -19,7 +20,6 @@ const MAX_ZOOM = 3;
 /** A pinch may go a little past either end while the fingers are down; it settles back when they lift. */
 const OVER = 1.2;
 const TWO_TAPS = 2.5;
-const SETTLE = { duration: 300, dampingRatio: 1 } as const;
 /** Room kept above and below a slide, for the close button: 116 pt on the board, which leaves a turned slide 620 pt. */
 const CLEAR = 116;
 
@@ -135,8 +135,8 @@ export function DeckFull({ page, n, count, thumb, onClose }: DeckFullProps) {
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}
-      exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+      entering={reduceMotion ? undefined : FADE_IN}
+      exiting={reduceMotion ? undefined : FADE_OUT}
       accessibilityViewIsModal
       onAccessibilityEscape={onClose}
       testID="deck-full"

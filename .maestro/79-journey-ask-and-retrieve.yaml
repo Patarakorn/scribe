@@ -1,0 +1,61 @@
+# Journey (PRD 15, M9): ask a question, get the saves back, open one, and find the same save
+# where it is filed.
+appId: com.percemato.scribe
+name: 79-journey-ask-and-retrieve
+tags:
+  - journey
+  - ask
+---
+- runFlow: common/open-ask-demo.yaml
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'where should I eat in Tokyo'
+
+# The answer names the saves it came from.
+- assertVisible: 'From these reels'
+- assertVisible: 'Six counters worth the wait in Tokyo, ✈️ Travel · Reel'
+
+# One opens, and going back returns to the conversation where it was left.
+- tapOn:
+    id: card-save-${ID_ITEM_TOKYO1}
+- assertVisible:
+    id: map-view
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: card-save-${ID_ITEM_TOKYO1}
+- assertVisible:
+    id: composer-input
+
+# The conversation is kept: it is in the drawer under the title Scribe gave it.
+- tapOn:
+    id: past-conversations
+- assertVisible: 'Conversations'
+- assertVisible: 'Today'
+- swipe:
+    start: 60%, 50%
+    end: 5%, 50%
+- assertNotVisible: 'Conversations'
+
+# The same save is where it was filed.
+- tapOn:
+    id: tab-areas
+- scrollUntilVisible:
+    element:
+      id: area-travel
+    direction: DOWN
+    centerElement: true
+    speed: 60
+- tapOn:
+    id: area-travel
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_TOKYO1}
+    direction: DOWN
+    centerElement: true
+    speed: 60
+- tapOn:
+    id: save-${ID_ITEM_TOKYO1}
+- assertVisible:
+    id: map-view

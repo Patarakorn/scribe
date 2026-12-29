@@ -51,6 +51,10 @@ final class ShareModel: ObservableObject {
     return 2
   }()
   private static let pillSeconds: TimeInterval = 1.6
+  /// The first line of the Capture limit board's toast (packages/shared/src/usage.ts). The pill has one line.
+  private static let limitLine = "That’s today’s limit for captures."
+  /// The limit line is longer than "Saved to Scribe" and is news: it stays a little longer.
+  private static let limitSeconds: TimeInterval = 2.6
   private static let noteLimit = 500
 
   private var api: ShareAPI?
@@ -106,6 +110,10 @@ final class ShareModel: ObservableObject {
     case .refused:
       ShareStore.drop(id: link.id)
       end(with: "Couldn’t save this link")
+    case .limit:
+      // Capture limit: the pill says so, and nothing is kept to try again.
+      ShareStore.drop(id: link.id)
+      end(with: Self.limitLine)
     case .later:
       break
     }
@@ -128,7 +136,8 @@ final class ShareModel: ObservableObject {
     guard phase == .card, let at = chips.firstIndex(where: { $0.id == id }) else { return }
     touched = true
     chips[at].on.toggle()
-    UISelectionFeedbackGenerator().selectionChanged()
+    // A chip toggled: a light tap (PRD section 9).
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     if !held { arm() }
   }
 
@@ -224,6 +233,9 @@ final class ShareModel: ObservableObject {
     case .refused:
       ShareStore.drop(id: link.id)
       show(.message("Couldn’t save this link"))
+    case .limit:
+      ShareStore.drop(id: link.id)
+      show(.message(Self.limitLine))
     }
   }
 
@@ -238,7 +250,8 @@ final class ShareModel: ObservableObject {
     phase = next
     switch next {
     case .saved(let text):
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      // Saved: a medium one, as in the app.
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
       UIAccessibility.post(notification: .announcement, argument: text)
     case .message(let text):
       UIAccessibility.post(notification: .announcement, argument: text)
@@ -251,7 +264,8 @@ final class ShareModel: ObservableObject {
   /// The pill stays long enough to be read, then the card is gone.
   private func linger() {
     Task { [weak self] in
-      try? await Task.sleep(nanoseconds: UInt64(Self.pillSeconds * 1_000_000_000))
+      let seconds = self?.phase == .message(Self.limitLine) ? Self.limitSeconds : Self.pillSeconds
+      try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
       self?.close()
     }
   }

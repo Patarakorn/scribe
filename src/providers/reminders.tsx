@@ -5,6 +5,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { PermissionSheet } from '@/components/save/permission-sheet';
 import { alertPermission, askedForAlerts, onAlertOpen, rememberAsked, requestAlertPermission, syncAlerts } from '@/lib/alerts';
 import { E2E } from '@/lib/env';
+import { haptic } from '@/lib/haptics';
 import { itemAreaIds } from '@/lib/library-logic';
 import { useProfile } from '@/lib/profile';
 import type { ParsedReminder } from '@/lib/reminder-parse';
@@ -23,6 +24,7 @@ import {
   type Undoable,
 } from '@/lib/reminders';
 import type { SuggestionCard } from '@/lib/reminders-logic';
+import { syncThisDevice } from '@/lib/share';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import type { ToastAction } from '@/lib/toast-logic';
@@ -110,7 +112,11 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     setQuestion(null);
     if (!asked) return;
     if (!allowed) return asked.answer(false);
-    void requestAlertPermission().then(asked.answer);
+    void requestAlertPermission().then((granted) => {
+      // Alerts are allowed: the server may now reach this phone about a suggested reminder.
+      if (granted && userId) syncThisDevice(userId);
+      asked.answer(granted);
+    });
   };
   /**
    * The first reminder with a day is when alerts start to matter: that is when the app asks, once.
@@ -125,7 +131,9 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onAlertOpen((request) => {
-        if (request.itemId) router.navigate({ pathname: '/reminders/item/[id]', params: { id: request.itemId } });
+        // A suggested reminder's alert: Reminders itself, where the card with Add and Dismiss is.
+        if (request.suggestions) router.navigate('/reminders');
+        else if (request.itemId) router.navigate({ pathname: '/reminders/item/[id]', params: { id: request.itemId } });
         else router.navigate(listHref('today'));
       }),
     [],
@@ -195,6 +203,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       if (!payload.title) return;
 
       if (state.mode === 'new' || !state.id) {
+        haptic('reminderCreated');
         void createReminder(userId, payload).then((result) => {
           if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
           toast.show({ text: addedToast(payload.due_date, payload.due_time, today), actions: [undoAction(result), viewAction(toastView(payload.due_date, today))], durationMs: ADDED_TOAST_MS });
@@ -205,6 +214,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
 
       const id = state.id;
       if (state.mode === 'review') {
+        haptic('reminderCreated');
         setReviewReminder({ id, title: payload.title, due_date: payload.due_date, due_time: payload.due_time });
         void updateReminder(userId, id, payload, { accept: true }).then((result) => {
           if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
@@ -242,6 +252,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     accept: (card) => {
       if (!userId) return;
       const row = rows.find((entry) => entry.id === card.id);
+      haptic('reminderCreated');
       void acceptSuggestion(userId, card.id).then((result) => {
         if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
         toast.show({ text: card.toast, actions: [undoAction(result), viewAction(toastView(row?.due_date ?? null, today))], durationMs: ADDED_TOAST_MS });

@@ -1,19 +1,17 @@
 import { Linking, Text, View } from 'react-native';
-import Animated, { Easing, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { Glass } from '@/components/glass';
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { tabular } from '@/components/save/parts';
+import { SaveLink } from '@/components/zoom-link';
 import { useFrame } from '@/lib/frame';
 import { approximateNote, placeMapsUrl, placeTimeLabel, type Pin } from '@/lib/map-logic';
-import { motion } from '@/lib/tokens';
+import { FADE_OUT, RISE } from '@/lib/motion';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
-const RISE = FadeInDown.duration(motion.rise.duration)
-  .easing(Easing.bezier(...motion.rise.bezier))
-  .withInitialValues({ opacity: 0, transform: [{ translateY: motion.rise.distance }] });
 
 type CardProps = {
   pin: Pin;
@@ -26,7 +24,7 @@ type CardProps = {
   /** The chip with the moment the video names the place. What it is read as, and what a press does. */
   time?: { label: (time: string) => string; hint?: string; onPress: (seconds: number) => void };
   /** The save the place came from, named on a map that shows more than one save. */
-  save?: { title: string; icon: IconName; onOpen: () => void };
+  save?: { title: string; icon: IconName; itemId: string };
 };
 
 /** One chosen place: what its save says about it, when the video names it, and the ways on from here. */
@@ -39,7 +37,7 @@ export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, sa
   return (
     <Animated.View
       entering={reduceMotion ? undefined : RISE}
-      exiting={reduceMotion ? undefined : FadeOut.duration(motion.fade.duration)}
+      exiting={reduceMotion ? undefined : FADE_OUT}
       style={{ position: 'absolute', left: 10, right: 10, bottom: frame.bottom(98) }}>
       <Glass variant="dark" radius={28} style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 14 }} testID="place-card">
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
@@ -77,19 +75,20 @@ export function PlaceCard({ pin, itemType, reminder, onRemind, onClose, time, sa
               </Press>
             ) : null}
             {save ? (
-              <Press
-                onPress={save.onOpen}
-                hitSlop={{ top: 4, bottom: 4 }}
-                accessibilityRole="button"
-                accessibilityLabel={save.title}
-                accessibilityHint="Opens the save"
-                testID="place-card-save"
-                style={[chip, { maxWidth: '100%' }]}>
-                <Icon name={save.icon} small color={colors.t1} />
-                <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: '500', color: colors.t1 }}>
-                  {save.title}
-                </Text>
-              </Press>
+              <SaveLink id={save.itemId}>
+                <Press
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={save.title}
+                  accessibilityHint="Opens the save"
+                  testID="place-card-save"
+                  style={[chip, { maxWidth: '100%' }]}>
+                  <Icon name={save.icon} small color={colors.t1} />
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: '500', color: colors.t1 }}>
+                    {save.title}
+                  </Text>
+                </Press>
+              </SaveLink>
             ) : null}
           </View>
         ) : null}

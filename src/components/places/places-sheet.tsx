@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Linking, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -13,14 +12,14 @@ import { Press } from '@/components/press';
 import { Label, tabular } from '@/components/save/parts';
 import { rubberband } from '@/lib/drag-logic';
 import { useFrame } from '@/lib/frame';
+import { haptic } from '@/lib/haptics';
 import { countLabel, dragIsTheLists, findInMapsUrl, nearestSnap, sheetSnaps, type MapPlace, type Pin } from '@/lib/map-logic';
+import { SETTLE, SNAP } from '@/lib/motion';
 import { distanceLabel } from '@/lib/places-logic';
 import { motion, typography } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
-/** The sheet settles like a drawer: quick, with a little give when a flick carried it. */
-const SETTLE = { duration: 300, dampingRatio: 0.8 } as const;
 /** Room under the sheet for its spring to pass its top height without showing the map below it. */
 const SHEET_SLACK = 80;
 /** About how wide one character of a distance is, to keep a place's name clear of it. */
@@ -88,11 +87,11 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
   }, [listKey]);
 
   const settled = (to: number) => {
-    if (to !== rest && process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (to !== rest) haptic('settled');
     setRest(to);
   };
   const moveTo = (to: number) => {
-    height.set(reduceMotion ? to : withSpring(to, { duration: 300, dampingRatio: 1 }));
+    height.set(reduceMotion ? to : withSpring(to, SETTLE));
     settled(to);
   };
   useImperativeHandle(ref, () => ({
@@ -126,7 +125,7 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
       if (listHas.get()) return;
       const reached = Math.max(low, Math.min(full, from.get() - event.translationY));
       const to = nearestSnap(snaps, reached, -event.velocityY);
-      height.set(reduceMotion ? to : withSpring(to, { ...SETTLE, velocity: -event.velocityY }));
+      height.set(reduceMotion ? to : withSpring(to, { ...SNAP, velocity: -event.velocityY }));
       scheduleOnRN(settled, to);
     });
 

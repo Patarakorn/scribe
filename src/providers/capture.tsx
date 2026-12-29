@@ -1,7 +1,7 @@
 import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
+import { limitMessage } from '@scribe/shared/usage';
 import * as Crypto from 'expo-crypto';
-import * as Haptics from 'expo-haptics';
 import { usePathname } from 'expo-router';
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -11,6 +11,7 @@ import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
+import { haptic } from '@/lib/haptics';
 import { prepareDocument, prepareImage } from '@/lib/image';
 import { dismissKeyboard } from '@/lib/keyboard';
 import {
@@ -97,6 +98,8 @@ type CaptureApi = {
 
   /** A recording was stopped: the usual card follows it. */
   reviewRecording: (itemId: string) => void;
+  /** The recording was refused by the day's limit: its card, if it is up, goes. */
+  dropRecording: (itemId: string) => void;
   /** Scribe has the stopped recording and says where it filed it. */
   recordingSaved: (itemId: string, response: CaptureResponse) => void;
 
@@ -133,10 +136,10 @@ type CaptureApi = {
 
 const CaptureContext = createContext<CaptureApi | null>(null);
 
+/** How long the limit toast stays, as on the Capture limit board. */
+export const LIMIT_TOAST_MS = 5200;
+
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const tick = () => {
-  if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-};
 
 /**
  * Everything behind capture (PRD 6.2): the sheet, sending, the card that follows a save, and the
@@ -192,6 +195,21 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       onRejected: (entry) => {
         setReview((current) => (current?.itemId === entry.id ? null : current));
         toastRef.current.show({ text: 'Couldn’t save that. Try again.' });
+      },
+      onLimit: (entry, kept) => {
+        // Capture limit board: the toast, the sheet closed, and nothing saved. A capture that was
+        // already promised "Saved on this iPhone" stays where it is and goes tomorrow.
+        if (!kept) {
+          setReview((current) => (current?.itemId === entry.id ? null : current));
+          setBatch((current) => {
+            if (!current?.itemIds.includes(entry.id)) return current;
+            const at = current.itemIds.indexOf(entry.id);
+            const itemIds = current.itemIds.filter((id) => id !== entry.id);
+            return itemIds.length > 0 ? { ...current, itemIds, thumbs: current.thumbs.filter((_, index) => index !== at) } : null;
+          });
+          setSheet((current) => ({ ...current, open: false }));
+        }
+        toastRef.current.show({ ...limitMessage('captures'), durationMs: LIMIT_TOAST_MS });
       },
       onOrphan: (id) => void removeSaves(userId, [id]),
     });
@@ -355,7 +373,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     toast.dismiss();
     // The step stays as it is while the sheet shrinks away; opening it again starts from the sources.
     setSheet((current) => ({ ...current, open: false }));
-    tick();
+    haptic('saved');
   };
 
   const saveText: CaptureApi['saveText'] = (type, text) => {
@@ -551,6 +569,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       begin();
       setReview(startReview({ itemId, type: 'recording', thumbUri: null, online: isOnline() }));
     },
+    dropRecording: (itemId) => setReview((current) => (current?.itemId === itemId ? null : current)),
     recordingSaved: (itemId, response) => {
       if (userId && response.area_ids.length > 0) changeLibrary(userId, (current) => setItemAreas(current, itemId, response.area_ids));
       setReview((current) => (current?.itemId === itemId ? applyCapture(current, response) : current));

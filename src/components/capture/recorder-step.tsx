@@ -10,9 +10,10 @@ import { Press } from '@/components/press';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { E2E } from '@/lib/env';
 import { dismissKeyboard } from '@/lib/keyboard';
+import { loop } from '@/lib/motion';
 import { recorder } from '@/lib/recorder/engine';
 import { statusLabel, type NoticeKind } from '@/lib/recorder/recorder-logic';
-import { layout, typography } from '@/lib/tokens';
+import { layout, motion, typography } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRecorder } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
@@ -153,7 +154,7 @@ export function RecorderStep() {
           </View>
         ))}
         {catching ? (
-          <Animated.Text style={[{ fontSize: 13, color: colors.t3, marginLeft: 52 }, reduceMotion ? null : { animationName: FAINT, animationDuration: 1200, animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite' }]}>Catching up…</Animated.Text>
+          <Animated.Text style={[{ fontSize: 13, color: colors.t3, marginLeft: 52 }, reduceMotion ? null : loop(FAINT, motion.pulse.duration)]}>Catching up…</Animated.Text>
         ) : null}
       </ScrollView>
 

@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { Gallery, GalleryPreview } from '@/components/areas/gallery';
 import { SaveRow } from '@/components/areas/save-row';
@@ -21,11 +21,12 @@ import { useDeleteSave } from '@/components/save/actions';
 import { focusPosition, Picture } from '@/components/save/parts';
 import { Segmented, type Segment } from '@/components/segmented';
 import { Shimmer } from '@/components/shimmer';
-import { closeOpenRow, rowPress, SwipeRow } from '@/components/swipe-row';
+import { closeOpenRow, rowOpens, SwipeRow } from '@/components/swipe-row';
 import { LargeTitle } from '@/components/text';
 import { chipsFor } from '@/lib/ask-logic';
 import { useFrame } from '@/lib/frame';
 import { areaCards, areaHasPlaces, areaRows, filterRows, galleryRows, itemAreaIds, type ItemRow } from '@/lib/library-logic';
+import { REFLOW } from '@/lib/motion';
 import { rowHint } from '@/lib/relations-logic';
 import { useGoToAsk } from '@/lib/routes';
 import { glass } from '@/lib/tokens';
@@ -142,7 +143,7 @@ export default function AreaDetail() {
         scrollEventThrottle={16}
         keyExtractor={(row) => row.item.id}
         showsVerticalScrollIndicator={false}
-        itemLayoutAnimation={reduceMotion ? undefined : LinearTransition.duration(280)}
+        itemLayoutAnimation={reduceMotion ? undefined : REFLOW}
         contentContainerStyle={{ paddingBottom: frame.bottom(190) }}
         ListHeaderComponent={
           <View style={{ marginBottom: 4 }}>
@@ -180,14 +181,14 @@ export default function AreaDetail() {
             <Text style={{ fontSize: 14.5, color: colors.t3, textAlign: 'center', paddingVertical: 30 }}>Nothing of this type here yet.</Text>
           ) : undefined
         }
-        ListFooterComponent={view === 'gallery' ? <Gallery rows={pictures} onOpen={open} onPreview={(item) => setPreview(item.id)} /> : undefined}
+        ListFooterComponent={view === 'gallery' ? <Gallery rows={pictures} onPreview={(item) => setPreview(item.id)} /> : undefined}
         renderItem={({ item: row }) => (
           <SwipeRow label="Delete" enabled={row.kind === 'ready'} onAction={() => deleteSave(row.item.id)} testID={`swipe-${row.item.id}`}>
             <View style={{ paddingHorizontal: SIDE }}>
               <SaveRow
                 row={row}
                 onRetry={() => retry(row.item)}
-                onOpen={row.kind === 'ready' ? rowPress(() => open(row.item)) : undefined}
+                open={row.kind === 'ready' ? { id: row.item.id, when: rowOpens } : undefined}
                 hint={row.kind === 'ready' ? rowHint(library, row.item.id, zone) : null}
               />
             </View>

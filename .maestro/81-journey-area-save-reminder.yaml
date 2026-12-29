@@ -1,0 +1,55 @@
+# Journey (PRD 15, M9): from an Area into a save, from one line of the save to a reminder, and
+# the reminder through to done.
+appId: com.percemato.scribe
+name: 81-journey-area-save-reminder
+tags:
+  - journey
+  - areas
+  - saves
+  - reminders
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-${ID_ITEM_FILMS}
+- assertVisible:
+    id: list-view
+
+- scrollUntilVisible:
+    element:
+      id: remind-2
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: remind-2
+- assertVisible: 'Reminder set · .*'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+    text: 'Scheduled'
+
+# The reminder carries its Area and where it came from, and that chip opens the save again.
+- scrollUntilVisible:
+    element: 'Tampopo, .*'
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- assertVisible: 'Screenshot: Films Ana recommended'
+- tapOn: 'Screenshot: Films Ana recommended'
+- assertVisible:
+    id: list-view
+- tapOn:
+    id: save-back
+- assertVisible: 'Tampopo, .*'
+
+# Ticking it holds for a moment, then it leaves, and it is under Completed.
+- tapOn: 'Complete Tampopo.*'
+- assertVisible: 'Completed'
+- assertNotVisible: 'Tampopo, .*'
+- tapOn:
+    id: reminders-back
+- tapOn:
+    id: tile-completed
+- assertVisible: 'Tampopo.*'

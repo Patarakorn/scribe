@@ -63,3 +63,10 @@ export type GoalJob = { v: typeof JOB_VERSION; kind: 'goal'; job_id: string; goa
 export function goalJob(jobId: string, goalId: string, userId: string): GoalJob {
   return { v: JOB_VERSION, kind: 'goal', job_id: jobId, goal_id: goalId, user_id: userId };
 }
+
+export type AccountJob = { v: typeof JOB_VERSION; kind: 'account'; job_id: string; user_id: string; requested_at: string };
+
+/** Removes a person who asked to leave. requested_at is the moment they asked, so an Undo stops it. */
+export function accountJob(jobId: string, userId: string, requestedAt: string): AccountJob {
+  return { v: JOB_VERSION, kind: 'account', job_id: jobId, user_id: userId, requested_at: requestedAt };
+}

@@ -15,9 +15,9 @@ export function AnswerCard({ card, onOpen }: { card: Card; onOpen: (itemId: stri
     case 'label':
       return <SourceLabel text={card.text} />;
     case 'save':
-      return <SaveCard card={card} onOpen={onOpen} />;
+      return <SaveCard card={card} />;
     case 'places':
-      return <PlacesCard card={card} onOpen={onOpen} />;
+      return <PlacesCard card={card} />;
     case 'checklist':
       return <ChecklistCard card={card} />;
     case 'media':
@@ -27,7 +27,7 @@ export function AnswerCard({ card, onOpen }: { card: Card; onOpen: (itemId: stri
     case 'web':
       return <WebCard card={card} />;
     case 'near':
-      return <NearCard card={card} onOpen={onOpen} />;
+      return <NearCard card={card} />;
     default:
       return null;
   }

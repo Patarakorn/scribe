@@ -1,16 +1,20 @@
 import { Image } from 'expo-image';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View, type TextInputProps } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { PrimaryButton } from '@/components/primary-button';
 import { Caption, LargeTitle } from '@/components/text';
+import { ToastHost } from '@/components/toast';
+import { DELETED_TOAST, UNDO_FAILED, UNDO_LABEL, UNDO_RETRY_MS, undoLeft } from '@/lib/account-logic';
 import { canSubmit } from '@/lib/auth-logic';
 import { useFrame } from '@/lib/frame';
-import { layout, motion } from '@/lib/tokens';
+import { FADE_IN } from '@/lib/motion';
+import { layout } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
+import { useToast } from '@/providers/toast';
 
 const LOGO = require('@/assets/images/logo.png');
 const FIELD_HEIGHT = 54;
@@ -43,7 +47,8 @@ function Field({ ref, ...props }: TextInputProps & { ref?: React.Ref<TextInputRe
 }
 
 export default function SignIn() {
-  const { signIn } = useAuth();
+  const { signIn, leaving, undoLeave } = useAuth();
+  const toast = useToast();
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const [email, setEmail] = useState('');
@@ -52,6 +57,24 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const passwordRef = useRef<TextInputRef>(null);
   const ready = canSubmit(email, password) && !busy;
+
+  // Profile · Account: the account was just deleted. The toast says so and offers the way back.
+  const offer = useRef({ toast, undoLeave });
+  useEffect(() => {
+    offer.current = { toast, undoLeave };
+  });
+  useEffect(() => {
+    if (!leaving) return;
+    const ms = undoLeft(leaving, Date.now());
+    if (ms <= 0) return;
+    const undo = () =>
+      void offer.current.undoLeave().then((result) => {
+        // Kept: the root layout swaps this screen for the tabs. Otherwise the person is told.
+        if (result === 'retry') offer.current.toast.show({ text: UNDO_FAILED, durationMs: UNDO_RETRY_MS, actions: [{ label: UNDO_LABEL, onPress: undo }] });
+        else if (result === 'gone') offer.current.toast.show({ text: UNDO_FAILED });
+      });
+    offer.current.toast.show({ text: DELETED_TOAST, durationMs: ms, actions: [{ label: UNDO_LABEL, onPress: undo }] });
+  }, [leaving]);
 
   const submit = async () => {
     if (!ready) return;
@@ -66,6 +89,7 @@ export default function SignIn() {
   };
 
   return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <KeyboardAwareScrollView
       bottomOffset={24}
       bounces={false}
@@ -115,7 +139,7 @@ export default function SignIn() {
           onSubmitEditing={submit}
         />
         {error ? (
-          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(motion.fade.duration)}>
+          <Animated.View entering={reduceMotion ? undefined : FADE_IN}>
             <Text
               selectable
               accessibilityRole="alert"
@@ -137,5 +161,7 @@ export default function SignIn() {
 
       <Caption style={{ marginTop: 26, fontSize: 14 }}>Scribe is invitation only.</Caption>
     </KeyboardAwareScrollView>
+    <ToastHost />
+    </View>
   );
 }
