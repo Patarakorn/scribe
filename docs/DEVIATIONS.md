@@ -1173,11 +1173,25 @@ Eight new flows, 71 to 78: the workout and the recipe (tag `saves`), the deck (`
 
 ### Run on the hosted project with the real models (29 Dec 2026)
 
-As agreed: `supabase db push --remote --dry-run` listed only `m8_heavy_views`, which was then pushed, and `capture` and `chat` were deployed (their shared code changed). `sam validate --lint` is clean and `sam build` bundles PDFium into the ingest function.
+As agreed: `supabase db push --remote --dry-run` listed only `m8_heavy_views`, which was then pushed; `capture` and `chat` were deployed (their shared code changed); the workers were deployed with SAM (`sam validate --lint` clean; no new AWS resource, and the ingest function stays at 1024 MB). The first `sam deploy` was refused with the stale-session error of M1 and M5; Perce signed in again with `aws login` and the second went through. Then `node scripts/acceptance-m8.mjs` ran against the hosted project with the real models: two public YouTube shorts that Claude picked (a dumbbell push workout and a recipe), the 60-slide lecture (`fixtures/m8/`), a portrait PDF and a note that names places in three cities, sent the way the app sends them, and removed afterwards.
 
-**Not yet done when this was written: the workers.** `sam deploy` was refused with the stale-session error of M1 and M5 ("Failed to create changeset … S3 error: Access Denied"), which a fresh `aws login` clears, and that needs Perce at the browser. Until the workers are deployed the hosted project runs M7's pipeline, which makes no deck and no follow-along; the new column and the new function code are harmless to it. `node scripts/acceptance-m8.mjs` (three times in a row), `npm run roundtrip` and `supabase db advisors --remote` follow the deploy, and this section is rewritten with their results.
+| Check | Result |
+| --- | --- |
+| A workout video | A follow-along of kind workout: 6 movements in 2 sections, sets and reps on all 6, each with the moment the video shows it, and its article kept for Ask and "Show as…" |
+| A recipe video | A follow-along of kind recipe: 10 ingredients, 7 steps, one of them timed, servings named. A rewrite around a new note kept it a follow-along and kept the one ticked ingredient ticked |
+| The 60-page lecture | A deck with 60 of 60 pages in order, each with its 1600 px picture, its small picture and its notes; 120 JPEGs in storage; a title on every page; 5 key points and 2 actionables; page 1 as the save's thumbnail; no fallback in the log; a rewrite kept the deck and its pages |
+| How long the deck took | 97 s, 95 s and 90 s from the upload to ready, of the 900 s the durable function is given |
+| Whether the notes are about their slides | 53 or 54 of 60 name the lecture's own subjects; 32 pages define a term, each a word from its own note |
+| A PDF that is not slides | Stays an article; no deck stage ran |
+| Places | 5 places, each with its city (Tokyo, Kyoto, Cambridge), readable with their save as Places lists them; a rewrite kept them, and kept the coordinates of the one that had been found |
+| `npm run roundtrip` | Passed against the new workers (3.3 s), dead-letter queue empty |
+| `supabase db advisors --remote` | One warning, not from M8: leaked-password protection is off in Auth (a dashboard setting) |
 
-On the local stack `node scripts/acceptance-m8.mjs --local` passes: the push-day reel and the recipe become follow-alongs, the 60-page lecture becomes a deck with a picture, a small picture and notes on 60 of 60 pages, a plain PDF stays an article, places keep their city and their coordinates across a rewrite, and a second person can read none of it.
+The script ran three times in a row and passed each time: 42 checks, in 137 s, 129 s and 123 s. Nothing had to be changed after the first hosted run.
+
+Two things the real videos showed that the stand-in does not: **the workout video names no rest**, so its steps have sets and reps and no rest timer (the app then counts the sets and shows no "Rest" card), and **the recipe has one timed step**. Both are what the videos say; the rest timer was exercised on the stand-in reel, whose movements name 60 s.
+
+Not run on hosted: a real Instagram reel (none was named in `SCRIBE_M8_REEL_URL`), the checks that need a second signed-in person (they pass on the local stack and in pgTAP), and anything on a phone. The Release test build and the hand walk used the local stack; I do not type the acceptance account's password into a build that talks to the hosted project.
 
 ### Only Perce can check
 
