@@ -13,8 +13,10 @@
 //   node scripts/acceptance-m9.mjs             the hosted project, real models and the Expo push service
 //
 // The local run needs the functions and the worker (`npm run functions:local`, `npm run worker:local`).
-// Each run makes two accounts of its own (`m9-<run>-day@scribe.test` and `…-leaver@…`) with
-// passwords made here and kept in memory only, and removes both when it ends. The project's
+// Each run makes three accounts of its own (`m9-<run>-day@scribe.test`, `…-phone@…` and
+// `…-leaver@…`) with passwords made here and kept in memory only, and removes them when it ends.
+// The alert has an account to itself: any other save of the same person that names a day would
+// tell the same made-up phone first, and the phone is forgotten the first time it is told. The project's
 // secret key is read from the Supabase CLI in memory, as scripts/make-acceptance-account.mjs
 // does, and is never printed or stored. Nothing a model wrote is printed.
 // What only a phone can show (the toast, the sign-in screen with Undo, the alert's buttons) is in the screen tests.
@@ -184,15 +186,20 @@ async function putFile(bucket, path, bytes, type) {
 }
 
 let day = null;
+let phone = null;
 let leaver = null;
 const startedAt = Date.now();
 try {
   day = await makeAccount('day');
+  phone = await makeAccount('phone');
   leaver = await makeAccount('leaver');
   const me = await signIn(day);
   if (!me.headers) throw new Error(`sign-in failed with ${me.status}`);
+  const owner = await signIn(phone);
+  if (!owner.headers) throw new Error(`sign-in failed with ${owner.status}`);
+  await rest(owner, 'areas', { method: 'POST', headers: quietly, body: JSON.stringify({ name: 'Fun', emoji: '🎈', sort: 0, created_by: 'user' }) });
   await rest(me, 'areas', { method: 'POST', headers: quietly, body: JSON.stringify([{ name: 'Fun', emoji: '🎈', sort: 0, created_by: 'user' }, { name: 'School', emoji: '🎓', sort: 1, created_by: 'user' }]) });
-  console.log(`Two accounts made for this run. ${local ? 'Local stack, stand-in model.' : 'Hosted project, real models and the Expo push service.'}\n`);
+  console.log(`Three accounts made for this run. ${local ? 'Local stack, stand-in model.' : 'Hosted project, real models and the Expo push service.'}\n`);
 
   // ---------------------------------------------------------------- 1. the capture limit
   console.log(`1. The day's ${CAPTURES_PER_DAY} captures`);
@@ -228,17 +235,16 @@ try {
 
   // ---------------------------------------------------------------- 3. the alert for a suggested reminder
   console.log('\n3. A suggested reminder, and the alert for it');
-  await setUsage(day.id, { captures: 0, recording_seconds: 0 });
   // A phone that does not exist, in the shape of a real one: the push service answers that it is not registered.
   const token = `ExponentPushToken[${randomBytes(16).toString('base64url').slice(0, 22)}]`;
-  const [device] = await rest(me, 'devices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ capture_token_hash: createHash('sha256').update(randomBytes(32)).digest('hex'), push_token: token }) });
+  const [device] = await rest(owner, 'devices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ capture_token_hash: createHash('sha256').update(randomBytes(32)).digest('hex'), push_token: token }) });
   const hotpot = randomUUID();
-  const hotpotAnswer = await captureNote(me, hotpot, 'Hot pot Saturday. I am hosting six people at mine, so I need to buy broth, greens and thin-sliced beef before then.');
+  const hotpotAnswer = await captureNote(owner, hotpot, 'Hot pot Saturday. I am hosting six people at mine, so I need to buy broth, greens and thin-sliced beef before then.');
   check(hotpotAnswer.status === 200, `the note is kept (${hotpotAnswer.status})`);
-  const ready = await settled(me, hotpot);
+  const ready = await settled(owner, hotpot);
   check(ready?.status === 'ready', `and read (${ready?.status}${ready?.error ? `, ${ready.error}` : ''})`);
-  const suggestionOf = async () => (await rest(me, `reminders?select=id,status,due_date,alerted_at&source_item_id=eq.${hotpot}&deleted_at=is.null`))[0] ?? null;
-  const stagesOf = async () => await rest(me, `job_log?select=stage,status&item_id=eq.${hotpot}`);
+  const suggestionOf = async () => (await rest(owner, `reminders?select=id,status,due_date,alerted_at&source_item_id=eq.${hotpot}&deleted_at=is.null`))[0] ?? null;
+  const stagesOf = async () => await rest(owner, `job_log?select=stage,status&item_id=eq.${hotpot}`);
   const alertRow = (rows) => rows.find((row) => row.stage === 'alert');
   // The alert comes just after the save is ready. The local worker has no push service, so there it sends nothing.
   const stages = await until(stagesOf, (rows) => local || ['done', 'failed'].includes(alertRow(rows)?.status), READY_MS);
@@ -250,7 +256,13 @@ try {
   } else {
     check(alertRow(stages)?.status === 'done', `the alert was handed to the push service (${alertRow(stages)?.status ?? 'no row'})`);
     check(Boolean(suggestion?.alerted_at), 'the suggestion is marked as told');
-    const [after] = await rest(me, `devices?select=push_token&id=eq.${device.id}`);
+    if (!alertRow(stages) || !suggestion?.alerted_at) {
+      // What the save's log and its reminders hold, to tell a step that never ran from one whose row was not written.
+      const all = await rest(owner, `reminders?select=status,alerted_at,deleted_at&source_item_id=eq.${hotpot}`);
+      note(`the save's log: ${stages.map((row) => `${row.stage} ${row.status}`).join(', ') || 'empty'}`);
+      note(`its reminders: ${all.map((row) => `${row.status}${row.alerted_at ? ', told' : ', not told'}${row.deleted_at ? ', removed' : ''}`).join('; ') || 'none'}`);
+    }
+    const [after] = await rest(owner, `devices?select=push_token&id=eq.${device.id}`);
     check(after?.push_token === null, 'Expo answered that the made-up phone is not registered, and it was forgotten');
     await sleep(5000);
     check((await stagesOf()).filter((row) => row.stage === 'alert').length === 1, 'once, not twice');
@@ -267,7 +279,7 @@ try {
   await rest(them, 'devices', { method: 'POST', headers: quietly, body: JSON.stringify({ capture_token_hash: createHash('sha256').update(randomBytes(32)).digest('hex') }) });
   for (const [bucket, name, bytes, type] of FILES) await putFile(bucket, `${leaver.id}/${kept}/${name}`, bytes, type);
   const before = await Promise.all(BUCKETS.map((bucket) => filesOf(bucket, leaver.id)));
-  check(before.every((list) => list.length === 1), 'and a file in each of the four buckets');
+  check(before.every((list) => list.length >= 1), 'and a file in each of the four buckets');
 
   const stampOf = async () => (await must(`/rest/v1/profiles?select=delete_requested_at&id=eq.${leaver.id}`))[0]?.delete_requested_at ?? null;
   const left = await fn(them, 'account', { action: 'leave' });
@@ -283,7 +295,12 @@ try {
   const still = await signIn(leaver);
   check(still.status === 200, `the account still signs in (${still.status})`);
   const [areasLeft, itemsLeft, filesLeft] = await Promise.all([rest(them, `areas?select=id&id=eq.${area.id}`), rest(them, `items?select=id&id=eq.${kept}`), Promise.all(BUCKETS.map((bucket) => filesOf(bucket, leaver.id)))]);
-  check(areasLeft.length === 1 && itemsLeft.length === 1 && filesLeft.every((list) => list.length === 1), 'with its Area, its save and its four files');
+  // On hosted the new Area is given a painted cover meanwhile, so there can be more files than before, never fewer.
+  const allThere = before.every((list, at) => list.every((path) => filesLeft[at].includes(path)));
+  check(
+    areasLeft.length === 1 && itemsLeft.length === 1 && allThere,
+    `with its Area, its save and every file it had (${areasLeft.length} Area, ${itemsLeft.length} save, files ${filesLeft.map((list, at) => `${BUCKETS[at]} ${list.length} of ${before[at].length}`).join(', ')})`,
+  );
 
   // ---------------------------------------------------------------- 5. delete account for good
   console.log('\n5. Delete account and data, no Undo');
@@ -305,11 +322,12 @@ try {
   check(staleRows.length === 0, 'and the session it had reads nothing');
   const job = await until(() => must('/rest/v1/job_log?select=status,user_id&stage=eq.account&order=created_at.desc&limit=1'), (list) => list[0]?.status === 'done', 20_000);
   check(job[0]?.status === 'done' && job[0]?.user_id === null, 'the job is on record as done, with no name on it');
-  const mine = await rest(me, `items?select=id&id=eq.${hotpot}`);
-  check(mine.length === 1 && (await signIn(day)).status === 200, "the other account's save and sign-in are untouched");
+  const [mine, theirs] = await Promise.all([rest(me, `items?select=id&id=eq.${last}`), rest(owner, `items?select=id&id=eq.${hotpot}`)]);
+  check(mine.length === 1 && theirs.length === 1 && (await signIn(day)).status === 200, "the other accounts' saves and sign-in are untouched");
 } finally {
-  // Both accounts go, however the run ended. The leaver is usually gone already.
+  // Every account goes, however the run ended. The leaver is usually gone already.
   await removeAccount(day).catch(() => {});
+  await removeAccount(phone).catch(() => {});
   await removeAccount(leaver).catch(() => {});
 }
 
