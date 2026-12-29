@@ -4,6 +4,7 @@ import {
   areasStillToFile,
   classifyFailure,
   isComplete,
+  isHeld,
   markStep,
   newEntry,
   parseOutbox,
@@ -163,5 +164,51 @@ describe('a capture the server already had', () => {
 
   it('a capture made just now is already filed where it was chosen', () => {
     expect(areasStillToFile(link({ areaIds: [A, B] }), { area_ids: [A] })).toBeNull();
+  });
+});
+
+describe('the day’s limit (PRD 14)', () => {
+  const MIDNIGHT = Date.parse('2026-12-30T05:00:00.000Z');
+  const fresh = newEntry({ id: 'a', type: 'note', capturedAt: '2026-12-29T20:00:00.000Z', timezone: 'America/New_York', text: 'Hot pot Saturday' }, true);
+  const offline = newEntry({ id: 'b', type: 'note', capturedAt: '2026-12-29T20:00:00.000Z', timezone: 'America/New_York', text: 'Made on the train' }, false);
+
+  it('a limit is its own answer, not “try again”', () => {
+    expect(classifyFailure(429, 'limit')).toBe('limit');
+    expect(classifyFailure(429)).toBe('retry');
+    expect(classifyFailure(429, 'busy')).toBe('retry');
+    expect(classifyFailure(400, 'limit')).toBe('reject');
+  });
+
+  it('a capture made just now and refused is dropped, so nothing retries', () => {
+    expect(markStep(fresh, 'create', 'limit', MIDNIGHT)).toBeNull();
+  });
+
+  it('a capture that was promised “Saved on this iPhone” is never dropped by a limit', () => {
+    expect(offline.promised).toBe(true);
+    const held = markStep(offline, 'create', 'limit', MIDNIGHT);
+    expect(held).toMatchObject({ id: 'b', created: false, waiting: true, heldUntil: MIDNIGHT, attempts: 0 });
+  });
+
+  it('the promise holds through a failed try in between', () => {
+    const lost = markStep(fresh, 'create', 'offline')!;
+    expect(lost.promised).toBe(true);
+    const retried = markStep(lost, 'create', 'retry')!;
+    expect(retried.waiting).toBe(false);
+    expect(markStep(retried, 'create', 'limit', MIDNIGHT)).toMatchObject({ waiting: true, heldUntil: MIDNIGHT });
+  });
+
+  it('a held capture waits for midnight, then goes again', () => {
+    const held = markStep(offline, 'create', 'limit', MIDNIGHT)!;
+    expect(isHeld(held, MIDNIGHT - 1)).toBe(true);
+    expect(isHeld(held, MIDNIGHT)).toBe(false);
+    expect(isHeld(fresh, MIDNIGHT - 1)).toBe(false);
+    expect(stepsFor(held)).toEqual(['create']);
+    expect(markStep(held, 'create', 'ok')).toMatchObject({ created: true, waiting: false });
+    expect(markStep(held, 'create', 'ok')!.heldUntil).toBeUndefined();
+  });
+
+  it('a held capture survives the app being closed', () => {
+    const held = markStep(offline, 'create', 'limit', MIDNIGHT)!;
+    expect(parseOutbox(serializeOutbox([held]))).toEqual([held]);
   });
 });

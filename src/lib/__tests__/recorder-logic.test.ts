@@ -23,7 +23,9 @@ import {
   rowClock,
   shouldDiscard,
   shouldRotate,
+  startRefusal,
   statusLabel,
+  stopToast,
   type Heard,
   type Journal,
   type Timeline,
@@ -245,5 +247,18 @@ describe('after the app was killed', () => {
   it('leaves a recording that had already been stopped as it was', () => {
     const stopped = journal({ parts: closePart(threeParts(), 2, 150), stopped: { duration: 150, recovered: false } });
     expect(recover(stopped, () => true).stopped).toEqual({ duration: 150, recovered: false });
+  });
+});
+
+describe('the day’s limit for recording (PRD 14)', () => {
+  it('says why a recording stopped itself', () => {
+    expect(stopToast('stop')).toBeNull();
+    expect(stopToast('limit')).toBe('Stopped at 6 hours, the longest one recording can be.');
+    expect(stopToast('day')).toBe('Stopped at 8 hours, today’s limit for recording.');
+  });
+
+  it('says why one cannot start, in the words of the capture limit', () => {
+    expect(startRefusal('recording')).toEqual({ text: 'That’s today’s limit for recording.', sub: 'It resets at midnight.' });
+    expect(startRefusal('captures')).toEqual({ text: 'That’s today’s limit for captures.', sub: 'It resets at midnight.' });
   });
 });

@@ -1,0 +1,70 @@
+# The day's limit for recording (PRD 14): eight hours. The `longday` account is seconds short of
+# it, so a recording stops itself after its first segment, keeps what it has, and another cannot
+# start.
+appId: com.percemato.scribe
+name: 85-recording-limit
+tags:
+  - recording
+  - capture
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: longday
+    permissions:
+      camera: unset
+      microphone: allow
+      notifications: allow
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+- tapOn:
+    id: recorder-title
+- inputText: 'The last few seconds'
+- pressKey: Enter
+
+# It stops by itself at the limit, and what was recorded is saved like any other recording.
+- extendedWaitUntil:
+    visible: 'Stopped at 8 hours, today’s limit for recording.'
+    timeout: 60000
+- assertNotVisible:
+    id: recorder
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*'
+    timeout: 15000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: files-recordings
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: files-recordings
+- extendedWaitUntil:
+    visible: 'The last few seconds, .*'
+    timeout: 40000
+- tapOn:
+    id: files-back
+
+# No other recording starts today.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible: 'That’s today’s limit for recording.'
+- assertVisible: 'It resets at midnight.'
+- assertNotVisible:
+    id: recorder

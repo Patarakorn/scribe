@@ -158,6 +158,36 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       return new Response(null, { status: 204 });
     }
 
+    if (name === 'rpc/claim_capture') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_limit: number };
+      let row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0, recording_seconds: 0 }));
+      if ((row.captures as number) >= args.p_limit) return Response.json(false);
+      row.captures = (row.captures as number) + 1;
+      return Response.json(true);
+    }
+
+    if (name === 'rpc/claim_recording_start') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_capture_limit: number; p_seconds_limit: number };
+      let row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0, recording_seconds: 0 }));
+      if (((row.recording_seconds as number | undefined) ?? 0) >= args.p_seconds_limit) return Response.json('recording');
+      if ((row.captures as number) >= args.p_capture_limit) return Response.json('captures');
+      row.captures = (row.captures as number) + 1;
+      return Response.json('ok');
+    }
+
+    if (name === 'rpc/count_recording') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_seconds: number };
+      let row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (!row) tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, captures: 0, recording_seconds: 0 }));
+      row.recording_seconds = ((row.recording_seconds as number | undefined) ?? 0) + args.p_seconds;
+      return Response.json(row.recording_seconds);
+    }
+
     if (name === 'rpc/claim_cover_generation') {
       if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
       const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_limit: number };

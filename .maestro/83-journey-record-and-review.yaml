@@ -1,0 +1,81 @@
+# Journey (PRD 15, M9): record, type a note while it runs, stop, and review what was said with
+# the audio and the note in place.
+appId: com.percemato.scribe
+name: 83-journey-record-and-review
+tags:
+  - journey
+  - recording
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+- tapOn:
+    id: recorder-title
+- inputText: 'Systems seminar'
+- pressKey: Enter
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+
+- tapOn:
+    id: recorder-note-input
+- inputText: 'Read the paper before Thursday'
+- tapOn:
+    id: recorder-note-add
+- assertVisible: 'Read the paper before Thursday'
+
+# Words arrive while it is still recording.
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+
+# It carries on behind the rest of the app, and comes back from the pill.
+- tapOn:
+    id: recorder-minimize
+- assertVisible:
+    id: recording-pill
+- tapOn:
+    id: recording-pill
+- assertVisible:
+    id: recorder
+
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- assertVisible: 'Recording · just now'
+- tapOn:
+    id: review-done
+
+# The review: a transcript with its audio, playable, and the note where it was typed.
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Systems seminar, A short recording, transcribed\..*'
+    timeout: 40000
+- tapOn: 'Systems seminar, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: audio-bar
+- tapOn:
+    id: audio-play
+- assertVisible:
+    id: audio-pause
+- tapOn:
+    id: audio-pause
+- scrollUntilVisible:
+    element: 'Read the paper before Thursday'
+    direction: DOWN
+    timeout: 90000
+    speed: 60
+- assertVisible: 'Your note'

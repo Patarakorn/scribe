@@ -1,0 +1,90 @@
+# The day's limit for captures (Capture limit board, PRD 14). The `capped` account has had its
+# hundred today: one more is refused with the board's words, the sheet closes, and nothing is
+# saved. A capture that was promised "Saved on this iPhone" is kept for tomorrow, not dropped.
+appId: com.percemato.scribe
+name: 84-capture-limit
+tags:
+  - capture
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: capped
+    permissions:
+      camera: unset
+      microphone: allow
+      notifications: allow
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'One more than a hundred'
+- tapOn:
+    id: text-save
+
+- assertVisible: 'That’s today’s limit for captures.'
+- assertVisible: 'It resets at midnight.'
+- assertNotVisible:
+    id: review-card
+- assertNotVisible: 'Write a note'
+- assertVisible:
+    id: capture-button
+
+# Nothing was saved, and nothing is waiting to be sent again.
+- tapOn:
+    id: tab-areas
+- assertNotVisible: 'One more than a hundred.*'
+- assertNotVisible: 'Saved on this iPhone'
+
+# A recording is a capture too.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible: 'That’s today’s limit for captures.'
+- assertNotVisible:
+    id: recorder
+
+# Made without a connection, a capture is kept on the phone, and the limit does not take it away.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Written on the train'
+- tapOn:
+    id: text-save
+- assertVisible: 'Saved on this iPhone'
+- tapOn:
+    id: review-done
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: sheet-scrim
+    optional: true
+- extendedWaitUntil:
+    visible: 'That’s today’s limit for captures.'
+    timeout: 15000
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: files-notes
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: files-notes
+- assertVisible: 'Typed note.*'
+- assertVisible: 'Saved on this iPhone'

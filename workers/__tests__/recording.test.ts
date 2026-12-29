@@ -400,7 +400,7 @@ describe('sweeper', () => {
   it('can run twice and change nothing the second time', async () => {
     const { deps } = world();
     await sweep({ db: deps.db, now: deps.now });
-    expect(await sweep({ db: deps.db, now: deps.now })).toEqual({ audio_deleted: 0, closed: 0, removed: 0 });
+    expect(await sweep({ db: deps.db, now: deps.now })).toEqual({ audio_deleted: 0, closed: 0, removed: 0, accounts: 0, purged: 0, files: 0, devices: 0 });
   });
 });
 

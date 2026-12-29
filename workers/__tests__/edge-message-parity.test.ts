@@ -4,7 +4,7 @@
 import { executionName, JOB_VERSION, parseJobMessage } from '@scribe/shared/jobs';
 import { describe, expect, it } from 'vitest';
 
-import { combineJob, coverJob, goalJob, ingestJob, JOB_VERSION as EDGE_JOB_VERSION, pingJob, rewriteJob } from '../../supabase/functions/_shared/job-message';
+import { accountJob, combineJob, coverJob, goalJob, ingestJob, JOB_VERSION as EDGE_JOB_VERSION, pingJob, rewriteJob } from '../../supabase/functions/_shared/job-message';
 
 const id = '0b8f6a52-6f0e-4c53-9d0c-6f1d5c1d2e3f';
 
@@ -54,5 +54,13 @@ describe('queue message built by the Edge Functions', () => {
     const tag = parseJobMessage(JSON.stringify(goalJob(id, goal, user)));
     expect(tag).toEqual({ ok: true, message: { v: 1, kind: 'goal', job_id: id, goal_id: goal, user_id: user } });
     expect(tag.ok && executionName(tag.message)).toBe(`goal-${id}`);
+  });
+
+  it('builds the job that removes an account', () => {
+    const user = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const asked = '2026-12-29T20:00:00.000Z';
+    const parsed = parseJobMessage(JSON.stringify(accountJob(id, user, asked)));
+    expect(parsed).toEqual({ ok: true, message: { v: 1, kind: 'account', job_id: id, user_id: user, requested_at: asked } });
+    expect(parsed.ok && executionName(parsed.message)).toBe(`account-${id}`);
   });
 });
