@@ -3,6 +3,7 @@
 // which order, and what is kept after the app was killed.
 import { clockLabel } from '@scribe/shared/links';
 import { MAX_RECORDING_SECONDS, SEGMENT_SECONDS, stitchSegments, type RecorderKind } from '@scribe/shared/recording';
+import { limitMessage, RECORDING_DAY_STOP, type CaptureLimit } from '@scribe/shared/usage';
 
 // ---------------------------------------------------------------- the timeline of segments
 
@@ -111,6 +112,19 @@ export const NOTICES = {
 
 /** The message when a recording stops itself at six hours. */
 export const LIMIT_TOAST = 'Stopped at 6 hours, the longest one recording can be.';
+
+/** Why a recording ended: the person, six hours in one recording, or the day's eight hours. */
+export type StopReason = 'stop' | 'limit' | 'day';
+
+/** What to say when a recording stopped itself, or null when the person stopped it. */
+export function stopToast(reason: StopReason): string | null {
+  return reason === 'limit' ? LIMIT_TOAST : reason === 'day' ? RECORDING_DAY_STOP : null;
+}
+
+/** What to say when the server will not start a recording today. */
+export function startRefusal(limit: CaptureLimit): { text: string; sub: string } {
+  return limitMessage(limit);
+}
 export const MIC_OFF = { title: 'Microphone is off for Scribe', body: 'Turn it on in Settings to record.', action: 'Open Settings' } as const;
 export const MIC_REASON = 'To record lectures, meetings and voice notes.';
 
@@ -190,6 +204,10 @@ export type Sync = {
   stopped: boolean;
   /** Failures in a row, for the wait before the next try. */
   attempts: number;
+  /** It began with no connection, so the person was told it is kept: a limit never drops it. */
+  promised?: boolean;
+  /** Refused by a day's limit and kept: not sent again before this time. */
+  heldUntil?: number;
 };
 
 /** Everything about one recording that must outlive the app: kept on the phone and rewritten at every change. */
@@ -239,6 +257,9 @@ export function applyStep(journal: Journal, step: Step): Journal {
   else sync.stopped = true;
   return { ...journal, sync };
 }
+
+/** True while a kept recording waits for the day to turn. */
+export const isHeldBack = (journal: Journal, now: number): boolean => !journal.sync.started && journal.sync.heldUntil !== undefined && now < journal.sync.heldUntil;
 
 export const failedStep = (journal: Journal): Journal => ({ ...journal, sync: { ...journal.sync, attempts: journal.sync.attempts + 1 } });
 

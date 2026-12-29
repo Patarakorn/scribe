@@ -74,6 +74,16 @@ export function deleteRecordingFiles(names: readonly string[]) {
   }
 }
 
+/** Account deletion: every recording still on this phone. */
+export function deleteAllRecordings() {
+  try {
+    const dir = recordings();
+    if (dir.exists) dir.delete();
+  } catch {
+    // A folder that will not delete is only wasted space.
+  }
+}
+
 /**
  * Decibels (−160 to 0) to a bar height. A quiet room reads about −45 on an iPhone and −30 on a
  * Mac's microphone, speech −25 to −5; squaring keeps the room low and lets a voice stand out.

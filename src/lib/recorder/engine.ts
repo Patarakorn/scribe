@@ -27,6 +27,7 @@ import {
   type Notice,
   type NoticeEvent,
   type NoticeKind,
+  type StopReason,
   type Timeline,
   type TypedNote,
 } from '@/lib/recorder/recorder-logic';
@@ -67,7 +68,7 @@ export type RecorderView = {
 
 export type EngineEvents = {
   /** Stop was pressed, or the recording ended itself: the journal as it was closed. */
-  onStopped: (journal: Journal, reason: 'stop' | 'limit') => void;
+  onStopped: (journal: Journal, reason: StopReason) => void;
   /** The microphone could not be started. */
   onFailed: () => void;
 };
@@ -351,7 +352,7 @@ export const recorder = {
   },
 
   /** Ends the recording. What is on the phone is sent by the uploader, now or when there is a connection. */
-  stop(reason: 'stop' | 'limit' = 'stop'): Promise<void> {
+  stop(reason: StopReason = 'stop'): Promise<void> {
     return inTurn(async () => {
       if (!current) return;
       const id = current.id;
@@ -364,6 +365,21 @@ export const recorder = {
       if (!E2E) await releaseSession().catch(() => undefined);
       if (closed) events?.onStopped(closed, reason);
       uploader.kick(id);
+    });
+  },
+
+  /** The server will not take this recording today: it ends and nothing of it is kept. */
+  discard(): Promise<void> {
+    return inTurn(async () => {
+      if (!current) return;
+      const id = current.id;
+      unwatch();
+      await closeAll().catch(() => undefined);
+      current = null;
+      mic = null;
+      emit();
+      if (!E2E) await releaseSession().catch(() => undefined);
+      uploader.cancel(id);
     });
   },
 

@@ -1,4 +1,5 @@
 import { shortDate } from '@scribe/shared/dates';
+import { SUGGESTION_ACTIONS, SUGGESTION_CATEGORY } from '@scribe/shared/push';
 import { ALERT_PREFIX, diffAlerts, planAlerts, type AlertKind, type AlertSource, type ReminderRow } from '@scribe/shared/reminders';
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
@@ -7,7 +8,7 @@ import { E2E } from '@/lib/env';
 import { readLibrary } from '@/lib/library';
 import type { Profile } from '@/lib/profile';
 import { queryClient } from '@/lib/query';
-import { completeReminder, fetchReminders, refetchReminders, remindersKey, snoozeReminder, todayNow } from '@/lib/reminders';
+import { acceptSuggestion, completeReminder, dismissSuggestion, fetchReminders, refetchReminders, remindersKey, snoozeReminder, todayNow } from '@/lib/reminders';
 import { inTurn, sourceNoun } from '@/lib/reminders-logic';
 import { storage } from '@/lib/storage';
 import { supabase } from '@/lib/supabase';
@@ -27,13 +28,16 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 // Category names may not contain ":" or "-".
 const CATEGORY: Record<AlertKind, string> = { list: 'reminder_list', save: 'reminder_save', plain: 'reminder_plain' };
 const SAMPLE_ID = 'sample-alert';
-const ACTION = { done: 'done', hour: 'hour', open: 'open' } as const;
+const ACTION = { done: 'done', hour: 'hour', open: 'open', add: SUGGESTION_ACTIONS.add.id, dismiss: SUGGESTION_ACTIONS.dismiss.id } as const;
 
 const KEYS = { handled: 'alerts:handled', queue: 'alerts:queue', asked: 'alerts:asked' };
 /** Ends the id of an alert set by "In an hour" while its snooze is still waiting to be saved. */
 const LATER_SUFFIX = ':later';
 
-type AlertData = { reminderId?: string; itemId?: string | null; sample?: boolean };
+type AlertData = { reminderId?: string; itemId?: string | null; sample?: boolean; /** Set by the server on the alert for a suggested reminder (packages/shared/src/push.ts). */ kind?: string };
+
+/** The alert for a suggested reminder comes from the server, so it is known by what it carries, not by its name. */
+const isSuggestion = (data: AlertData): data is AlertData & { reminderId: string } => data.kind === 'suggestion' && typeof data.reminderId === 'string';
 
 // ------------------------------------------------------------------ permission
 
@@ -65,7 +69,7 @@ export const askedForAlerts = () => storage.getBoolean(KEYS.asked) === true;
 export const rememberAsked = () => storage.set(KEYS.asked, true);
 
 // What was answered on an alert with no connection waits here until it can be saved.
-type Queued = { action: 'done' | 'hour'; reminderId: string; at: number };
+type Queued = { action: 'done' | 'hour' | 'add' | 'dismiss'; reminderId: string; at: number };
 
 const readQueue = (): Queued[] => {
   try {
@@ -142,6 +146,16 @@ async function reconcile() {
       .filter((entry) => entry.request.identifier.startsWith(ALERT_PREFIX) && !live.has(String((entry.request.content.data as AlertData).reminderId)))
       .map((entry) => Notifications.dismissNotificationAsync(entry.request.identifier)),
   );
+  // And a suggestion that was answered in the app no longer asks from the lock screen.
+  const asking = new Set(rows.filter((row) => row.status === 'suggested').map((row) => row.id));
+  await Promise.all(
+    shown
+      .filter((entry) => {
+        const data = (entry.request.content.data ?? {}) as AlertData;
+        return isSuggestion(data) && !asking.has(data.reminderId);
+      })
+      .map((entry) => Notifications.dismissNotificationAsync(entry.request.identifier)),
+  );
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -166,6 +180,13 @@ async function run() {
   }
 }
 
+/** Account deletion: nothing waits to ring and nothing stays on the lock screen. */
+export function clearAlerts() {
+  if (timer) clearTimeout(timer);
+  void Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
+  void Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+}
+
 /** Brings the phone's waiting alerts in line with the reminders. Safe to call often. */
 export function syncAlerts() {
   if (timer) clearTimeout(timer);
@@ -186,6 +207,11 @@ async function loadReminders(userId: string): Promise<boolean> {
 
 async function apply(userId: string, entry: Queued): Promise<boolean> {
   const row = queryClient.getQueryData<ReminderRow[]>(remindersKey(userId))?.find((reminder) => reminder.id === entry.reminderId);
+  if (entry.action === 'add' || entry.action === 'dismiss') {
+    // Added, dismissed or deleted since the alert was sent: there is nothing left to do.
+    if (!row || row.status !== 'suggested') return true;
+    return entry.action === 'add' ? (await acceptSuggestion(userId, row.id)).ok : dismissSuggestion(userId, row.id);
+  }
   // Finished, deleted or dismissed since the alert was made: there is nothing left to do.
   if (!row || row.status !== 'open') return true;
   if (entry.action === 'done') return (await completeReminder(userId, row.id)).ok;
@@ -227,8 +253,11 @@ async function flushQueue() {
   writeQueue(left);
 }
 
-/** Where an alert's "Open list" (or a tap on the alert) leads: the save it came from, or today's reminders. */
-export type OpenRequest = { itemId: string | null };
+/**
+ * Where an alert's "Open list" (or a tap on the alert) leads: the save it came from, or today's
+ * reminders. A tap on a suggested reminder's alert leads to Reminders, where its card is.
+ */
+export type OpenRequest = { itemId: string | null; suggestions?: true };
 
 let pendingOpen: OpenRequest | null = null;
 let opener: ((request: OpenRequest) => void) | null = null;
@@ -248,17 +277,31 @@ export function onAlertOpen(listener: (request: OpenRequest) => void): () => voi
 
 function respond(response: Notifications.NotificationResponse) {
   const request = response.notification.request;
-  const data = (request.content.data ?? {}) as AlertData;
-  const sample = request.identifier === SAMPLE_ID || data.sample === true;
-  if (!sample && !request.identifier.startsWith(ALERT_PREFIX)) return;
+  answer({ identifier: request.identifier, data: (request.content.data ?? {}) as AlertData, action: response.actionIdentifier, date: response.notification.date });
+  Notifications.clearLastNotificationResponse();
+}
+
+type Answer = { identifier: string; data: AlertData; action: string; date: number };
+
+function answer({ identifier, data, action, date }: Answer) {
+  const sample = identifier === SAMPLE_ID || data.sample === true;
+  const suggestion = isSuggestion(data);
+  if (!sample && !suggestion && !identifier.startsWith(ALERT_PREFIX)) return;
 
   // The same answer can arrive twice: from the listener, and as "the last one" when the app starts.
-  const key = `${request.identifier}|${response.actionIdentifier}|${response.notification.date}`;
+  const key = `${identifier}|${action}|${date}`;
   if (storage.getString(KEYS.handled) === key) return;
   storage.set(KEYS.handled, key);
-  Notifications.clearLastNotificationResponse();
 
-  const action = response.actionIdentifier;
+  if (suggestion) {
+    // "Add reminder" and "Not now" are answered without the app being opened (Notifications · lock screen).
+    if (action === ACTION.add || action === ACTION.dismiss) return void act({ action, reminderId: data.reminderId, at: Date.now() });
+    const open: OpenRequest = { itemId: null, suggestions: true };
+    if (opener) opener(open);
+    else pendingOpen = open;
+    return;
+  }
+
   if (action === ACTION.done || action === ACTION.hour) {
     if (!sample && data.reminderId) void act({ action, reminderId: data.reminderId, at: Date.now() });
     return;
@@ -266,6 +309,16 @@ function respond(response: Notifications.NotificationResponse) {
   const open: OpenRequest = { itemId: sample ? null : (data.itemId ?? null) };
   if (opener) opener(open);
   else pendingOpen = open;
+}
+
+/**
+ * Test builds only: answers the alert for a suggested reminder as the system would after a tap on
+ * "Add reminder", "Not now" or the alert itself. A simulator in a screen test cannot be sent a push.
+ */
+export function answerSuggestionForTest(reminderId: string, itemId: string | null, tapped: 'add' | 'dismiss' | 'open') {
+  if (!E2E) return;
+  const action = tapped === 'open' ? Notifications.DEFAULT_ACTION_IDENTIFIER : ACTION[tapped];
+  answer({ identifier: `e2e-suggestion-${reminderId}`, data: { kind: 'suggestion', reminderId, itemId }, action, date: Date.now() });
 }
 
 // ------------------------------------------------------------------ "See how they look"
@@ -306,7 +359,11 @@ export function startAlerts() {
   // A reminder that comes due while the app is open still shows. (Not during the screen tests: a
   // banner over the top of the screen would take the taps meant for the buttons under it.)
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: !E2E, shouldShowList: true, shouldPlaySound: !E2E, shouldSetBadge: false }),
+    handleNotification: async (notification) => {
+      // A suggestion that arrives while Scribe is in front is already on screen as a card: nothing is shown over it.
+      if (isSuggestion((notification.request.content.data ?? {}) as AlertData)) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
+      return { shouldShowBanner: !E2E, shouldShowList: true, shouldPlaySound: !E2E, shouldSetBadge: false };
+    },
   });
 
   // One at a time. Each call reads the button sets the phone holds and writes them back with its
@@ -315,6 +372,7 @@ export function startAlerts() {
     () => Notifications.setNotificationCategoryAsync(CATEGORY.list, [DONE, LATER, button(ACTION.open, 'Open list', true)]),
     () => Notifications.setNotificationCategoryAsync(CATEGORY.save, [DONE, LATER, button(ACTION.open, 'Open save', true)]),
     () => Notifications.setNotificationCategoryAsync(CATEGORY.plain, [DONE, LATER]),
+    () => Notifications.setNotificationCategoryAsync(SUGGESTION_CATEGORY, [button(ACTION.add, SUGGESTION_ACTIONS.add.label, false), button(ACTION.dismiss, SUGGESTION_ACTIONS.dismiss.label, false)]),
   ]);
 
   Notifications.addNotificationResponseReceivedListener(respond);

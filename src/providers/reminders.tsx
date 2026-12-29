@@ -23,6 +23,7 @@ import {
   type Undoable,
 } from '@/lib/reminders';
 import type { SuggestionCard } from '@/lib/reminders-logic';
+import { syncThisDevice } from '@/lib/share';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import type { ToastAction } from '@/lib/toast-logic';
@@ -110,7 +111,11 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     setQuestion(null);
     if (!asked) return;
     if (!allowed) return asked.answer(false);
-    void requestAlertPermission().then(asked.answer);
+    void requestAlertPermission().then((granted) => {
+      // Alerts are allowed: the server may now reach this phone about a suggested reminder.
+      if (granted && userId) syncThisDevice(userId);
+      asked.answer(granted);
+    });
   };
   /**
    * The first reminder with a day is when alerts start to matter: that is when the app asks, once.
@@ -125,7 +130,9 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onAlertOpen((request) => {
-        if (request.itemId) router.navigate({ pathname: '/reminders/item/[id]', params: { id: request.itemId } });
+        // A suggested reminder's alert: Reminders itself, where the card with Add and Dismiss is.
+        if (request.suggestions) router.navigate('/reminders');
+        else if (request.itemId) router.navigate({ pathname: '/reminders/item/[id]', params: { id: request.itemId } });
         else router.navigate(listHref('today'));
       }),
     [],

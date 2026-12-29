@@ -154,5 +154,6 @@ export function entryFromShare(shared: SharedLink, online: boolean): OutboxEntry
   const draft = draftFromLink(shared.url);
   if (!draft) return null;
   const entry = newEntry({ id: shared.id, type: draft.type, capturedAt: shared.capturedAt, timezone: shared.timezone, url: draft.url, ...(shared.areaIds.length > 0 ? { areaIds: shared.areaIds } : {}) }, online);
-  return shared.note ? { ...entry, note: shared.note } : entry;
+  // The card kept it and said so ("Saved on this iPhone"): a day's limit holds it, never drops it.
+  return { ...entry, promised: true, ...(shared.note ? { note: shared.note } : {}) };
 }

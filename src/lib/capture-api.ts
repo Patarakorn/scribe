@@ -1,4 +1,5 @@
 import { BUCKET_DERIVED, BUCKET_ORIGINALS, storagePaths, type CaptureRequest, type CaptureResponse } from '@scribe/shared/capture';
+import type { CaptureLimit } from '@scribe/shared/usage';
 
 import { shouldWarm, type CaptureFile } from '@/lib/capture-logic';
 import { readBytes } from '@/lib/files';
@@ -14,7 +15,7 @@ const TIMEOUT_MS = 20_000;
 const FUNCTION_REGION = 'us-east-2';
 
 /** `status` is the HTTP status, or null when the server could not be reached. */
-export type Sent<T> = { ok: true; data: T } | { ok: false; status: number | null; code?: string };
+export type Sent<T> = { ok: true; data: T } | { ok: false; status: number | null; code?: string; /** Which of the day's limits refused it, with code "limit". */ limit?: CaptureLimit };
 
 /** Calls the `capture` Edge Function as the signed-in person. */
 export async function callCapture<T = CaptureResponse>(body: CaptureRequest): Promise<Sent<T>> {
@@ -34,7 +35,8 @@ export async function callCapture<T = CaptureResponse>(body: CaptureRequest): Pr
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const code = payload && typeof payload === 'object' && 'error' in payload ? String((payload as { error: unknown }).error) : undefined;
-      return { ok: false, status: response.status, code };
+      const named = payload && typeof payload === 'object' && 'limit' in payload ? (payload as { limit: unknown }).limit : undefined;
+      return { ok: false, status: response.status, code, ...(named === 'captures' || named === 'recording' ? { limit: named } : {}) };
     }
     return { ok: true, data: payload as T };
   } catch {

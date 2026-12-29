@@ -19,6 +19,7 @@ import {
   type SharedLink,
   type Unrevoked,
 } from '@/lib/share-logic';
+import { syncDevice } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 
 // The app's side of the share card (PRD 6.14). At sign-in this phone gets a capture token: the
@@ -142,7 +143,10 @@ export function ensureShareAccess(userId: string, areas: readonly ShareArea[]): 
       // Could not ask (no connection): what is there stays.
       if (known.error || known.data) {
         writeConfig({ ...stored, region: FUNCTION_REGION, areas: [...areas] });
-        if (known.data) ensuredFor = userId;
+        if (known.data) {
+          ensuredFor = userId;
+          void syncDevice(stored.device_id);
+        }
         return;
       }
     } else if (storedRow) {
@@ -158,13 +162,22 @@ export function ensureShareAccess(userId: string, areas: readonly ShareArea[]): 
     const written = writeConfig(buildShareConfig({ url: PROJECT_URL, key: PUBLISHABLE_KEY, region: FUNCTION_REGION, token, userId, deviceId: made.data.id, areas }));
     // A token the card cannot read is of no use to anyone.
     if (!written) await supabase.from('devices').delete().eq('id', made.data.id);
-    else ensuredFor = userId;
+    else {
+      ensuredFor = userId;
+      void syncDevice(made.data.id);
+    }
   })()
     .catch(() => undefined)
     .finally(() => {
       working = null;
     });
   return working;
+}
+
+/** Alerts were just allowed: this phone's row learns where to reach it. */
+export function syncThisDevice(userId: string) {
+  const stored = readConfig();
+  if (stored && stored.user_id === userId) void syncDevice(stored.device_id);
 }
 
 /** The Areas changed: the card should offer the new ones. */
@@ -202,6 +215,14 @@ export function forgetShareAccess() {
   if (stored) writeUnrevoked(addUnrevoked(readUnrevoked(), { user_id: stored.user_id, device_id: stored.device_id }));
   removeConfig();
   for (const file of outboxFiles()) remove(file);
+}
+
+/** Account deletion: the card's access, its kept links and the list of rows to remove later. The server removes the rows itself. */
+export function wipeShareAccess() {
+  ensuredFor = null;
+  removeConfig();
+  for (const file of outboxFiles()) remove(file);
+  writeUnrevoked([]);
 }
 
 function outboxFiles(): File[] {

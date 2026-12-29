@@ -4,13 +4,14 @@
 // it left off. It draws nothing: the recorder provider listens.
 import type { CaptureResponse, RecordSegmentResponse, RecordStartResponse } from '@scribe/shared/capture';
 import { audioPath, BUCKET_AUDIO, MAX_OVERLAP_SECONDS, SEGMENT_MIME } from '@scribe/shared/recording';
+import { msUntilLocalMidnight, type CaptureLimit } from '@scribe/shared/usage';
 
 import { callCapture, type Sent } from '@/lib/capture-api';
 import { isOnline } from '@/lib/connectivity';
 import { classifyFailure } from '@/lib/outbox-logic';
 import { journals } from '@/lib/recorder/journal';
 import { deleteRecordingFiles, recordingFile } from '@/lib/recorder/mic';
-import { applyStep, failedStep, isSynced, nextStep, retryDelayMs, shouldDiscard, type Journal, type Step } from '@/lib/recorder/recorder-logic';
+import { applyStep, failedStep, isHeldBack, isSynced, nextStep, retryDelayMs, shouldDiscard, type Journal, type Step } from '@/lib/recorder/recorder-logic';
 import { supabase } from '@/lib/supabase';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
@@ -23,17 +24,30 @@ export type UploaderEvents = {
   onTold: (id: string) => void;
   /** The recording cannot be saved. */
   onRejected: (journal: Journal) => void;
+  /**
+   * The day's limit refused the recording (PRD 14). `kept` when it began with no connection: it
+   * stays on the phone and goes tomorrow. Otherwise the listener ends it and nothing is saved.
+   */
+  onLimit: (journal: Journal, limit: CaptureLimit, kept: boolean) => void;
+  /** The day reached its eight hours while this one ran: the listener stops it, and all of it is kept. */
+  onDayLimit: (id: string) => void;
 };
 
 let events: UploaderEvents | null = null;
 const inFlight = new Set<string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-type Outcome = 'ok' | 'offline' | 'retry' | 'skip' | 'again' | 'closed' | 'gone';
+type Outcome = 'ok' | 'offline' | 'retry' | 'skip' | 'again' | 'closed' | 'gone' | 'captures' | 'recording';
+
+/** A failure by its status alone. The day's limits are named in the answer and read where they can happen. */
+function failureOf(status: number | null): 'offline' | 'retry' | 'reject' {
+  const failure = classifyFailure(status);
+  return failure === 'limit' ? 'retry' : failure;
+}
 
 function outcomeOf(result: Sent<unknown>): Outcome {
   if (result.ok) return 'ok';
-  const failure = classifyFailure(result.status);
+  const failure = failureOf(result.status);
   return failure === 'reject' ? 'gone' : failure;
 }
 
@@ -54,7 +68,7 @@ async function uploadAudio(userId: string, journal: Journal, ord: number): Promi
     });
     if (result.status >= 200 && result.status < 300) return 'ok';
     // Refused for good (too large, not allowed): the recording goes on without this minute.
-    return classifyFailure(result.status) === 'reject' ? 'skip' : 'retry';
+    return failureOf(result.status) === 'reject' ? 'skip' : 'retry';
   } catch {
     return 'offline';
   }
@@ -70,6 +84,7 @@ async function run(userId: string, journal: Journal, step: Step): Promise<Outcom
       title: journal.title,
       title_edited: journal.titleEdited,
     });
+    if (!result.ok && result.status === 429 && result.code === 'limit') return result.limit ?? 'captures';
     return outcomeOf(result);
   }
 
@@ -78,7 +93,7 @@ async function run(userId: string, journal: Journal, step: Step): Promise<Outcom
     if (!note) return 'skip';
     const { error, status } = await supabase.from('recording_notes').upsert({ id: note.id, item_id: journal.id, t_seconds: note.t, text: note.text }, { onConflict: 'id' });
     if (!error) return 'ok';
-    const outcome = classifyFailure(status > 0 ? status : null);
+    const outcome = failureOf(status > 0 ? status : null);
     // A note the server will never take must not hold up the audio.
     return outcome === 'reject' ? 'skip' : outcome;
   }
@@ -97,12 +112,15 @@ async function run(userId: string, journal: Journal, step: Step): Promise<Outcom
       overlap: Math.min(part.overlap, MAX_OVERLAP_SECONDS),
       gap: part.gap,
     });
-    if (result.ok) return 'ok';
+    if (result.ok) {
+      if (result.data.limit) events?.onDayLimit(journal.id);
+      return 'ok';
+    }
     if (result.status === 409 && result.code === 'audio_missing') return 'again';
     // Closed on the server already (it gives up on a recording nobody stops for two days).
     if (result.status === 409 && result.code === 'closed') return 'closed';
     if (result.status === 404) return 'gone';
-    const outcome = classifyFailure(result.status);
+    const outcome = failureOf(result.status);
     return outcome === 'reject' ? 'skip' : outcome;
   }
 
@@ -134,6 +152,12 @@ function later(id: string, attempts: number) {
   timers.set(id, setTimeout(() => void send(id), retryDelayMs(attempts)));
 }
 
+/** Tries again once the day has turned. A timer cannot wait longer than about 24 days; a day is well inside that. */
+function hold(id: string, heldUntil: number) {
+  clearTimeout(timers.get(id));
+  timers.set(id, setTimeout(() => void send(id), Math.max(1000, heldUntil - Date.now() + 1000)));
+}
+
 async function send(id: string) {
   const owner = journals.owner();
   if (inFlight.has(id) || !owner) return;
@@ -155,8 +179,16 @@ async function send(id: string) {
       }
       const step = nextStep(journal);
       if (!step) return;
-      // Nothing is tried without a connection: the audio waits on the phone.
-      if (!isOnline()) return;
+      // Kept past a day's limit: it goes when the day turns.
+      if (isHeldBack(journal, Date.now())) {
+        hold(id, journal.sync.heldUntil ?? 0);
+        return;
+      }
+      // Nothing is tried without a connection: the audio waits on the phone, and is never refused later.
+      if (!isOnline()) {
+        if (!journal.sync.started && !journal.sync.promised) journals.change(id, (current) => ({ ...current, sync: { ...current.sync, promised: true } }));
+        return;
+      }
 
       const outcome = await run(owner, journal, step);
       if (journals.owner() !== owner || !journals.get(id)) return;
@@ -174,6 +206,20 @@ async function send(id: string) {
         journals.change(id, (current) => ({ ...current, sync: { ...current.sync, stopped: true } }));
         continue;
       }
+      if (outcome === 'captures' || outcome === 'recording') {
+        const refused = journals.get(id);
+        if (!refused) return;
+        if (!refused.sync.promised) {
+          // The listener ends the recording if it is still running, and drops it.
+          events?.onLimit(refused, outcome, false);
+          return;
+        }
+        const heldUntil = Date.now() + msUntilLocalMidnight(new Date(), refused.timezone);
+        const held = journals.change(id, (current) => ({ ...current, sync: { ...current.sync, heldUntil } }));
+        hold(id, heldUntil);
+        if (held) events?.onLimit(held, outcome, true);
+        return;
+      }
       if (outcome === 'gone') {
         const gone = journals.get(id);
         if (gone) {
@@ -185,6 +231,7 @@ async function send(id: string) {
       const failed = journals.change(id, (current) => {
         const next = failedStep(current);
         // The server could not see the file: send it again.
+        if (outcome === 'offline' && step.kind === 'start') next.sync.promised = true;
         return outcome === 'again' && step.kind === 'tell' ? { ...next, sync: { ...next.sync, uploaded: next.sync.uploaded.filter((ord) => ord !== step.ord) } } : next;
       });
       // Offline by the phone's own account: the reconnect sends it. Otherwise try again by the clock.

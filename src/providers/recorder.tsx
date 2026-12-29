@@ -1,17 +1,17 @@
 import { NOTHING_RECORDED, type RecorderKind } from '@scribe/shared/recording';
-import * as Haptics from 'expo-haptics';
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { useOnline } from '@/lib/connectivity';
+import { haptic } from '@/lib/haptics';
 import { recorder, type RecorderView } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { recordingFile } from '@/lib/recorder/mic';
-import { catchingUp, LIMIT_TOAST, liveLines, recover, shouldDiscard, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
+import { catchingUp, liveLines, recover, shouldDiscard, startRefusal, stopToast, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth';
-import { useCapture } from '@/providers/capture';
+import { LIMIT_TOAST_MS, useCapture } from '@/providers/capture';
 import { useToast } from '@/providers/toast';
 
 type RecorderApi = {
@@ -97,6 +97,20 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
       onSaved: (journal, response) => latest.current.capture.recordingSaved(journal.id, response),
       onTold: () => setTold((count) => count + 1),
       onRejected: () => latest.current.toast.show({ text: 'Couldn’t save that recording.' }),
+      onLimit: (journal, limit, kept) => {
+        if (!kept) {
+          // Capture limit board: nothing is saved, the sheet closes, the toast says why.
+          if (recorder.activeId() === journal.id) void recorder.discard();
+          else uploader.cancel(journal.id);
+          latest.current.capture.dropRecording(journal.id);
+          latest.current.capture.closeSheet();
+          haptic('refused');
+        }
+        latest.current.toast.show({ ...startRefusal(limit), durationMs: LIMIT_TOAST_MS });
+      },
+      onDayLimit: (id) => {
+        if (recorder.activeId() === id) void recorder.stop('day');
+      },
     });
     recorder.listen({
       onStopped: (journal, reason) => {
@@ -105,9 +119,10 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
           latest.current.toast.show({ text: NOTHING_RECORDED });
           return;
         }
-        if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        haptic('saved');
         latest.current.capture.reviewRecording(journal.id);
-        if (reason === 'limit') latest.current.toast.show({ text: LIMIT_TOAST, durationMs: 8000 });
+        const stopped = stopToast(reason);
+        if (stopped) latest.current.toast.show({ text: stopped, durationMs: 8000 });
       },
       onFailed: () => {
         latest.current.capture.closeSheet();

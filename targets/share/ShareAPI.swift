@@ -11,12 +11,16 @@ struct Created: Decodable {
   let triage: Triage?
 }
 
+private struct Refusal: Decodable { let error: String }
+
 enum Sent<Value> {
   case ok(Value)
   /// The server could not be reached, or it is having trouble: the link waits on the phone.
   case later
   /// The server will not take this link.
   case refused
+  /// The day's limit for captures is reached: nothing is saved and nothing waits.
+  case limit
 }
 
 struct ShareAPI {
@@ -52,6 +56,8 @@ struct ShareAPI {
       guard let value = try? JSONDecoder().decode(Value.self, from: answer) else { return .later }
       return .ok(value)
     }
+    // The day's limit names itself; any other 429 is the server asking for a moment.
+    if status == 429, let refusal = try? JSONDecoder().decode(Refusal.self, from: answer), refusal.error == "limit" { return .limit }
     // Signed out elsewhere, too many at once, or the server's own trouble: Scribe sends it later.
     if status == 401 || status == 403 || status == 408 || status == 429 || status >= 500 { return .later }
     return .refused

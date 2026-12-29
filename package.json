@@ -96,6 +96,7 @@
     "seed:local": "node scripts/seed-local-users.mjs",
     "seed:walk": "node scripts/seed-local-users.mjs walk && node scripts/seed-demo.mjs --account walk",
     "seed:prep": "node scripts/seed-local-users.mjs prep && node scripts/seed-prep.mjs",
+    "seed:edge": "node scripts/seed-local-users.mjs capped longday leaver",
     "worker:local": "node scripts/worker-local.mjs",
     "functions:local": "supabase functions serve --env-file supabase/functions/local.env",
     "e2e": "node scripts/e2e.mjs",

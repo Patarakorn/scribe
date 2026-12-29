@@ -52,9 +52,11 @@ const allFlows = readdirSync(flowsDir)
     const head = text.slice(0, text.indexOf('\n---'));
     const tags = [...(head.match(/^tags:\n((?: +- .*\n?)*)/m)?.[1] ?? '').matchAll(/- *(\S+)/g)].map((match) => match[1]);
     // Owner, friend and prep flows share those accounts; a demo flow has a library to itself in every lane.
-    const shared = /common\/sign-in\.yaml|e2eAccount: (owner|friend|prep)|\$\{EMAIL\}/.test(text);
+    // So do the accounts of the day's limits and of account deletion: one of each, so their flows run one after another.
+    const shared = /common\/sign-in\.yaml|e2eAccount: (owner|friend|prep|capped|longday|leaver)|\$\{EMAIL\}/.test(text);
+    const own = [...text.matchAll(/e2eAccount: (capped|longday|leaver)/g)].map((match) => match[1]);
     // `prep` holds the saves Scribe offers to combine and link (scripts/seed-prep.mjs).
-    return { name: file.replace(/\.yaml$/, ''), file: `.maestro/${file}`, tags, shared, prep: /e2eAccount: prep/.test(text) };
+    return { name: file.replace(/\.yaml$/, ''), file: `.maestro/${file}`, tags, shared, prep: /e2eAccount: prep/.test(text), own };
   });
 
 function chosen() {
@@ -135,12 +137,15 @@ const node = (script, ...rest) => new Promise((resolve) => {
 });
 const accounts = lanes.map((lane) => lane.account);
 const prep = flows.some((flow) => flow.prep);
-if ((await node('./seed-local-users.mjs', 'owner', 'friend', ...(prep ? ['prep'] : []), ...accounts)) !== 0) process.exit(1);
+// `capped`, `longday` and `leaver`: only when a flow of theirs is in this run.
+const own = [...new Set(flows.flatMap((flow) => flow.own))];
+if ((await node('./seed-local-users.mjs', 'owner', 'friend', ...(prep ? ['prep'] : []), ...own, ...accounts)) !== 0) process.exit(1);
 const seeded = await Promise.all([...accounts.map((account) => node('./seed-demo.mjs', '--account', account)), ...(prep ? [node('./seed-prep.mjs')] : [])]);
 if (seeded.some((code) => code !== 0)) process.exit(1);
 
 const { users } = JSON.parse(readFileSync(new URL('../supabase/local/test-users.json', import.meta.url), 'utf8'));
 const owner = users.find((user) => user.key === 'owner');
+const leaver = users.find((user) => user.key === 'leaver');
 
 // Maestro needs Java. Homebrew's openjdk is not linked into the system, so macOS cannot find it
 // unless JAVA_HOME says where it is. A JAVA_HOME that is already set is left alone.
@@ -174,7 +179,7 @@ mkdirSync(runDir, { recursive: true });
 function runLane(lane, index) {
   const dir = `${runDir}/lane-${index + 1}`;
   mkdirSync(dir, { recursive: true });
-  const env = { EMAIL: owner.email, PASSWORD: owner.password, DEMO_ACCOUNT: lane.account, ...demoIdVariables(lane.account) };
+  const env = { EMAIL: owner.email, PASSWORD: owner.password, LEAVER_EMAIL: leaver.email, LEAVER_PASSWORD: leaver.password, DEMO_ACCOUNT: lane.account, ...demoIdVariables(lane.account) };
   const child = spawn(
     'maestro',
     [
