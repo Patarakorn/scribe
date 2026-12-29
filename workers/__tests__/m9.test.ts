@@ -112,6 +112,26 @@ describe('the alert for a suggested reminder', () => {
     expect(store.table('reminders')[0].alerted_at).toBeNull();
   });
 
+  it('leaves a row in the job log for a send, and one that says why when it failed', async () => {
+    const sent = world();
+    await alert(job, sent.deps);
+    await alert(job, sent.deps);
+    expect(sent.store.table('job_log')).toHaveLength(1);
+    expect(sent.store.table('job_log')[0]).toMatchObject({ user_id: USER, item_id: ITEM, stage: 'alert', status: 'done' });
+
+    const failed = world();
+    (failed.deps as unknown as { push: PushSender }).push = async () => {
+      throw new Error('push failed with 503');
+    };
+    await expect(alert(job, failed.deps)).rejects.toThrow('503');
+    expect(failed.store.table('job_log')).toHaveLength(1);
+    expect(failed.store.table('job_log')[0]).toMatchObject({ item_id: ITEM, stage: 'alert', status: 'failed', error: 'push failed with 503' });
+
+    const off = world({ settings: { suggestions_on: false } });
+    await alert(job, off.deps);
+    expect(off.store.table('job_log')).toHaveLength(0);
+  });
+
   it('does nothing without a push sender (a build with no push)', async () => {
     const { store, deps } = world();
     delete (deps as unknown as { push?: PushSender }).push;

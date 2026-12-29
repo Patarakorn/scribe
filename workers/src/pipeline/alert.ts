@@ -4,6 +4,8 @@
 // It is sent only while the suggestion is still waiting and suggestions are switched on. The
 // reminder is marked first, in one statement, so a stage that runs twice sends once; the mark
 // comes off again if the push service could not be reached, so the next try can send.
+// A send, or a try that failed, leaves a row in job_log (stage `alert`), which is where to look
+// when a phone stayed quiet (docs/RELEASE.md). A save with nothing to announce leaves none.
 import { localDate } from '@scribe/shared/dates';
 import type { ItemType } from '@scribe/shared/items';
 import { EXPO_PUSH_TOKEN, suggestionAlert, suggestionPush } from '@scribe/shared/push';
@@ -32,8 +34,14 @@ export async function alert(job: Job, deps: PipelineDeps): Promise<{ sent: numbe
   if (!item) return { sent: 0 };
 
   const now = deps.now();
+  const started = Date.parse(now);
+  const record = (outcome: { status: 'done' } | { status: 'failed'; error: string }) => {
+    const finished = deps.now();
+    return db.insert('job_log', { ...mine, item_id: job.item_id, stage: 'alert', ...outcome, duration_ms: Math.max(0, Date.parse(finished) - started), finished_at: finished });
+  };
   const today = localDate(new Date(now), profile.timezone ?? 'UTC');
   let sent = 0;
+  let tried = false;
   for (const reminder of reminders) {
     const one = { id: reminder.id, ...mine };
     if ((await db.update('reminders', { ...one, status: 'suggested', alerted_at: null }, { alerted_at: now })) !== 1) continue;
@@ -43,12 +51,16 @@ export async function alert(job: Job, deps: PipelineDeps): Promise<{ sent: numbe
       results = await push(suggestionPush(tokens, words, { reminderId: reminder.id, itemId: job.item_id }));
     } catch (error) {
       await db.update('reminders', one, { alerted_at: null });
+      // The sender's errors name a status only, never what was sent.
+      await record({ status: 'failed', error: (error instanceof Error ? error.message : 'push failed').slice(0, 200) }).catch(() => undefined);
       throw error;
     }
+    tried = true;
     for (const result of results) {
       if (result.gone) await db.update('devices', { ...mine, push_token: result.token }, { push_token: null });
     }
     sent += results.filter((result) => result.ok).length;
   }
+  if (tried) await record({ status: 'done' }).catch(() => undefined);
   return { sent };
 }
