@@ -4,8 +4,10 @@ import {
   actionablePill,
   addActionable,
   availableViews,
+  deckOf,
   editActionable,
   eventReminder,
+  followOf,
   kickerLine,
   moveActionable,
   openView,
@@ -65,8 +67,51 @@ const spot = (ord: number, over: Partial<MapPlace> = {}): MapPlace => ({ id: `p$
 const TRANSCRIPT = { summary: ['The talk is about the loop around the model.'], key_points: ['The harness decides what the model sees.'], chapters: [{ t_start: 42, title: 'The loop', summary: 'Propose, run, read.' }] };
 const THREAD = { assistant_name: 'ChatGPT', takeaways: ['Start read-only.'], turns: [{ role: 'user', text: 'How?' }, { role: 'assistant', text: 'Like this.' }] };
 const EVENT = { title: 'Winter concert', organizer: 'University Symphony', starts_at: '2027-01-16T20:00:00', ends_at: null, timezone: 'America/New_York', venue: 'Sanders Theatre', address: '45 Quincy St, Cambridge', lat: null, lng: null, url: null, details: [{ label: 'Price', value: 'Students $10' }] };
+const FOLLOW = {
+  kind: 'workout',
+  total_minutes: 25,
+  ingredients: [],
+  sections: [{ title: 'Press', steps: [{ name: 'Bench press', detail: 'Bar to the lower chest.', sets: 4, reps: '8', rest_seconds: 60, duration_seconds: null, t_seconds: 12 }] }],
+};
+const DECK = {
+  page_count: 2,
+  key_points: ['Small islands hold fewer species.'],
+  pages: [
+    { n: 1, image_path: 'u/i1/page-001.jpg', thumb_path: 'u/i1/page-001-s.jpg', title: 'Island biogeography', notes: 'The title slide.', terms: [], width: 1600, height: 900 },
+    { n: 2, image_path: 'u/i1/page-002.jpg', thumb_path: 'u/i1/page-002-s.jpg', title: 'Area', notes: 'Bigger islands hold more species.', terms: ['species'], width: 1600, height: 900 },
+  ],
+};
 
 describe('views a save can be shown as', () => {
+  it('shows a workout or a recipe as its steps, with the list and the article on offer', () => {
+    const workout = detail({ type: 'reel', view: 'follow_along', view_data: FOLLOW }, [act('a', 0)]);
+    expect(followOf(workout)?.sections[0].steps[0].name).toBe('Bench press');
+    expect(availableViews(workout)).toEqual(['follow_along', 'list', 'article']);
+    expect(openView(workout)).toBe('follow_along');
+    expect(viewLabel('follow_along')).toBe('Steps');
+    // "Show as… Article" is remembered, and the steps stay on offer.
+    expect(openView(detail({ type: 'reel', view: 'article', view_data: FOLLOW }))).toBe('article');
+    expect(availableViews(detail({ type: 'reel', view: 'article', view_data: FOLLOW }))).toEqual(['follow_along', 'article']);
+    // Steps are never read out of another view's data.
+    expect(followOf(detail({ view: 'follow_along', view_data: THREAD }))).toBeNull();
+    expect(openView(detail({ view: 'follow_along', view_data: null }))).toBe('article');
+    for (const other of [THREAD, EVENT, TRANSCRIPT, DECK]) expect(followOf(detail({ type: 'video', view_data: other }))).toBeNull();
+  });
+
+  it('shows lecture slides as a deck once their pages are drawn', () => {
+    const slides = detail({ type: 'document', view: 'deck', view_data: DECK }, [act('a', 0)]);
+    expect(deckOf(slides)?.pages).toHaveLength(2);
+    expect(availableViews(slides)).toEqual(['deck', 'list', 'article']);
+    expect(openView(slides)).toBe('deck');
+    expect(viewLabel('deck')).toBe('Slides');
+    // A deck with no page to show is read as its article.
+    expect(deckOf(detail({ type: 'document', view: 'deck', view_data: { ...DECK, pages: [] } }))).toBeNull();
+    expect(openView(detail({ type: 'document', view: 'deck', view_data: { ...DECK, pages: [] } }))).toBe('article');
+    for (const other of [THREAD, EVENT, TRANSCRIPT, FOLLOW]) expect(deckOf(detail({ type: 'document', view_data: other }))).toBeNull();
+    // Nothing else is mistaken for steps or slides.
+    expect(availableViews(detail({ type: 'video', view: 'transcript', view_data: TRANSCRIPT }))).toEqual(['transcript', 'article']);
+  });
+
   it('offers what the save has data for, its own view first, and always the article', () => {
     expect(availableViews(detail())).toEqual(['article']);
     expect(availableViews(detail({ view: 'list' }, [act('a', 0)]))).toEqual(['list', 'article']);

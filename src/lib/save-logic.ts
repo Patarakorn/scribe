@@ -3,7 +3,7 @@
 import { shortDate } from '@scribe/shared/dates';
 import { isVideoType, type ItemType, typeLabel } from '@scribe/shared/items';
 import { reminderLabels } from '@scribe/shared/reminder-labels';
-import { type Article, EventData, ThreadData, TranscriptData } from '@scribe/shared/understand';
+import { type Article, DeckData, EventData, FollowAlongData, ThreadData, TranscriptData } from '@scribe/shared/understand';
 
 import type { MapPlace } from '@/lib/map-logic';
 import type { Clip } from '@/lib/replay-logic';
@@ -59,10 +59,10 @@ export type SaveDetail = { item: SaveItem; actionables: Actionable[]; reminders:
 
 // ---------------------------------------------------------------- views
 
-export const SAVE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map'] as const;
+export const SAVE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map', 'follow_along', 'deck'] as const;
 export type SaveView = (typeof SAVE_VIEWS)[number];
 
-const VIEW_LABELS: Record<SaveView, string> = { article: 'Article', list: 'List', thread: 'Thread', event: 'Event', media_only: 'Photo', transcript: 'Transcript', map: 'Map' };
+const VIEW_LABELS: Record<SaveView, string> = { article: 'Article', list: 'List', thread: 'Thread', event: 'Event', media_only: 'Photo', transcript: 'Transcript', map: 'Map', follow_along: 'Steps', deck: 'Slides' };
 export const viewLabel = (view: SaveView): string => VIEW_LABELS[view];
 
 export const threadOf = (detail: SaveDetail): ThreadData | null => {
@@ -82,6 +82,18 @@ export const transcriptOf = (detail: SaveDetail): TranscriptData | null => {
   return parsed.success ? parsed.data : null;
 };
 
+/** A workout's movements or a recipe's steps, to follow one at a time (PRD 7.3). */
+export const followOf = (detail: SaveDetail): FollowAlongData | null => {
+  const parsed = FollowAlongData.safeParse(detail.item.view_data);
+  return parsed.success ? parsed.data : null;
+};
+
+/** Lecture slides with a note on each (PRD 7.4). A deck is shown once it has pages to show. */
+export const deckOf = (detail: SaveDetail): DeckData | null => {
+  const parsed = DeckData.safeParse(detail.item.view_data);
+  return parsed.success && parsed.data.pages.length > 0 ? parsed.data : null;
+};
+
 /**
  * The views this save has something to show in ("Show as…"): its special view first, a map when
  * it names places, a list when it has actionables, and always the article. A plain photo has only itself.
@@ -92,6 +104,8 @@ export function availableViews(detail: SaveDetail): SaveView[] {
   if (threadOf(detail)) views.push('thread');
   if (eventOf(detail)) views.push('event');
   if (transcriptOf(detail)) views.push('transcript');
+  if (followOf(detail)) views.push('follow_along');
+  if (deckOf(detail)) views.push('deck');
   if (detail.places.length > 0) views.push('map');
   if (detail.actionables.length > 0) views.push('list');
   views.push('article');

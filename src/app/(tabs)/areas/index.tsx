@@ -51,7 +51,7 @@ export default function Areas() {
         title={<LargeTitle>Areas</LargeTitle>}
         actions={
           <>
-            <CircleButton icon="map" label="Places on a map" />
+            <CircleButton icon="map" label="Places on a map" onPress={() => router.push('/areas/places')} testID="places-button" />
             <CircleButton icon="plus" label="New Area" onPress={() => openAreaForm()} testID="new-area" />
           </>
         }

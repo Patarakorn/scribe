@@ -1,0 +1,26 @@
+appId: com.percemato.scribe
+name: 78-places-empty
+tags:
+  - areas
+---
+# An account that has saved no place yet.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: friend
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: places-button
+- assertVisible:
+    id: places-screen
+- assertVisible:
+    id: places-empty
+- assertVisible: 'Places you save will show up here.'
+- tapOn:
+    id: places-back
+- assertVisible:
+    id: places-button

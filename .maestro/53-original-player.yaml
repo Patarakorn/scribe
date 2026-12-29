@@ -54,6 +54,9 @@ tags:
     id: area-sports
 - tapOn:
     id: save-${ID_ITEM_WORKOUT}
+# Since M8 the workout opens as its follow-along; the video is in its article.
+- tapOn:
+    id: other-view
 - scrollUntilVisible:
     element:
       id: original-play

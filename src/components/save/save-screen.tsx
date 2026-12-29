@@ -22,10 +22,13 @@ import { useGoToAsk } from '@/lib/routes';
 import { useAsk } from '@/providers/ask';
 import { ShareMenu } from '@/components/save/share-menu';
 import { Viewer } from '@/components/save/viewer';
+import { DeckView } from '@/components/save/views/deck';
 import { EVENT_SIDE, EventView } from '@/components/save/views/event';
 import { LIST_SIDE, ListView } from '@/components/save/views/list';
 import { MapView } from '@/components/save/views/map';
 import { MediaView } from '@/components/save/views/media';
+import { STEPS_SIDE, StepsView } from '@/components/save/views/steps';
+import { StepsPlayer } from '@/components/save/views/steps-player';
 import { THREAD_SIDE, ThreadView } from '@/components/save/views/thread';
 import { TranscriptView } from '@/components/save/views/transcript';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
@@ -33,7 +36,7 @@ import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { saveHeadline, setSaveView, useSave } from '@/lib/save';
-import { availableViews, eventOf, openView, SAVE_VIEWS, threadOf, transcriptOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
+import { availableViews, deckOf, eventOf, followOf, openView, SAVE_VIEWS, threadOf, transcriptOf, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
 import { motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -41,8 +44,8 @@ import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
 const BAR_AFTER = 90;
-// The transcript and the map lay themselves out: they have their own scrolling and floating parts.
-const SIDES: Record<SaveView, number> = { article: ARTICLE_SIDE, list: LIST_SIDE, thread: THREAD_SIDE, event: EVENT_SIDE, media_only: 0, transcript: 0, map: 0 };
+// The transcript, the map and the deck lay themselves out: they have their own scrolling and floating parts.
+const SIDES: Record<SaveView, number> = { article: ARTICLE_SIDE, list: LIST_SIDE, thread: THREAD_SIDE, event: EVENT_SIDE, media_only: 0, transcript: 0, map: 0, follow_along: STEPS_SIDE, deck: 0 };
 /** A moment that is jumped to lands the Original this far under the top of the screen. */
 const ORIGINAL_TOP = 120;
 
@@ -71,7 +74,7 @@ function Rewriting() {
   );
 }
 
-function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView | null }) {
+function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView: SaveView | null; startAt: number | null }) {
   const { colors, reduceMotion } = useTheme();
   const playback = usePlayback();
   const frame = useFrame();
@@ -91,6 +94,8 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
   /** The save whose original is open full screen: this one, or one source of a combined guide. */
   const [viewing, setViewing] = useState<string | null>(null);
   const [past, setPast] = useState(false);
+  /** The step the follow-along player was opened at; null while it is closed. */
+  const [following, setFollowing] = useState<number | null>(null);
   const read = useSharedValue(0);
 
   const views = availableViews(detail);
@@ -99,13 +104,15 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
   const thread = threadOf(detail);
   const event = eventOf(detail);
   const transcript = transcriptOf(detail);
+  const follow = followOf(detail);
+  const deck = deckOf(detail);
   const page = useRef<KeyboardAwareScrollViewRef>(null);
   const originalY = useRef<number | null>(null);
-  /** A moment asked for from another view: played once the article and its Original are on screen. */
-  const waiting = useRef<number | null>(null);
+  /** A moment asked for from another view or by the way in: played once the article and its Original are on screen. */
+  const waiting = useRef<number | null>(startAt);
   const hasBar = shown !== 'media_only';
-  /** The transcript and the map draw their own page and their own edges. */
-  const ownPage = (shown === 'transcript' && transcript !== null) || shown === 'map';
+  /** The transcript, the map and the deck draw their own page and their own edges. */
+  const ownPage = (shown === 'transcript' && transcript !== null) || shown === 'map' || (shown === 'deck' && deck !== null);
   const hasVideo = item.type === 'reel' || item.type === 'video';
   // The other view starts at its top (the scroll view is keyed by the view), so the bar's own state starts over too.
   const flip = (view: SaveView) => {
@@ -195,6 +202,8 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
         <MapView detail={detail} onPlayAt={jump} />
       ) : shown === 'transcript' && transcript ? (
         <TranscriptView detail={detail} data={transcript} areas={areas} onScroll={onScroll} />
+      ) : shown === 'deck' && deck ? (
+        <DeckView detail={detail} data={deck} areas={areas} />
       ) : (
         <KeyboardAwareScrollView
           key={shown}
@@ -212,6 +221,8 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
               <MediaView detail={detail} areas={areas} onOpenOriginal={() => setViewing(item.id)} />
             ) : shown === 'list' ? (
               <ListView detail={detail} areas={areas} />
+            ) : shown === 'follow_along' && follow ? (
+              <StepsView detail={detail} data={follow} areas={areas} onStart={setFollowing} />
             ) : shown === 'thread' && thread ? (
               <ThreadView detail={detail} thread={thread} areas={areas} />
             ) : shown === 'event' && event ? (
@@ -243,6 +254,7 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
           }}
         />
       ) : null}
+      {following !== null && follow ? <StepsPlayer detail={detail} data={follow} startAt={following} onClose={() => setFollowing(null)} /> : null}
       {menu ? (
         <Portal>
           <ShareMenu views={views} current={shown} onShare={share} onOpenOriginal={openOriginal} onShowAs={showAs} onClose={() => setMenu(false)} />
@@ -264,7 +276,9 @@ function Opened({ detail, startView }: { detail: SaveDetail; startView: SaveView
 
 /** One opened save (PRD 6.5 to 7.9). What it shows is chosen by how Scribe read it and by "Show as…". */
 export function SaveScreen() {
-  const { id, view } = useLocalSearchParams<{ id: string; view?: string }>();
+  const { id, view, at } = useLocalSearchParams<{ id: string; view?: string; at?: string }>();
+  // A place's time chip on a map opens the save playing from that moment.
+  const startAt = at !== undefined && Number.isFinite(Number(at)) ? Number(at) : null;
   // "All 6 on the map" in Ask opens the save on its map, whatever view it usually opens in.
   const startView = SAVE_VIEWS.find((entry) => entry === view) ?? null;
   const { colors } = useTheme();
@@ -283,7 +297,7 @@ export function SaveScreen() {
   if (detail) {
     return (
       <PlaybackProvider url={detail.item.source_url} platform={detail.item.source_platform} duration={detail.item.duration_seconds}>
-        <Opened detail={detail} startView={startView} />
+        <Opened detail={detail} startView={startView} startAt={startAt} />
       </PlaybackProvider>
     );
   }

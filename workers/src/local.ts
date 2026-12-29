@@ -10,6 +10,7 @@ import type { SupabaseConfig } from './job-log';
 import { createFakeResolver, createMediaResolver } from './links/media-resolver';
 import { createGuardedFetch } from './links/ssrf';
 import { createSupadata } from './links/supadata';
+import { pdfReader } from './pdf/lazy';
 import { createFakeAi } from './pipeline/ai-fake';
 import { createOpenAiAi } from './pipeline/ai-openai';
 import { runCombine } from './pipeline/combine';
@@ -57,6 +58,7 @@ export async function runLocalWorker(
       ? createMediaResolver({ supadata: createSupadata({ apiKey: supadataKey, fetch: (input, init) => fetch(input, init) }), guardedFetch: createGuardedFetch() })
       : createFakeResolver({ samplePicture: options.sampleThumb }),
     ai: real ? createOpenAiAi(process.env.OPENAI_API_KEY!) : createFakeAi({ samplePicture: options.samplePicture }),
+    pdf: pdfReader,
     now: () => new Date().toISOString(),
   };
   log(`local worker: watching ${options.supabaseUrl} with the ${real ? 'real models' : 'stand-in model'} and the ${supadataKey ? 'real link reader' : 'stand-in link reader'}`);

@@ -1,5 +1,5 @@
 // The stand-in model for local runs and tests. See packages/shared/src/fake-ai.ts.
-import { fakeChaptersRaw, fakeCoverPick, fakeEmbedding, fakeExtract, fakeGoalMatchRaw, fakeRelateRaw, fakeTranscript, fakeTriageRaw, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
+import { fakeChaptersRaw, fakeCoverPick, fakeDeckNotesRaw, fakeEmbedding, fakeExtract, fakeGoalMatchRaw, fakeRelateRaw, fakeTranscript, fakeTriageRaw, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
 import { EMBEDDING_DIMENSIONS } from '@scribe/shared/models';
 
 import { type Ai, PermanentError } from './types';
@@ -24,7 +24,7 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
   return {
     async read(input) {
       try {
-        return { text: fakeExtract({ type: input.type, text: null, width: input.width, height: input.height, attempt: input.attempt }).text, usage };
+        return { text: fakeExtract({ type: input.type, text: null, width: input.width, height: input.height, attempt: input.attempt, pages: input.pages }).text, usage };
       } catch {
         // Permanent, so the failed row shows at once instead of after the step's retries.
         throw new PermanentError(FAILED);
@@ -38,7 +38,7 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
       }
     },
     async understand(input) {
-      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote, title: input.title, notes: input.notes, goals: input.goals, linkedChats: input.linkedChats, combined: input.combined });
+      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote, title: input.title, notes: input.notes, goals: input.goals, linkedChats: input.linkedChats, combined: input.combined, deckPages: input.deckPages });
       return { raw, usage };
     },
     async transcribe(input) {
@@ -52,6 +52,9 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
     },
     async matchGoal(input) {
       return { raw: fakeGoalMatchRaw(input), usage };
+    },
+    async deckNotes(input) {
+      return { raw: fakeDeckNotesRaw({ pages: input.pages.map((page) => ({ n: page.n, text: page.text })) }), usage };
     },
     async chapter(input) {
       return { raw: fakeChaptersRaw(input), usage };

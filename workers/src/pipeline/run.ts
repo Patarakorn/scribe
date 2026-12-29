@@ -3,6 +3,7 @@
 // wraps each one in a checkpointed step and waits with a durable timer; the local worker and
 // the tests run them inline.
 import { firstCovers } from './cover';
+import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
 import { relate } from './relate';
 import { embed, extract, extractPoll, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
 import type { PipelineDeps } from './types';
@@ -49,6 +50,20 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
       read = passed(await stage(`extract-poll-${round}`, (deps) => extractPoll(job, deps, pending)));
     }
     let understood = passed(await stage('understand', (deps) => understand(job, deps)));
+    // A PDF of slides: its pages are drawn and their notes written before the save is ready.
+    // If that cannot be done the save is still good: it opens as its article.
+    if (understood.deck_pages > 0) {
+      const pages = understood.deck_pages;
+      try {
+        for (let round = 0; round < renderRounds(pages); round++) passed(await stage(`deck-render-${round}`, (deps) => deckRender(job, deps, round)));
+        for (let round = 0; round < notesRounds(pages); round++) passed(await stage(`deck-notes-${round}`, (deps) => deckNotes(job, deps, round)));
+        passed(await stage('deck-finish', (deps) => deckFinish(job, deps)));
+      } catch (error) {
+        // A save that was removed meanwhile stops here; anything the runtime must handle itself goes up.
+        if (error instanceof Stop ? 'skipped' in error.outcome : runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+        await stage('deck-fallback', (deps) => deckFallback(job, deps, pages));
+      }
+    }
     passed(await stage('embed', (deps) => embed(job, deps)));
     const finished = passed(await stage('finish', (deps) => finish(job, deps, understood.context)));
     if (finished.reread) {

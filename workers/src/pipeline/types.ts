@@ -5,6 +5,8 @@ import type { Link, ResolvedLink } from '@scribe/shared/links';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
 
+import type { PdfReader } from '../pdf/pages';
+
 export type Row = Record<string, unknown>;
 /** Every condition must hold. A list means "any of these"; null means "is null"; { lt } means "before" (a row with no value never matches). */
 export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string }>;
@@ -35,6 +37,8 @@ export type ReadInput = {
   height: number | null;
   /** 1 for the first try of this save, 2 after one Retry, and so on. */
   attempt: number;
+  /** A PDF of slides: the words the file itself holds on each page. Only the stand-in reads from them. */
+  pages?: readonly string[];
 };
 
 export type UnderstandCall = {
@@ -61,6 +65,15 @@ export type UnderstandCall = {
   combined?: number;
   /** AI chats the person linked to this save. */
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
+  /** A PDF whose pages are slides: how many a deck would show. */
+  deckPages?: number | null;
+};
+
+/** One batch of a deck's slides: the words the file holds on each and its picture, as a JPEG. */
+export type DeckNotesCall = {
+  title: string | null;
+  pageCount: number;
+  pages: readonly { n: number; text: string; image: Uint8Array | null }[];
 };
 
 export type TranscribeCall = {
@@ -98,6 +111,8 @@ export type Ai = {
   relate(input: RelateInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Which earlier saves and reminders a new goal is about. The answer is checked by normalizeGoalMatch. */
   matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
+  /** Notes for one batch of a deck's slides. The answer is checked by normalizeDeckNotes. */
+  deckNotes(input: DeckNotesCall): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */
   paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };
@@ -120,6 +135,8 @@ export type PipelineDeps = {
   db: Db;
   ai: Ai;
   links: MediaResolver;
+  /** Counts and draws a PDF's pages. Without one a PDF is read as text only and never becomes a deck. */
+  pdf?: PdfReader;
   /** ISO time. */
   now: () => string;
 };

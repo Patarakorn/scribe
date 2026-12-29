@@ -1,0 +1,104 @@
+appId: com.percemato.scribe
+name: 77-places-near-me
+tags:
+  - areas
+---
+# Location starts unasked, and the simulator stands in Hibiya, Tokyo.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      e2eAccount: ${DEMO_ACCOUNT}
+    permissions:
+      location: unset
+      notifications: allow
+- setLocation:
+    latitude: 35.6722
+    longitude: 139.7612
+- assertVisible: 'explore your memory'
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-areas
+- extendedWaitUntil:
+    visible:
+      id: area-fun
+    timeout: 15000
+
+# The map button on Areas opens every saved place, whatever Area it is in.
+- tapOn:
+    id: places-button
+- assertVisible:
+    id: places-screen
+- assertVisible: 'Places'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+- assertVisible: 'Tokyo'
+- scrollUntilVisible:
+    element: 'Kyoto'
+    direction: DOWN
+    speed: 80
+- scrollUntilVisible:
+    element: 'Cambridge'
+    direction: DOWN
+    speed: 80
+
+# An Area's chip keeps only its places. The open sheet covers the chips, so it is put down first.
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: DOWN
+- tapOn: 'Fun'
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 2 places'
+- assertVisible: '.*Sanders Theatre.*'
+- assertNotVisible: '.*Sushi Nami.*'
+- tapOn:
+    id: places-filter-all
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+
+# "Near me" asks in Scribe's own words before iOS does, then lists the nearest first.
+- tapOn:
+    id: places-near-me
+- tapOn:
+    id: permission-continue
+- tapOn:
+    text: 'Allow While Using App'
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: places-sheet-header
+      text: 'Nearest first, 16 places'
+    timeout: 20000
+# The whole list, to read more than its first two rows.
+- tapOn:
+    id: places-sheet-header
+- assertVisible: '1\. Sushi Nami.*'
+- assertVisible:
+    id: place-distance-1
+    text: '\d+ m'
+- assertVisible: '2\. Coffee Ron.*'
+- assertVisible:
+    id: place-distance-2
+    text: '1\.2 km'
+- assertVisible:
+    id: place-distance-3
+    text: '\d+\.\d km'
+
+# Off again, the list goes back to its cities.
+- tapOn:
+    id: places-near-me
+- assertVisible:
+    id: places-sheet-header
+    text: 'All places, 16 places'
+- tapOn:
+    id: places-back
+- assertVisible:
+    id: area-fun

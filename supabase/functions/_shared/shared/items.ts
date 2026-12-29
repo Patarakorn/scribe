@@ -13,8 +13,8 @@ export type CaptureType = (typeof CAPTURE_TYPES)[number];
 export const ITEM_STATUSES = ['recording', 'queued', 'extracting', 'understanding', 'embedding', 'ready', 'failed'] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
-/** The views the pipeline can choose. The rest (follow-along, deck) arrive with their milestones. */
-export const PIPELINE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map'] as const;
+/** The views the pipeline can choose (PRD section 7). */
+export const PIPELINE_VIEWS = ['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map', 'follow_along', 'deck'] as const;
 export type PipelineView = (typeof PIPELINE_VIEWS)[number];
 
 const LABELS: Record<ItemType, string> = {

@@ -180,6 +180,27 @@ const shapes = {
     </>
   ),
   loc: <Path d="M19.5 4.5L4.5 10.8l6.200 2.5 2.5 6.200z" />,
+  steps: (
+    <>
+      <Path d="M4 18h5v-4h5v-4h6" />
+      <Path d="M16 6l4 4-4 4" />
+    </>
+  ),
+  slides: (
+    <>
+      <Rect x={4} y={5} width={16} height={11} rx={2.5} />
+      <Path d="M9 20h6M12 16v4" />
+    </>
+  ),
+  timer: (
+    <>
+      <Circle cx={12} cy={13.5} r={7} />
+      <Path d="M12 9.5v4l2.5 1.5M9.5 3.5h5" />
+    </>
+  ),
+  minus: <Path d="M5 12h14" />,
+  repeat: <Path d="M6 10V9a3 3 0 0 1 3-3h9M15 3l3 3-3 3M18 14v1a3 3 0 0 1-3 3H6M9 21l-3-3 3-3" />,
+  expand: <Path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof shapes;

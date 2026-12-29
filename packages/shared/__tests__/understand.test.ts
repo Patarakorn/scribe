@@ -232,7 +232,7 @@ describe('M5 views', () => {
 
   it('offers the transcript and the map to the model', () => {
     const schema = UNDERSTAND_JSON_SCHEMA as unknown as { required: string[]; properties: { view: { enum: string[] }; places: { items: { properties: Record<string, unknown> } } } };
-    expect(schema.properties.view.enum).toEqual(['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map']);
+    expect(schema.properties.view.enum).toEqual(expect.arrayContaining(['article', 'list', 'thread', 'event', 'media_only', 'transcript', 'map']));
     expect(schema.required).toContain('transcript');
     expect(Object.keys(schema.properties.places.items.properties)).toContain('at');
   });
@@ -272,9 +272,9 @@ describe('M5 views', () => {
     expect(result.view).toBe('map');
     expect(result.view_data).toBeNull();
     expect(result.places).toEqual([
-      { name: 'Sushi Nami', neighborhood: 'Yurakucho', address: null, note: 'Why Sushi Nami.', t_seconds: 8 },
-      { name: 'Tsukemen Roku', neighborhood: null, address: null, note: 'Why Tsukemen Roku.', t_seconds: 14 },
-      { name: 'Kissa Lune', neighborhood: null, address: null, note: 'Why Kissa Lune.', t_seconds: null },
+      { name: 'Sushi Nami', neighborhood: 'Yurakucho', city: null, address: null, note: 'Why Sushi Nami.', t_seconds: 8 },
+      { name: 'Tsukemen Roku', neighborhood: null, city: null, address: null, note: 'Why Tsukemen Roku.', t_seconds: 14 },
+      { name: 'Kissa Lune', neighborhood: null, city: null, address: null, note: 'Why Kissa Lune.', t_seconds: null },
     ]);
     // One place is a mention, not a map.
     expect(normalizeUnderstand(raw({ view: 'map', actionables: [], places: [place('Sushi Nami', null)] }), ctx)!.view).toBe('article');

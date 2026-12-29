@@ -7,6 +7,9 @@
 // every goal has the saves and reminders the design gives it.
 // For Ask (M3) it also writes what search reads (passages with the stand-in embedding), where the
 // Tokyo places are, the design's five past conversations, and its goals and facts.
+// For the heavy views (M8): the push-day reel and the salmon recipe are follow-alongs, Lecture 14 is
+// a deck of the fixture's sixty slides (drawn by the worker's own PDF reader), and the design's
+// places in Tokyo, Kyoto and Cambridge are on the map, each with its city.
 //
 //   node scripts/seed-local-users.mjs && node scripts/seed-demo.mjs
 //   node scripts/seed-demo.mjs --account demo2     the same library for another account in test-users.json
@@ -19,10 +22,14 @@
 // Run it again at any time: the account's library is replaced, not added to.
 import { existsSync, readFileSync } from 'node:fs';
 
+import { pagePaths } from '../supabase/functions/_shared/shared/deck.ts';
 import { fakeEmbedding } from '../supabase/functions/_shared/shared/fake-ai.ts';
+import { FAKE_LECTURE } from '../supabase/functions/_shared/shared/fake-deck.ts';
+import { FAKE_PUSH_DAY, FAKE_SALMON } from '../supabase/functions/_shared/shared/fake-links.ts';
 import { linkRawText, parseLink } from '../supabase/functions/_shared/shared/links.ts';
 import { pageLabel } from '../supabase/functions/_shared/shared/relate.ts';
 import { AUDIO_KEEP_DAYS, audioPath, BUCKET_AUDIO, recordingRawText, SEGMENT_MIME, SEGMENT_SECONDS } from '../supabase/functions/_shared/shared/recording.ts';
+import { DECK_FIXTURE, deckPages } from './deck-pages.mjs';
 import { demoUuid, saveDemoIds } from './demo-ids.mjs';
 import { assertLocal, localStack } from './local-stack.mjs';
 
@@ -142,6 +149,7 @@ sv('tokyo1', 'travel', 'reel', 'Dec 12', 'Six counters worth the wait in Tokyo',
   remind: { title: 'Plan the Tokyo food route', due_date: coming(2), due_time: '19:00' },
   // name, neighborhood, note, address, lat, lng, the moment in the reel, and how sure the pin is.
   // Six are on the map (one of them only to its neighborhood) and one was never named.
+  city: 'Tokyo',
   places: [
     ['Sushi Nami', 'Yurakucho, under the tracks', 'Ten-seat standing bar. Tuna set first, cash only.', null, 35.6751, 139.7633, '0:08'],
     ['Tsukemen Roku', 'Shinjuku, west exit', 'Thick noodles. Ask for the hot stone at the end.', null, 35.6909, 139.6983, '0:14'],
@@ -164,10 +172,37 @@ sv('tokyo2', 'travel', 'reel', 'Dec 8', 'Tsukemen, explained in ninety seconds',
   ],
   marks: marks(['0:18', 'How to dip'], ['0:52', 'Soup-wari']),
 });
-sv('tokyo3', 'travel', 'reel', 'Nov 30', 'Where Ebisu eats after midnight', 'Three yakitori counters that stay open late.', { img: 'yakitori', source: 'From a reel by @tokyo.eats, saved Nov 30', link: 'instagram.com/reel/C5ebisu' });
-sv('tokyo4', 'travel', 'reel', 'Oct 27', 'Old-school coffee shops for slow mornings', 'Thick toast, siphon coffee, no laptops.', { img: 'kissa', source: 'From a reel by @kissa.diary, saved Oct 27', link: 'instagram.com/reel/C4kissa' });
+sv('tokyo3', 'travel', 'reel', 'Nov 30', 'Where Ebisu eats after midnight', 'Three yakitori counters that stay open late.', {
+  img: 'yakitori',
+  source: 'From a reel by @tokyo.eats, saved Nov 30',
+  link: 'instagram.com/reel/C5ebisu',
+  city: 'Tokyo',
+  places: [
+    ['Torikichi', 'Ebisu, east side', 'Twelve seats around the grill. Last order at 1:30.', null, 35.6492, 139.7155, '0:12'],
+    ['Hinotori', 'Ebisu, south exit', 'Chicken skin skewers and a short sake list.', null, 35.6432, 139.7068, '0:24'],
+  ],
+});
+sv('tokyo4', 'travel', 'reel', 'Oct 27', 'Old-school coffee shops for slow mornings', 'Thick toast, siphon coffee, no laptops.', {
+  img: 'kissa',
+  source: 'From a reel by @kissa.diary, saved Oct 27',
+  link: 'instagram.com/reel/C4kissa',
+  city: 'Tokyo',
+  places: [
+    ['Coffee Ron', 'Tsukiji', 'Egg sandwich and a dark roast, open from seven.', null, 35.665, 139.771, '0:16'],
+    ['Kissa Hato', 'Ueno', 'Velvet booths and a pudding people line up for.', null, 35.7105, 139.7745, '0:33'],
+  ],
+});
 sv('rail', 'travel', 'document', 'Dec 6', 'Rail passes: what each one covers', 'A fare table, turned into a decision.', { img: 'pdf', source: 'From a PDF in Files, saved Dec 6', name: 'rail-passes.pdf', pdf: true });
-sv('ryokan', 'travel', 'chat', 'Dec 1', 'A Kyoto ryokan shortlist', 'Four options from an AI chat, with prices.', { img: 'chat' });
+sv('ryokan', 'travel', 'chat', 'Dec 1', 'A Kyoto ryokan shortlist', 'Four options from an AI chat, with prices.', {
+  img: 'chat',
+  city: 'Kyoto',
+  places: [
+    ['Ryokan Sawa', 'Kyoto, Gion', 'Eight rooms. Dinner is included.', null, 35.0037, 135.7751],
+    ['Kamo Inn', 'Kyoto, by the river', 'The cheapest of the four, shared bath.', null, 35.0116, 135.7714],
+    ['Higashiyama House', 'Kyoto, Higashiyama', 'A machiya with a private garden.', null, 34.9983, 135.7806],
+    ['Arashi Lodge', 'Kyoto, Arashiyama', 'Far from the center, close to the bamboo.', null, 35.0094, 135.6668],
+  ],
+});
 
 // Fun
 sv('concert', 'fun', 'screenshot', 'Dec 19', 'Winter concert at Sanders Theatre', 'Saturday, Jan 16 at 8 PM. Doors at 7:30.', {
@@ -202,6 +237,7 @@ sv('concert', 'fun', 'screenshot', 'Dec 19', 'Winter concert at Sanders Theatre'
       { label: 'Program', value: 'Sibelius, Tchaikovsky' },
     ],
   },
+  city: 'Cambridge',
   places: [['Sanders Theatre', 'Cambridge', 'Winter concert, Jan 16 at 8 PM.', '45 Quincy St, Cambridge', 42.3759, -71.1149]],
 });
 sv('grocery', 'fun', 'screenshot', 'Dec 18', 'Hot pot night: the shopping list', 'Eight things, sorted the way the store is laid out.', {
@@ -233,7 +269,14 @@ sv('grocery', 'fun', 'screenshot', 'Dec 18', 'Hot pot night: the shopping list',
   remind: { title: 'Buy hot pot groceries', due_date: inDays(0), due_time: '18:00' },
 });
 sv('broth', 'fun', 'reel', 'Dec 16', 'Hot pot broth, two ways', 'A mild base and a spicy one, from the same stock.', { img: 'ramen', source: 'From a reel by @simmer.club, saved Dec 16', link: 'instagram.com/reel/C8broth' });
-sv('sunset', 'fun', 'photo', 'Dec 14', 'Sunset from the footbridge', 'A photo, kept as it is.', { img: 'sunset', source: 'From your camera, saved Dec 14', name: 'IMG_2317.heic', view: 'media_only' });
+sv('sunset', 'fun', 'photo', 'Dec 14', 'Sunset from the footbridge', 'A photo, kept as it is.', {
+  img: 'sunset',
+  source: 'From your camera, saved Dec 14',
+  name: 'IMG_2317.heic',
+  view: 'media_only',
+  city: 'Cambridge',
+  places: [['Weeks Footbridge', 'Cambridge, on the Charles', 'Where you took the sunset photo.', null, 42.3688, -71.1164]],
+});
 sv('films', 'fun', 'screenshot', 'Dec 13', 'Films Ana recommended', 'Seven titles from a text thread, in the order she ranked them.', {
   source: 'From a screenshot of a message thread, saved Dec 13',
   view: 'list',
@@ -252,7 +295,32 @@ sv('films', 'fun', 'screenshot', 'Dec 13', 'Films Ana recommended', 'Seven title
   ],
   remind: { title: 'Pick a film from Ana’s list', due_date: coming(5), due_time: '20:00' },
 });
-sv('salmon', 'fun', 'reel', 'Dec 10', 'Miso butter salmon', 'One pan, eight ingredients, about twenty-five minutes.', { img: 'salmon', source: 'From a reel by @weeknight.pan, saved Dec 10' });
+sv('salmon', 'fun', 'reel', 'Dec 10', FAKE_SALMON.title, FAKE_SALMON.dek, {
+  img: 'salmon',
+  source: 'From a reel by @weeknight.pan, saved Dec 10',
+  link: 'instagram.com/reel/C8salmon',
+  view: 'follow_along',
+  platform: 'instagram',
+  author: '@weeknight.pan',
+  secs: FAKE_SALMON.duration,
+  blocks: [...FAKE_SALMON.blocks.map(([type, text]) => ({ type, text })), q(...FAKE_SALMON.quote)],
+  marks: FAKE_SALMON.steps.filter(([, , , timed]) => timed > 0).map(([clock, name]) => ({ time: seconds(clock), label: name })),
+  // The recipe as the pipeline keeps it (PRD 7.3): ingredients to tick, then one step a screen.
+  follow: {
+    kind: 'recipe',
+    total_minutes: FAKE_SALMON.minutes,
+    serves: FAKE_SALMON.serves,
+    ingredients: FAKE_SALMON.ingredients.map((text) => ({ text, done: false })),
+    sections: FAKE_SALMON.sections.map(([title, at]) => ({
+      title,
+      steps: at.map((index) => {
+        const [clock, name, detail, timed] = FAKE_SALMON.steps[index];
+        return { name, detail, sets: null, reps: null, rest_seconds: null, duration_seconds: timed || null, t_seconds: seconds(clock) };
+      }),
+    })),
+  },
+  todos: FAKE_SALMON.shopping.map((text) => todo(text)),
+});
 sv('games', 'fun', 'chat', 'Dec 5', 'Board games that work for six', 'A shortlist from an AI chat.', { img: 'chat' });
 sv('trivia', 'fun', 'recording', 'Nov 22', 'Trivia night, round by round', 'A 48-minute recording, summarized.', { img: 'wave', minutes: 48 });
 
@@ -261,6 +329,24 @@ sv('workout', 'sports', 'reel', 'Dec 9', 'A 25-minute push day with two dumbbell
   img: 'workout',
   source: 'From a reel by @pushday.notes, saved Dec 9',
   link: 'instagram.com/reel/C7pushday',
+  view: 'follow_along',
+  platform: 'instagram',
+  author: '@pushday.notes',
+  secs: FAKE_PUSH_DAY.duration,
+  // The routine as the pipeline keeps it (PRD 7.3): one movement a screen, with its sets and its rest.
+  follow: {
+    kind: 'workout',
+    total_minutes: FAKE_PUSH_DAY.minutes,
+    serves: null,
+    ingredients: [],
+    sections: FAKE_PUSH_DAY.sections.map(([title, at]) => ({
+      title,
+      steps: at.map((index) => {
+        const [clock, name, sets, reps, detail] = FAKE_PUSH_DAY.moves[index];
+        return { name, detail, sets, reps, rest_seconds: FAKE_PUSH_DAY.rest, duration_seconds: null, t_seconds: seconds(clock) };
+      }),
+    })),
+  },
   blocks: [
     p('The reel shows each movement for about four seconds. Here it is as a routine you can follow without scrubbing back. Rest sixty seconds between sets; the whole thing runs about twenty-five minutes.'),
     h('The routine'),
@@ -349,7 +435,18 @@ sv('lecrec', 'school', 'recording', 'Today', 'Lecture 15: Reserve design', 'Two 
     ],
   },
 });
-sv('bio', 'school', 'document', 'Dec 19', 'Lecture 14: Island biogeography', 'Forty-two slides, with notes on each one.', { img: 'deck', source: 'From lecture slides in Files, saved Dec 19' });
+// The fixture's sixty slides (the design's forty-two and eighteen more in the same voice), so the
+// seeded deck is the same one a captured PDF becomes.
+sv('bio', 'school', 'document', 'Dec 19', FAKE_LECTURE.title, FAKE_LECTURE.dek, {
+  img: 'deck',
+  source: 'From lecture slides in Files, saved Dec 19',
+  name: 'Lecture 14 - Island biogeography.pdf',
+  view: 'deck',
+  deck: true,
+  kicker: FAKE_LECTURE.kicker,
+  blocks: FAKE_LECTURE.blocks.map(([type, text, attribution]) => (type === 'q' ? q(text, attribution) : { type, text })),
+  todos: FAKE_LECTURE.actionables.map((text) => todo(text)),
+});
 sv('slides', 'school', 'document', 'Dec 17', 'Lecture 14: dynamic programming, the short version', 'Forty slides, reduced to the four ideas that matter.', { img: 'slides', source: 'From lecture slides in Files, saved Dec 17', name: 'Lecture 14 slides.pdf', pdf: true });
 sv('section', 'school', 'recording', 'Dec 15', 'Section recap: greedy or DP?', 'A 48-minute recording, as notes.', { img: 'wave', minutes: 48 });
 sv('margin', 'school', 'screenshot', 'Dec 11', 'Your margin notes on problem set 9', 'A photo of a handwritten page, typed up.', { img: 'hand', name: 'IMG_2291.jpg' });
@@ -624,9 +721,30 @@ for (const save of SAVES) {
     await upload('originals', hero, bytes, type);
     if (image) [original_path, original_mime] = [hero, 'image/jpeg'];
   }
-  if (save.pdf) {
+  if (save.pdf || save.deck) {
     [original_path, original_mime] = [`${folder}/original.pdf`, 'application/pdf'];
-    await upload('originals', original_path, PDF, 'application/pdf');
+    await upload('originals', original_path, save.deck ? file(DECK_FIXTURE) : PDF, 'application/pdf');
+  }
+  // A deck's pages: the picture and the small one for the strip, where the worker puts them, and
+  // the note the stand-in model writes for each slide. The first slide is the save's thumbnail.
+  let deck = null;
+  if (save.deck) {
+    const drawn = await deckPages();
+    const pages = [];
+    await Promise.all(
+      drawn.map(async (page) => {
+        const paths = pagePaths(userId, id, page.n);
+        await upload('derived', paths.image, page.image, 'image/jpeg');
+        await upload('derived', paths.thumb, page.thumb, 'image/jpeg');
+      }),
+    );
+    for (const page of drawn) {
+      const [title, notes, , term] = FAKE_LECTURE.slides[page.n - 1];
+      const paths = pagePaths(userId, id, page.n);
+      pages.push({ n: page.n, image_path: paths.image, thumb_path: paths.thumb, title, notes, terms: term ? [term] : [], width: page.width, height: page.height });
+    }
+    deck = { page_count: pages.length, key_points: FAKE_LECTURE.points, pages };
+    if (!design(save.img)) await upload('derived', thumb_path, drawn[0].image, 'image/jpeg');
   }
 
   const blocks = [];
@@ -652,13 +770,15 @@ for (const save of SAVES) {
     view_data:
       save.thread ??
       save.event ??
+      save.follow ??
+      deck ??
       (save.transcript
         ? { summary: save.transcript.summary, key_points: save.transcript.key_points, chapters: save.transcript.chapters.map(([clock, title, summary]) => ({ t_start: seconds(clock), title, summary })) }
         : null),
     article:
       view === 'media_only'
         ? null
-        : { kicker: null, headline: save.title, dek: save.dek, source_line, hero: hero ? { path: hero, caption: null, focus: null } : null, blocks, marks: save.marks ?? [], pages: [] },
+        : { kicker: save.kicker ?? null, headline: save.title, dek: save.dek, source_line, hero: hero ? { path: hero, caption: null, focus: null } : null, blocks, marks: save.marks ?? [], pages: [] },
     title: save.title,
     dek: save.dek,
     source_url: save.link ? `https://${save.link}` : chatLink,
@@ -706,7 +826,7 @@ for (const save of SAVES) {
   for (const [ord, entry] of (save.todos ?? []).entries()) actionables.push({ id: uuid(`todo:${save.key}:${ord}`), item_id: id, user_id: userId, ord, ...entry });
   if (save.remind) reminders.push({ id: uuid(`reminder:${save.key}`), user_id: userId, source_item_id: id, status: 'suggested', created_via: 'suggestion', ...save.remind });
   for (const [ord, [name, neighborhood, note, address = null, lat = null, lng = null, clock = null, status = null]] of (save.places ?? []).entries()) {
-    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, lat, lng, t_seconds: clock ? seconds(clock) : null, geocode_status: status ?? (lat === null ? 'pending' : 'found') });
+    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, city: save.city ?? null, lat, lng, t_seconds: clock ? seconds(clock) : null, geocode_status: status ?? (lat === null ? 'pending' : 'found') });
   }
 }
 

@@ -13,8 +13,10 @@
     "@aws-sdk/client-lambda": "^3.1196.0",
     "@aws-sdk/client-ssm": "^3.1196.0",
     "@aws/durable-execution-sdk-js": "^3.3.0",
+    "@hyzyla/pdfium": "^3.0.1",
     "@mozilla/readability": "^0.6.0",
     "@scribe/shared": "*",
+    "jpeg-js": "^0.4.4",
     "linkedom": "^0.18.15"
   },
   "devDependencies": {

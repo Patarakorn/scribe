@@ -92,6 +92,82 @@ export const FAKE_MOBILITY = {
   ]),
 };
 
+/** The design's push-day reel: five movements in two blocks, sixty seconds of rest between sets. */
+export const FAKE_PUSH_DAY = {
+  title: 'A 25-minute push day with two dumbbells',
+  dek: 'Five movements, with sets, reps and cues.',
+  author: 'pushday.notes',
+  duration: 41,
+  caption: 'Push day with two dumbbells. Five movements, sixty seconds of rest, about 25 minutes. Save it for your next session.',
+  minutes: 25,
+  rest: 60,
+  intro: 'The reel shows each movement for about four seconds. Here it is as a routine you can follow without scrubbing back. Rest sixty seconds between sets; the whole thing runs about twenty-five minutes.',
+  quote: ['If the last two reps look like the first two, go heavier next week.', 'Voiceover at 0:38'] as [string, string],
+  sections: [
+    ['Press', [0, 1]],
+    ['Shoulders and triceps', [2, 3, 4]],
+  ] as [string, number[]][],
+  /** [when it is shown, the movement, sets, reps, the cue] */
+  moves: [
+    ['0:05', 'Incline dumbbell press', 4, '8', 'Elbows at 45 degrees. Pause for a second at the bottom.'],
+    ['0:12', 'Seated overhead press', 3, '10', 'Ribs down. Stop just short of lockout.'],
+    ['0:19', 'Lateral raise', 3, '15', 'Lead with the elbows, pinkies slightly up.'],
+    ['0:26', 'Push-up', 3, 'max', 'Leave two reps in the tank on the first set.'],
+    ['0:33', 'Overhead triceps extension', 3, '12', 'Keep the elbows pointed at the ceiling.'],
+  ] as [string, string, number, string, string][],
+  lines: lines([
+    ['0:01', 'Push day with two dumbbells. Five movements, about twenty-five minutes.'],
+    ['0:05', 'Incline dumbbell press, four sets of eight. Elbows at 45 degrees and pause for a second at the bottom.'],
+    ['0:12', 'Seated overhead press, three sets of ten. Ribs down, and stop just short of lockout.'],
+    ['0:19', 'Lateral raise, three sets of fifteen. Lead with the elbows, pinkies slightly up.'],
+    ['0:26', 'Push-ups, three sets to the max. Leave two reps in the tank on the first set.'],
+    ['0:33', 'Overhead triceps extension, three sets of twelve. Keep the elbows pointed at the ceiling.'],
+    ['0:38', 'Rest sixty seconds between sets. If the last two reps look like the first two, go heavier next week.'],
+  ]),
+};
+
+/** The design's salmon reel: eight ingredients, six steps, three of them on a timer. */
+export const FAKE_SALMON = {
+  title: 'Miso butter salmon',
+  dek: 'One pan, eight ingredients, about twenty-five minutes.',
+  author: 'weeknight.pan',
+  duration: 52,
+  caption: 'Miso butter salmon. Serves 2, about 25 minutes. 2 salmon fillets (skin on), 2 tbsp white miso, 2 tbsp soft unsalted butter, 1 tbsp mirin, 1 tsp soy sauce, 2 scallions, sesame seeds, short-grain rice.',
+  minutes: 25,
+  serves: 'Serves 2',
+  ingredients: ['2 salmon fillets, skin on', '2 tbsp white miso', '2 tbsp unsalted butter, soft', '1 tbsp mirin', '1 tsp soy sauce', '2 scallions, sliced', 'Sesame seeds', 'Cooked short-grain rice'],
+  shopping: ['2 salmon fillets, skin on', 'White miso', 'Unsalted butter', 'Mirin', 'Soy sauce', 'Scallions', 'Sesame seeds', 'Short-grain rice'],
+  blocks: [
+    ['p', 'The reel is fifty-two seconds and never shows a measurement. These are the quantities from the caption, and the six steps in the order the cook does them.'],
+    ['h', 'What makes it work'],
+    ['p', 'The glaze goes on after the flip, not before. Miso burns fast, so it only ever sees low heat.'],
+  ] as [string, string][],
+  quote: ['Dry skin, hot pan, and then leave it alone.', 'Voiceover at 0:18'] as [string, string],
+  sections: [
+    ['Prep', [0, 1]],
+    ['Cook', [2, 3, 4]],
+    ['Finish', [5]],
+  ] as [string, number[]][],
+  /** [when it is shown, the step, how to do it, the seconds it takes when it is timed] */
+  steps: [
+    ['0:06', 'Mix the glaze', 'Stir the miso, butter, mirin and soy sauce until smooth.', 0],
+    ['0:12', 'Dry and salt', 'Pat the fillets dry with a paper towel. Salt the skin side.', 0],
+    ['0:18', 'Sear, skin down', 'Medium-high heat. Press each fillet flat for ten seconds, then leave it alone.', 240],
+    ['0:31', 'Flip and glaze', 'Turn the heat to low. Spoon the miso butter over the top and baste.', 120],
+    ['0:44', 'Rest', 'Off the heat, so the glaze sets and the middle finishes cooking.', 180],
+    ['0:48', 'Serve', 'Over rice, with scallions and sesame seeds.', 0],
+  ] as [string, string, string, number][],
+  lines: lines([
+    ['0:02', 'Miso butter salmon, one pan, about twenty-five minutes.'],
+    ['0:06', 'Mix the glaze: miso, soft butter, mirin and soy sauce, stirred until smooth.'],
+    ['0:12', 'Pat the fillets dry and salt the skin side.'],
+    ['0:18', 'Dry skin, hot pan, and then leave it alone. Skin down for four minutes.'],
+    ['0:31', 'Flip, turn the heat to low and spoon the miso butter over the top for two minutes.'],
+    ['0:44', 'Off the heat. Let it rest three minutes so the glaze sets.'],
+    ['0:48', 'Serve it over rice with scallions and sesame seeds.'],
+  ]),
+};
+
 export const FAKE_PAGE = {
   title: 'Spaced repetition, explained',
   dek: 'Why reviewing just before you forget beats rereading.',
@@ -125,7 +201,8 @@ export function fakeLink(url: string): ResolvedLink {
   const link = parseLink(url);
   if (!link || /unreadable/i.test(link.url)) throw new Error('Couldn’t read this link.');
   if (link.platform === 'youtube') return video(FAKE_HARNESS);
-  if (link.platform === 'instagram') return video(FAKE_TOKYO);
+  // A reel is told apart by its address, as the design's own examples are.
+  if (link.platform === 'instagram') return video(/pushday/i.test(link.url) ? FAKE_PUSH_DAY : /salmon/i.test(link.url) ? FAKE_SALMON : FAKE_TOKYO);
   if (link.platform === 'tiktok') return video(FAKE_MOBILITY);
   if (link.type === 'chat') return { title: null, author: null, description: null, duration_seconds: null, thumbnail_url: null, segments: null, text: FAKE_SHARED_CHAT, basis: 'page', credits: 1 };
   return { title: FAKE_PAGE.title, author: FAKE_PAGE.author, description: FAKE_PAGE.description, duration_seconds: null, thumbnail_url: null, segments: null, text: FAKE_PAGE.paragraphs.join('\n\n'), basis: 'page', credits: 0 };
@@ -145,3 +222,10 @@ export const FAKE_LINK_AREAS: Record<string, [{ name: string; emoji: string }, {
   youtube: [{ name: 'Building', emoji: '🛠️' }, { name: 'School', emoji: '🎓' }],
   web: [{ name: 'School', emoji: '🎓' }, { name: 'Career', emoji: '💼' }],
 };
+
+/** The pair for one link: the two reels the stand-in knows by address go where the design files them. */
+export function fakeLinkAreas(url: string, platform: string): [{ name: string; emoji: string }, { name: string; emoji: string }] | undefined {
+  if (platform === 'instagram' && /pushday/i.test(url)) return [{ name: 'Sports', emoji: '🏀' }, { name: 'Fun', emoji: '🎈' }];
+  if (platform === 'instagram' && /salmon/i.test(url)) return [{ name: 'Fun', emoji: '🎈' }, { name: 'Travel', emoji: '✈️' }];
+  return FAKE_LINK_AREAS[platform];
+}

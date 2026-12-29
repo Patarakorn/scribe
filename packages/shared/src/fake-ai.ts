@@ -4,7 +4,8 @@
 // the model call runs for real. It is never used on a hosted project.
 import { assistantName, parseChatTurns } from './chat';
 import { comingWeekday } from './dates';
-import { FAKE_HARNESS, FAKE_LINK_AREAS, FAKE_MOBILITY, FAKE_PAGE, FAKE_TOKYO } from './fake-links';
+import { FAKE_LECTURE, fakeSlide } from './fake-deck';
+import { FAKE_HARNESS, FAKE_MOBILITY, FAKE_PAGE, FAKE_PUSH_DAY, FAKE_SALMON, FAKE_TOKYO, fakeLinkAreas } from './fake-links';
 import { isLinkType, type ItemType } from './items';
 import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links';
 import { isMarkerLine, lengthLabel } from './recording';
@@ -101,7 +102,7 @@ export type FakeTriageInput = { type: ItemType; text?: string | null; url?: stri
 
 export function fakeTriageRaw(input: FakeTriageInput): unknown {
   const link = input.url ? parseLink(input.url) : null;
-  const pair = link ? FAKE_LINK_AREAS[link.platform] : undefined;
+  const pair = link ? fakeLinkAreas(link.url, link.platform) : undefined;
   if (link && pair) {
     // Where it came from decides the Area; the second is only offered (the share card shows both).
     const first = keyOf(input.areas, pair[0].name);
@@ -121,13 +122,24 @@ export function fakeTriageRaw(input: FakeTriageInput): unknown {
   };
 }
 
-export type FakeExtractInput = { type: ItemType; text: string | null; width: number | null; height: number | null; attempt: number };
+export type FakeExtractInput = {
+  type: ItemType;
+  text: string | null;
+  width: number | null;
+  height: number | null;
+  attempt: number;
+  /** A PDF of slides: the words the file itself holds on each page. The stand-in reads those in place of its fixed document. */
+  pages?: readonly string[];
+};
 
 /** Throws on the first attempt for the fixtures marked to fail, so the failed row and Retry can be walked. */
 export function fakeExtract(input: FakeExtractInput): { text: string } {
   if (input.type === 'note' || input.type === 'chat') {
     if (/unreadable/i.test(input.text ?? '') && input.attempt < 2) throw new Error('stand-in failure on the first attempt');
     return { text: input.text ?? '' };
+  }
+  if (input.type === 'document' && input.pages?.length) {
+    return { text: input.pages.map((page, index) => `Page ${index + 1}\n${page.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('\n')}`).join('\n') };
   }
   const match = fixture(input.type, input.width, input.height);
   if (match.failsOnce && input.attempt < 2) throw new Error('stand-in failure on the first attempt');
@@ -152,9 +164,11 @@ export type FakeUnderstandInput = {
   linkedChats?: readonly { title: string | null; text: string }[];
   /** A combined guide: how many saves the source is made of. */
   combined?: number;
+  /** A PDF whose pages are slides: how many. */
+  deckPages?: number | null;
 };
 
-const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, kicker: null, dek: null };
+const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, follow_along: null, deck: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
@@ -236,6 +250,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
     return { ...empty, ...filed, title: firstClause(input.rawText), dek: null, kicker: 'Note', view: 'article', blocks: paragraphs.map((part) => block('p', part)) };
   }
 
+  if (input.type === 'document' && input.deckPages) return deckAnswer(input);
   const match = fixture(input.type, input.width, input.height);
   const key = keyOf(input.areas, match.area.name);
   const filed = key ? { areas: [key], new_area: null } : { areas: [], new_area: { name: match.area.name, emoji: match.area.emoji } };
@@ -279,7 +294,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
         { text: 'Buy a student ticket', detail: '$10 with your ID', url: null, reminder_title: 'Buy a ticket for the winter concert' },
         { text: 'Bring your student ID', detail: null, url: null, reminder_title: null },
       ],
-      places: [{ name: 'Sanders Theatre', neighborhood: 'Cambridge', address: '45 Quincy St, Cambridge', note: 'Winter concert, Jan 16 at 8 PM.' }],
+      places: [{ name: 'Sanders Theatre', neighborhood: 'Cambridge', city: 'Cambridge', address: '45 Quincy St, Cambridge', note: 'Winter concert, Jan 16 at 8 PM.' }],
       reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00' },
       event: {
         title: 'Winter concert',
@@ -345,7 +360,57 @@ function linkAnswer(input: FakeUnderstandInput): unknown {
         ...FAKE_TOKYO.places.slice(3).map(([, name, neighborhood, note]) => placed(name, neighborhood, note)),
       ],
       actionables: FAKE_TOKYO.places.map(([, name, neighborhood]) => ({ text: name, detail: neighborhood, url: null, reminder_title: null })),
-      places: FAKE_TOKYO.places.map(([at, name, neighborhood, note]) => ({ name, neighborhood, address: null, note, at })),
+      places: FAKE_TOKYO.places.map(([at, name, neighborhood, note]) => ({ name, neighborhood, city: 'Tokyo', address: null, note, at })),
+    };
+  }
+  if (input.rawText.includes(FAKE_PUSH_DAY.title)) {
+    const moves = FAKE_PUSH_DAY.moves;
+    return {
+      ...empty,
+      ...to('Sports', '🏀'),
+      title: FAKE_PUSH_DAY.title,
+      dek: FAKE_PUSH_DAY.dek,
+      kicker: 'Workout',
+      view: 'follow_along',
+      blocks: [
+        block('p', FAKE_PUSH_DAY.intro),
+        block('h', 'The routine'),
+        ...moves.map(([at, name, sets, reps, cue]) => ({ ...block('ex', ''), name, sets: `${sets} × ${reps}`, cue, at })),
+        { ...block('q', FAKE_PUSH_DAY.quote[0]), attribution: FAKE_PUSH_DAY.quote[1] },
+      ],
+      actionables: moves.map(([, name, sets, reps]) => ({ text: `${name}, ${sets} × ${reps}`, detail: null, url: null, reminder_title: null })),
+      follow_along: {
+        kind: 'workout',
+        total_minutes: FAKE_PUSH_DAY.minutes,
+        serves: null,
+        ingredients: [],
+        sections: FAKE_PUSH_DAY.sections.map(([title, which]) => ({
+          title,
+          steps: which.map((index) => moves[index]).map(([at, name, sets, reps, cue]) => ({ name, detail: cue, sets, reps, rest_seconds: FAKE_PUSH_DAY.rest, duration_seconds: null, at })),
+        })),
+      },
+    };
+  }
+  if (input.rawText.includes(FAKE_SALMON.title)) {
+    return {
+      ...empty,
+      ...to('Fun', '🎈'),
+      title: FAKE_SALMON.title,
+      dek: FAKE_SALMON.dek,
+      kicker: 'Recipe',
+      view: 'follow_along',
+      blocks: [...FAKE_SALMON.blocks.map(([type, text]) => block(type, text)), { ...block('q', FAKE_SALMON.quote[0]), attribution: FAKE_SALMON.quote[1] }],
+      actionables: FAKE_SALMON.shopping.map((text) => ({ text, detail: null, url: null, reminder_title: null })),
+      follow_along: {
+        kind: 'recipe',
+        total_minutes: FAKE_SALMON.minutes,
+        serves: FAKE_SALMON.serves,
+        ingredients: FAKE_SALMON.ingredients,
+        sections: FAKE_SALMON.sections.map(([title, which]) => ({
+          title,
+          steps: which.map((index) => FAKE_SALMON.steps[index]).map(([at, name, detail, seconds]) => ({ name, detail, sets: null, reps: null, rest_seconds: null, duration_seconds: seconds || null, at })),
+        })),
+      },
     };
   }
   if (input.rawText.includes(FAKE_MOBILITY.title)) {
@@ -388,6 +453,60 @@ function linkAnswer(input: FakeUnderstandInput): unknown {
     view: long ? 'transcript' : 'article',
     blocks: heads.map((line) => timed(clockLabel(line.t), firstClause(line.text).slice(0, 48), line.text)),
     transcript: long ? { summary: [spoken[0].text], key_points: heads.slice(0, 3).map((line) => line.text), chapters: heads.map((line) => ({ at: clockLabel(line.t), title: firstClause(line.text).slice(0, 48), summary: null })) } : null,
+  };
+}
+
+// ------------------------------------------------------------------ decks (M8)
+
+/** The words of each page, from the "Page N" lines the reader writes. */
+function pagesOf(rawText: string): string[][] {
+  const pages: string[][] = [];
+  for (const line of rawText.split('\n').map((entry) => entry.trim()).filter(Boolean)) {
+    if (/^Page \d+$/.test(line)) pages.push([]);
+    else pages[pages.length - 1]?.push(line);
+  }
+  return pages;
+}
+
+/** A PDF of slides: the design's lecture by its first slide, and any other deck from its own titles. */
+function deckAnswer(input: FakeUnderstandInput): unknown {
+  const school = keyOf(input.areas, 'School');
+  const filed = school ? { areas: [school], new_area: null } : { areas: [], new_area: { name: 'School', emoji: '🎓' } };
+  const pages = pagesOf(input.rawText);
+  if (pages[0]?.[0] === FAKE_LECTURE.slides[0][0]) {
+    return {
+      ...empty,
+      ...filed,
+      title: FAKE_LECTURE.title,
+      dek: FAKE_LECTURE.dek,
+      kicker: FAKE_LECTURE.kicker,
+      view: 'deck',
+      blocks: FAKE_LECTURE.blocks.map(([type, text, attribution]) => ({ ...block(type, text), attribution: attribution ?? null })),
+      actionables: FAKE_LECTURE.actionables.map((text) => ({ text, detail: null, url: null, reminder_title: null })),
+      deck: { key_points: FAKE_LECTURE.points },
+    };
+  }
+  const titles = pages.map((page) => page[0]).filter(Boolean);
+  return {
+    ...empty,
+    ...filed,
+    title: (titles[0] ?? 'Slides').slice(0, 80),
+    dek: `${input.deckPages} slides, with notes on each one.`,
+    kicker: 'Slides',
+    view: 'deck',
+    blocks: pages.filter((page) => page.length > 1).slice(0, 12).flatMap(([title, ...rest]) => [block('h', title), block('p', rest.join(' '))]),
+    deck: { key_points: pages.filter((page) => page.length > 1).slice(1, 5).map(([title, ...rest]) => `${title}: ${rest.join(' ')}`.slice(0, 200)) },
+  };
+}
+
+/** Notes for a batch of slides: each from the words on its own page, with the term the lecture's slide defines. */
+export function fakeDeckNotesRaw(input: { pages: readonly { n: number; text: string }[] }): unknown {
+  return {
+    pages: input.pages.map((page) => {
+      const [title = '', ...rest] = page.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const term = fakeSlide(title)?.[3];
+      return { n: page.n, title, notes: rest.join(' '), terms: term ? [term] : [] };
+    }),
   };
 }
 

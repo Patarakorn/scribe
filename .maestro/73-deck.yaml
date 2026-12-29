@@ -1,0 +1,93 @@
+appId: com.percemato.scribe
+name: 73-deck
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-school
+- tapOn:
+    id: save-${ID_ITEM_BIO}
+
+# Lecture slides open as a deck. The first page is the summary.
+- assertVisible:
+    id: deck-view
+- assertVisible:
+    id: deck-summary
+- assertVisible: 'Lecture 14: Island biogeography'
+- assertVisible: '60 slides · saved Dec 19'
+- assertVisible: 'Key points'
+- assertVisible:
+    id: deck-strip
+- assertNotVisible:
+    id: deck-count
+
+# One swipe is one slide, with its notes under it and where it is in the deck.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 25%
+- assertVisible:
+    id: deck-page-1
+- assertVisible:
+    id: deck-count
+    text: '1 of 60'
+- swipe:
+    start: 50%, 70%
+    end: 50%, 25%
+- assertVisible:
+    id: deck-count
+    text: '2 of 60'
+- assertVisible: 'Slide 2 of 60, Why islands\?'
+- assertVisible: 'Islands are natural experiments.*'
+
+# The strip jumps to a slide.
+- tapOn:
+    id: deck-thumb-5
+- assertVisible:
+    id: deck-count
+    text: '5 of 60'
+- assertVisible: 'Slide 5 of 60, The species–area pattern'
+
+# A slide opens full screen.
+- tapOn:
+    id: deck-image-5
+- assertVisible:
+    id: deck-full
+- tapOn:
+    id: deck-full-close
+- assertNotVisible:
+    id: deck-full
+
+# The article is one tap away, and the deck one tap back.
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: headline
+- tapOn:
+    id: other-view
+- assertVisible:
+    id: deck-view
+
+# "Show as…" offers the deck, the list and the article, and remembers the choice.
+- tapOn:
+    id: share-button
+- assertVisible:
+    id: show-as-deck
+- assertVisible:
+    id: show-as-article
+- tapOn:
+    id: show-as-list
+- assertVisible:
+    id: list-view
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-${ID_ITEM_BIO}
+- assertVisible:
+    id: list-view
+- tapOn:
+    id: share-button
+- tapOn:
+    id: show-as-deck
+- assertVisible:
+    id: deck-view

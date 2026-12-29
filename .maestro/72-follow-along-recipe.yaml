@@ -1,0 +1,101 @@
+appId: com.percemato.scribe
+name: 72-follow-along-recipe
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_SALMON}
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: save-${ID_ITEM_SALMON}
+
+# A recipe opens on its steps too, with what it serves.
+- assertVisible:
+    id: steps-view
+- assertVisible: '25 min'
+- assertVisible: '6 steps'
+- assertVisible: 'Serves 2'
+- assertVisible: 'Start cooking'
+
+# It starts with the ingredients, to tick off as they are found.
+- tapOn:
+    id: steps-start
+- assertVisible:
+    id: steps-player
+- assertVisible: 'Serves 2 · 25 min'
+- assertVisible: 'Ingredients'
+- tapOn:
+    id: ingredient-0
+- tapOn:
+    id: ingredient-1
+
+# Then one step a screen.
+- tapOn:
+    id: steps-next
+- assertVisible: 'Step 1 of 6 · Prep'
+- assertVisible: 'Mix the glaze'
+- tapOn:
+    id: steps-next
+- tapOn:
+    id: steps-next
+
+# A timed step has its timer: it starts, pauses and goes on.
+- assertVisible: 'Step 3 of 6 · Cook'
+- assertVisible: 'Sear, skin down'
+- assertVisible: 'Start the timer'
+- assertVisible: '4:00'
+- tapOn:
+    id: steps-timer
+- assertVisible: 'Tap to pause'
+- assertVisible: '3:5\d'
+- tapOn:
+    id: steps-timer
+- assertVisible: 'Paused'
+- tapOn:
+    id: steps-timer
+- assertVisible: 'Tap to pause'
+
+# To the end.
+- tapOn:
+    id: steps-next
+- tapOn:
+    id: steps-next
+- tapOn:
+    id: steps-next
+- assertVisible: 'Step 6 of 6 · Finish'
+- assertVisible: 'Finish'
+- tapOn:
+    id: steps-next
+- assertVisible:
+    id: steps-finish
+- assertVisible: 'Dinner is ready'
+- assertVisible: '6 of 6'
+- assertVisible: 'Cook this again next week\?'
+- tapOn:
+    id: again-not-now
+- assertNotVisible:
+    id: again-add
+- tapOn:
+    id: steps-next
+- assertVisible:
+    id: steps-view
+
+# The ticks are kept with the save: they are still there when it is opened again.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-${ID_ITEM_SALMON}
+- tapOn:
+    id: steps-start
+- assertVisible:
+    id: ingredient-0
+    selected: true
+- assertVisible:
+    id: ingredient-2
+    selected: false

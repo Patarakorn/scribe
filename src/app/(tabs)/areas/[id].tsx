@@ -13,6 +13,7 @@ import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
 import { Glass, useGlassMode } from '@/components/glass';
 import { Icon } from '@/components/icon';
+import { AreaMap } from '@/components/places/area-map';
 import { Portal } from '@/components/portal';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
@@ -67,7 +68,7 @@ function NavBar({ title, height, scrollY }: { title: string; height: number; scr
   );
 }
 
-/** One Area (PRD 6.4): its cover, emoji and name, then its saves as a list with filters or as a gallery of pictures. */
+/** One Area (PRD 6.4): its cover, emoji and name, then its saves as a list with filters, as a gallery of pictures, or as their places on a map. */
 export default function AreaDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, reduceMotion } = useTheme();
@@ -118,19 +119,24 @@ export default function AreaDetail() {
   const rows = areaRows(library, area.id, waiting);
   const listed = filterRows(rows, filter);
   const pictures = galleryRows(rows);
+  // The Map is offered when a save in the Area holds places (PRD 7.9).
+  const hasPlaces = areaHasPlaces(library, area.id);
   const segments: Segment<Showing>[] = [
     { key: 'list', label: 'List', icon: 'list' },
     { key: 'gallery', label: 'Gallery', icon: 'grid' },
-    // The map of an Area's places arrives with M8; until then it is drawn but does nothing.
-    ...(areaHasPlaces(library, area.id) ? [{ key: 'map' as const, label: 'Map', icon: 'map' as const, inert: true }] : []),
+    ...(hasPlaces ? [{ key: 'map' as const, label: 'Map', icon: 'map' as const }] : []),
   ];
+  // If the Area's last save with places goes while its map is open, the Area is shown as a list again.
+  const view: Showing = showing === 'map' && !hasPlaces ? 'list' : showing;
+  // The map takes the whole screen, with the back button and this switch over it.
+  if (view === 'map') return <AreaMap area={area} segments={segments} showing={view} onShow={setShowing} onBack={back} />;
   const open = (item: ItemRow) => router.push({ pathname: '/areas/item/[id]', params: { id: item.id } });
   const previewed = preview ? library.items.find((item) => item.id === preview) : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Animated.FlatList
-        data={showing === 'list' ? listed : []}
+        data={view === 'list' ? listed : []}
         onScroll={onScroll}
         onScrollBeginDrag={closeOpenRow}
         scrollEventThrottle={16}
@@ -158,9 +164,9 @@ export default function AreaDetail() {
               <Text style={{ fontSize: 14, color: colors.t3 }}>{card?.countLabel}</Text>
             </View>
             <View style={{ marginTop: 16, marginHorizontal: SIDE }}>
-              <Segmented segments={segments} value={showing} onChange={setShowing} />
+              <Segmented segments={segments} value={view} onChange={setShowing} />
             </View>
-            {showing === 'list' ? (
+            {view === 'list' ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 14, paddingHorizontal: SIDE, paddingBottom: 6 }}>
                 {AREA_FILTERS.map((entry) => (
                   <Chip key={entry} label={areaFilterLabel(entry)} on={entry === filter} onPress={() => setFilter(entry)} testID={`filter-${entry}`} />
@@ -170,11 +176,11 @@ export default function AreaDetail() {
           </View>
         }
         ListEmptyComponent={
-          showing === 'list' && libraryReady ? (
+          view === 'list' && libraryReady ? (
             <Text style={{ fontSize: 14.5, color: colors.t3, textAlign: 'center', paddingVertical: 30 }}>Nothing of this type here yet.</Text>
           ) : undefined
         }
-        ListFooterComponent={showing === 'gallery' ? <Gallery rows={pictures} onOpen={open} onPreview={(item) => setPreview(item.id)} /> : undefined}
+        ListFooterComponent={view === 'gallery' ? <Gallery rows={pictures} onOpen={open} onPreview={(item) => setPreview(item.id)} /> : undefined}
         renderItem={({ item: row }) => (
           <SwipeRow label="Delete" enabled={row.kind === 'ready'} onAction={() => deleteSave(row.item.id)} testID={`swipe-${row.item.id}`}>
             <View style={{ paddingHorizontal: SIDE }}>

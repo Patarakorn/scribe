@@ -38,7 +38,8 @@ function Overlays() {
   const pathname = usePathname();
   const onAsk = pathname === '/';
   // In an Area the "Ask about…" pill sits where the toast would, so the toast rises above it.
-  const inArea = /^\/areas\/[^/]+$/.test(pathname);
+  // Places sits beside the Areas and has no pill.
+  const inArea = /^\/areas\/(?!places$)[^/]+$/.test(pathname);
   // A transcript's playback or audio bar floats where the toast would be; everything here rises above it.
   const base = (onAsk ? layout.toast.liftAsk : inArea ? AREA_TOAST_LIFT : layout.toast.lift) + useFootBarLift();
   // While a recording runs with the recorder put away, its pill sits where the toast would, and the toast above it.

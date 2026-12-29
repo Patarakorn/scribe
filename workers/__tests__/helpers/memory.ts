@@ -31,6 +31,9 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
     async insert(name, rows, options = {}) {
       const list = Array.isArray(rows) ? rows : [rows];
       log.push({ op: 'insert', table: name });
+      // As the real API has it: rows sent together must all carry the same columns.
+      const columns = (row: object) => Object.keys(row).sort().join(',');
+      if (list.some((row) => columns(row) !== columns(list[0]))) throw new Error(`insert into ${name} failed with 400: All object keys must match`);
       for (const row of list) {
         const keys = options.onConflict?.split(',');
         if (keys && table(name).some((existing) => keys.every((key) => existing[key] === row[key]))) continue;
