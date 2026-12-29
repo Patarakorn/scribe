@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <!-- Scripts and styles from this site only, requests to the Scribe project only (and to the
+         local stack, for testing). frame-ancestors cannot be set here: the host sends it as a
+         header (connect/_headers), and connect.js refuses to run inside a frame. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://thasvikhncxkztmxtqgd.supabase.co http://127.0.0.1:54321; form-action 'none'; base-uri 'none'"
+    />
+    <title>Connect an app to Scribe</title>
+    <link rel="stylesheet" href="/oauth/consent/connect.css" />
+    <script type="module" src="/oauth/consent/connect.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Connect an app to Scribe</h1>
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <!-- The fields have no name, and the form is never sent anywhere: connect.js reads them
+           and sends the sign-in in the body of a request to Auth. -->
+      <form id="sign-in" method="post" autocomplete="on" hidden>
+        <p id="sign-in-lead"></p>
+        <label for="email" id="email-label"></label>
+        <input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required />
+        <label for="password" id="password-label"></label>
+        <input id="password" type="password" autocomplete="current-password" required />
+        <button id="sign-in-button" type="submit" class="primary"></button>
+      </form>
+
+      <section id="consent" hidden>
+        <p id="consent-asks" class="lead"></p>
+        <p id="consent-returns"></p>
+        <p id="consent-stays"></p>
+        <p id="consent-account" class="quiet"></p>
+        <div class="actions">
+          <button id="deny" type="button"></button>
+          <button id="allow" type="button" class="primary"></button>
+        </div>
+      </section>
+
+      <section id="apps" hidden>
+        <h2 id="apps-title"></h2>
+        <p id="apps-account" class="quiet"></p>
+        <ul id="apps-list"></ul>
+        <p id="apps-none" hidden></p>
+        <button id="sign-out" type="button"></button>
+      </section>
+
+      <noscript><p>This page needs JavaScript to connect an app.</p></noscript>
+    </main>
+  </body>
+</html>
