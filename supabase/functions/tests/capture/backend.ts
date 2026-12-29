@@ -227,7 +227,7 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
         if (clash && ignore) continue;
         if (clash) return Response.json({ message: 'duplicate key' }, { status: 409 });
         // The database stamps a new row; the stand-in does the same for the one table where it matters.
-        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, ...row } : { ...row };
+        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, rewriting: false, hidden_in_areas: false, ...row } : { ...row };
         table.push(stored);
         inserted.push(stored);
       }

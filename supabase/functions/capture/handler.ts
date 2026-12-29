@@ -15,6 +15,8 @@
 //   memory        a new fact or goal, with the emoji Scribe picks (M7, memory.ts)
 //   tag_reminder  a reminder typed by hand: the goal it helps (M7, memory.ts)
 //   correction    a correction was just made: one fact to offer, never saved here (M7, memory.ts)
+//   combine       saves the person put together: photos saved with one context, or a save added to another (M13, relations.ts)
+//   moved         the person moved a filed save: its reminders follow it (M13, moved.ts)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -57,7 +59,8 @@ import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
-import { relation } from './relations.ts';
+import { moved } from './moved.ts';
+import { combineNow, relation } from './relations.ts';
 
 export type CaptureDeps = {
   env: { get(name: string): string | undefined };
@@ -81,6 +84,10 @@ const MAX_BODY_CHARS = 1_000_000;
 const FACTS = 'memory_facts?select=text&active=is.true&order=created_at.asc&limit=20';
 const factTexts = (rows: Row[]) => rows.map((row) => String(row.text ?? '')).filter(Boolean);
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
+/** What the model is shown of an Area: its name, its emoji and what it holds (M13). */
+export const AREA_REF = 'id,name,emoji,summary';
+export const areaRef = (area: Row): AreaRef => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁'), summary: typeof area.summary === 'string' ? area.summary : null });
+
 const FAILED = 'Something went wrong while reading this.';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -335,6 +342,10 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await tagReminder(context, parsed.data.id);
       case 'correction':
         return await factFromCorrection(context, parsed.data);
+      case 'combine':
+        return await combineNow(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'moved':
+        return await moved(context, parsed.data, (subject, known) => triage(context, subject, known));
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -372,8 +383,10 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const type = link ? link.type : input.type;
   const isText = !link && (input.type === 'note' || input.type === 'chat');
   const paths = !link && input.original ? storagePaths(userId, input.id, input.original.mime) : null;
-  /** With a link, the words sent along are the person's note about it. */
-  const note = link && input.url !== undefined ? input.text?.trim() || null : null;
+  /** With a link or a file, the words sent along are the person's note about it (a file's since M13). */
+  const note = (link && input.url !== undefined) || paths ? input.text?.trim() || null : null;
+  /** Photos saved together share a context: this one is a page of the save they become. */
+  const shared = paths ? input.context?.trim() || null : null;
 
   const row: Row = {
     id: input.id,
@@ -384,6 +397,9 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   };
   if (link) Object.assign(row, { source_url: link.url, source_platform: link.platform }, note ? { context_note: note } : {});
   else if (isText) row.raw_text = input.text;
+  else if (note) row.context_note = note;
+  // A page of a save to come never shows in its Area as a save of its own.
+  if (shared) row.hidden_in_areas = true;
   if (input.original && paths) {
     Object.assign(row, {
       original_path: paths.original,
@@ -400,7 +416,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const saveStarted = performance.now();
   const [inserted, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview] = await Promise.all([
     user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
-    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
@@ -413,7 +429,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   }
   if (inserted.rows.length === 0) return await existing(context, input.id);
 
-  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const areas: AreaRef[] = areasResult.rows.map(areaRef);
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
   // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
@@ -432,7 +448,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
-  const outcome = await triage(context, { ...input, type }, {
+  const outcome = await triage(context, { ...input, type, note: paths ? [shared, note].filter(Boolean).join('\n') || null : null }, {
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
     corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
@@ -440,7 +456,8 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
-  const result: TriageResult | null = outcome.result && !suggestions ? { ...outcome.result, reminder: null } : outcome.result;
+  // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
+  const result: TriageResult | null = outcome.result && (!suggestions || shared) ? { ...outcome.result, reminder: null } : outcome.result;
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
@@ -538,7 +555,7 @@ function correction(row: Row): AreaCorrection | null {
   return { from: names(row.before).join(', ') || null, to: to.join(', ') };
 }
 
-type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
+export type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
 type KnownLink = { url: string; title: string | null; author: string | null; note: string | null };
 
 /** The two video sites that say what a link is without an account. The addresses are fixed; the link only ever travels as a parameter. */
@@ -568,16 +585,34 @@ async function linkPreview(context: Context, link: Link): Promise<{ title: strin
 }
 
 /** What triage reads of a save: a capture as it was sent, or a recording by its title and first words. */
-type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_image'> & { type: ItemType };
+export type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_image'> & {
+  type: ItemType;
+  /** What the person wrote about a file (M13). A link's note travels in `known.link`. */
+  note?: string | null;
+  /** The Areas the person put the save in: only a reminder is asked for (M13, moved.ts). */
+  filed?: readonly AreaRef[];
+};
+export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null };
+export type Triage = (input: TriageSubject, known: TriageKnown) => Promise<TriageOutcome>;
 
 async function triage(
   context: Context,
   input: TriageSubject,
-  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null },
+  known: TriageKnown,
 ): Promise<TriageOutcome> {
   const { settings, deps } = context;
   if (settings.ai.mode === 'fake') {
-    const raw = fakeTriageRaw({ type: input.type, text: known.link ? known.link.title : input.text, url: known.link?.url, width: input.original?.width, height: input.original?.height, areas: known.areas, today: known.today });
+    const raw = fakeTriageRaw({
+      type: input.type,
+      text: known.link ? known.link.title : input.text,
+      url: known.link?.url,
+      width: input.original?.width,
+      height: input.original?.height,
+      areas: known.areas,
+      today: known.today,
+      note: known.link ? known.link.note : input.note,
+      filed: input.filed?.map((area) => area.name),
+    });
     return { result: normalizeTriage(raw, known.areas), usage: null, error: null };
   }
 
@@ -589,6 +624,8 @@ async function triage(
     type: input.type,
     text: known.link ? about : (input.text ?? null),
     url: known.link?.url ?? null,
+    note: known.link ? null : (input.note ?? null),
+    filed: input.filed?.map((area) => `${area.emoji} ${area.name}`),
     fileName: input.type === 'document' ? (input.original?.name ?? null) : null,
     image: input.triage_image ?? null,
     areas: known.areas,
@@ -837,11 +874,11 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   const [itemsResult, linksResult, areasResult] = await Promise.all([
     user.select(`items?select=id,type,title,dek&id=in.(${ids})&deleted_at=is.null`),
     user.select(`item_areas?select=item_id,area_id&item_id=in.(${ids})`),
-    user.select('areas?select=id,name,emoji,sort&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF},sort&deleted_at=is.null&order=sort.asc,created_at.asc`),
   ]);
   // An Area Scribe makes goes after the ones the person already has.
   const lastSort = areasResult.rows.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0);
-  let areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  let areas: AreaRef[] = areasResult.rows.map(areaRef);
   const live = new Set(areas.map((area) => area.id));
   const housed = new Set(linksResult.rows.filter((link) => live.has(String(link.area_id))).map((link) => String(link.item_id)));
   // In the order asked for, so the answer is stable. Only saves with no Area left are moved.
@@ -892,8 +929,8 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
       homeId = id;
     } else if (made.status === 409) {
       // Created a moment ago by the app or the pipeline (the unique index refused ours): use theirs.
-      const again = await user.select('areas?select=id,name,emoji&deleted_at=is.null');
-      areas = again.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+      const again = await user.select(`areas?select=${AREA_REF}&deleted_at=is.null`);
+      areas = again.rows.map(areaRef);
       homeId = findSimilarArea(proposal.name, areas)?.id ?? null;
     }
     if (!homeId) {
@@ -1061,7 +1098,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
   }
 
   const [areasResult, profileResult, goalsResult, correctionsResult, factsResult, heard, links] = await Promise.all([
-    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
@@ -1069,7 +1106,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     user.select(`recording_segments?select=ord,text&item_id=eq.${id}&status=eq.done&order=ord.asc&limit=8`),
     user.select(`item_areas?select=area_id,assigned_by&item_id=eq.${id}`),
   ]);
-  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const areas: AreaRef[] = areasResult.rows.map(areaRef);
   const zone = (profileResult.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC';
   // "Keep original audio" off (Profile): this recording's audio goes seven days after it ended.
   // If the write fails the audio is simply kept, which is the safe side to fail on.
