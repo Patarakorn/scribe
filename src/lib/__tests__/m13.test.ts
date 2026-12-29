@@ -1,0 +1,109 @@
+// M13 on the phone: the note travels with the capture, photos saved together are combined once
+// the server has them all, a save the person moved tells the server, and "What goes here".
+import { CaptureRequest } from '@scribe/shared/capture';
+import { describe, expect, it } from 'vitest';
+
+import { summaryPatch } from '@/lib/area-summary-logic';
+import { buildCreate, noteAfterCreate } from '@/lib/capture-logic';
+import { movedRequest } from '@/lib/moved-logic';
+import { newEntry } from '@/lib/outbox-logic';
+import { asksContext } from '@/lib/review-logic';
+import { combineRequest, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
+
+const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
+const AT = '2026-12-29T15:00:00.000Z';
+const file = { uri: 'file:///a.jpg', name: 'Screenshot.jpg', mime: 'image/jpeg' as const, bytes: 1000, width: 900, height: 1948 };
+const shot = (over: Record<string, unknown> = {}) => ({ id: id(1), type: 'screenshot' as const, capturedAt: AT, timezone: 'America/New_York', file, ...over });
+
+describe('the note travels with the capture', () => {
+  it('a file’s note is sent as the create’s text, as a link’s is', () => {
+    const request = buildCreate(shot({ note: 'friction log for my app Scribe' }), 'QUJDRA==');
+    expect(request.text).toBe('friction log for my app Scribe');
+    expect(CaptureRequest.safeParse(request).success).toBe(true);
+    const link = buildCreate({ id: id(2), type: 'article', capturedAt: AT, timezone: 'UTC', url: 'https://example.com/a', note: 'For the reading group' }, null);
+    expect(link.text).toBe('For the reading group');
+    // No note, no text. A typed note's own words are never replaced by one.
+    expect('text' in buildCreate(shot(), null)).toBe(false);
+    expect(buildCreate({ id: id(3), type: 'note', capturedAt: AT, timezone: 'UTC', text: 'My words', note: 'ignored' }, null).text).toBe('My words');
+  });
+
+  it('a shared context is sent with each photo of the batch', () => {
+    const request = buildCreate(shot({ batchId: id(9), context: 'friction log for my app Scribe', note: 'The composer' }), null);
+    expect(request).toMatchObject({ batch_id: id(9), context: 'friction log for my app Scribe', text: 'The composer' });
+    expect(CaptureRequest.safeParse(request).success).toBe(true);
+    expect('context' in buildCreate(shot({ batchId: id(9) }), null)).toBe(false);
+  });
+
+  it('after the create, only a note the create did not carry is saved on its own', () => {
+    const sent = { ...newEntry(shot({ note: 'Sent with it' }), true) };
+    expect(noteAfterCreate(sent, undefined)).toBeNull();
+    // Typed while the create was on its way.
+    expect(noteAfterCreate(sent, 'Typed later')).toBe('Typed later');
+    expect(noteAfterCreate(newEntry(shot(), true), undefined)).toBeNull();
+  });
+
+  it('the card asks for context only where the compose sheet did not: for a link', () => {
+    for (const type of ['reel', 'video', 'article'] as const) expect(asksContext(type)).toBe(true);
+    for (const type of ['screenshot', 'photo', 'document', 'note', 'chat', 'recording'] as const) expect(asksContext(type)).toBe(false);
+  });
+});
+
+describe('photos saved together', () => {
+  const group: Together = { guideId: id(9), itemIds: [id(1), id(2)], context: 'friction log for my app Scribe', capturedAt: AT };
+
+  it('are combined once the server has every one of them', () => {
+    expect(togetherDue(group, [{ id: id(1), created: false }, { id: id(2), created: true }])).toBe(false);
+    expect(togetherDue(group, [{ id: id(1), created: true }, { id: id(2), created: true }])).toBe(true);
+    // One that has left the outbox was sent, or refused: either way there is nothing left to wait for.
+    expect(togetherDue(group, [{ id: id(2), created: true }])).toBe(true);
+    expect(togetherDue(group, [])).toBe(true);
+    // Captures of other saves do not hold it up.
+    expect(togetherDue(group, [{ id: id(5), created: false }])).toBe(true);
+  });
+
+  it('the request names the guide, its photos and the shared context', () => {
+    const request = combineRequest(group);
+    expect(request).toEqual({ action: 'combine', id: id(9), item_ids: [id(1), id(2)], note: 'friction log for my app Scribe' });
+    expect(CaptureRequest.safeParse(request).success).toBe(true);
+  });
+
+  it('what was kept on the phone is read back, and anything else is dropped', () => {
+    expect(parseTogether(JSON.stringify([group]))).toEqual([group]);
+    expect(parseTogether(JSON.stringify([group, { guideId: 'x' }, null, 4]))).toEqual([group]);
+    expect(parseTogether('not json')).toEqual([]);
+    expect(parseTogether(null)).toEqual([]);
+  });
+});
+
+describe('a save the person moved', () => {
+  it('tells the server where it was, so its reminders can follow', () => {
+    expect(movedRequest(id(1), [id(31)], [id(33)], 'user')).toEqual({ action: 'moved', id: id(1), was_area_ids: [id(31)] });
+    expect(CaptureRequest.safeParse(movedRequest(id(1), [id(31)], [id(33)], 'user')).success).toBe(true);
+  });
+
+  it('says nothing when nothing moved, when it was nowhere, or when Scribe did the filing', () => {
+    expect(movedRequest(id(1), [id(31)], [id(31)], 'user')).toBeNull();
+    expect(movedRequest(id(1), [id(31), id(32)], [id(32), id(31)], 'user')).toBeNull();
+    expect(movedRequest(id(1), [], [id(33)], 'user')).toBeNull();
+    expect(movedRequest(id(1), [id(31)], [id(33)], 'ai')).toBeNull();
+  });
+});
+
+describe('What goes here', () => {
+  it('what the person writes is theirs: Scribe no longer changes it', () => {
+    expect(summaryPatch('  Friction logs for Scribe.  ', { summary: 'Holds: a; b', summary_edited: false })).toEqual({ summary: 'Friction logs for Scribe.', summary_edited: true });
+  });
+
+  it('left as it was, nothing is saved', () => {
+    expect(summaryPatch('Holds: a; b', { summary: 'Holds: a; b', summary_edited: false })).toBeNull();
+    expect(summaryPatch('', { summary: null, summary_edited: false })).toBeNull();
+  });
+
+  it('emptied, it goes back to Scribe to keep', () => {
+    expect(summaryPatch('   ', { summary: 'Mine', summary_edited: true })).toEqual({ summary: null, summary_edited: false });
+  });
+
+  it('is cut to the length the database allows', () => {
+    expect(summaryPatch('x'.repeat(900), { summary: null, summary_edited: false })!.summary!.length).toBe(280);
+  });
+});

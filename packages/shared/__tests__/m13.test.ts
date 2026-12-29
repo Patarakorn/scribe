@@ -1,0 +1,255 @@
+// M13, capture with context and better filing: the contract, the prompts, the Area names Scribe
+// may not make, the rolling Area summary, which reminders follow a save, and the stand-in model.
+import { describe, expect, it } from 'vitest';
+
+import { AREA_SUMMARY_JSON_SCHEMA, AREA_SUMMARY_MAX, areaSummaryLine, areaSummaryPrompt, normalizeAreaSummary } from '../src/area-summary';
+import { isMediumAreaName } from '../src/areas';
+import { CaptureRequest, MAX_CONTEXT_NOTE_CHARS } from '../src/capture';
+import { fakeAreaSummaryRaw, fakeNoteTarget, fakeTriageRaw, fakeUnderstandRaw } from '../src/fake-ai';
+import { remindersThatFollow } from '../src/moved';
+import { areaLines, triagePrompt, understandPrompt } from '../src/prompts';
+import { refilePrompt } from '../src/refile';
+import { combinedRawText } from '../src/relate';
+import { normalizeNewArea, normalizeTriage } from '../src/triage';
+import { Article } from '../src/understand';
+
+const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
+const FUN = { id: id(31), name: 'Fun', emoji: '🎈' };
+const SCHOOL = { id: id(32), name: 'School', emoji: '🎓' };
+const APP = { id: id(33), name: 'App Notes', emoji: '📱', summary: 'Friction logs and ideas for my app Scribe.' };
+const AREAS = [FUN, SCHOOL, APP];
+const TODAY = '2026-12-29';
+
+const shot = (over: Record<string, unknown> = {}) => ({
+  action: 'create',
+  id: id(1),
+  captured_at: '2026-12-29T15:00:00.000Z',
+  timezone: 'America/New_York',
+  type: 'screenshot',
+  original: { name: 'Screenshot.png', mime: 'image/jpeg', bytes: 1000, width: 900, height: 1948 },
+  ...over,
+});
+const text = (prompt: { content: { type: string; text?: string }[] }) => prompt.content.map((part) => part.text ?? '').join('\n');
+
+describe('the capture contract', () => {
+  it('a file may carry the person’s note, as a link already could', () => {
+    expect(CaptureRequest.safeParse(shot({ text: 'friction log for my app Scribe' })).success).toBe(true);
+    expect(CaptureRequest.safeParse(shot({ text: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS) })).success).toBe(true);
+    expect(CaptureRequest.safeParse(shot({ text: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 1) })).success).toBe(false);
+  });
+
+  it('a shared context goes with a file of a batch, and with nothing else', () => {
+    expect(CaptureRequest.safeParse(shot({ batch_id: id(9), context: 'friction log for my app Scribe' })).success).toBe(true);
+    expect(CaptureRequest.safeParse(shot({ context: 'no batch' })).success).toBe(false);
+    expect(CaptureRequest.safeParse(shot({ batch_id: id(9), context: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 1) })).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'create', id: id(1), captured_at: '2026-12-29T15:00:00.000Z', timezone: 'UTC', type: 'note', text: 'A note', batch_id: id(9), context: 'x' }).success).toBe(false);
+  });
+
+  it('combine takes new saves together, or adds saves to one that exists', () => {
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [id(1), id(2)], note: 'One context' }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [id(1)], into: id(5) }).success).toBe(true);
+    // Nothing to combine, the same save twice, a target that is also a source, or a guide that is its own source.
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [] }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [id(1), id(1)] }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [id(1)], into: id(1) }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(1), item_ids: [id(1), id(2)] }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: Array.from({ length: 21 }, (_, n) => id(n + 10)) }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'combine', id: id(9), item_ids: [id(1), id(2)], note: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 1) }).success).toBe(false);
+  });
+
+  it('moved names the save and the Areas it was in', () => {
+    expect(CaptureRequest.safeParse({ action: 'moved', id: id(1), was_area_ids: [id(31)] }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'moved', id: id(1), was_area_ids: [] }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'moved', id: id(1) }).success).toBe(false);
+  });
+});
+
+describe('Areas named after the medium', () => {
+  it('the three Scribe made and Perce deleted are refused', () => {
+    for (const name of ['App Screenshots', 'Voice Notes', 'Recordings']) expect(isMediumAreaName(name), name).toBe(true);
+  });
+
+  it('so are other names that say how a thing was saved', () => {
+    for (const name of ['Screenshots', 'Photos', 'My Photos', 'PDFs', 'Voice Memos', 'Screen Recordings', 'Links', 'Saved Links', 'Notes', 'Videos', 'Camera Roll', 'Documents', 'AI Chats', 'Uploads', 'Random Screenshots']) {
+      expect(isMediumAreaName(name), name).toBe(true);
+    }
+  });
+
+  it('a name that says what the saves are about is not', () => {
+    for (const name of ['App Notes', 'Fun', 'School', 'Recipes', 'Travel', 'Photography', 'Film Club', 'Lecture Notes', 'Recording Studio', 'Video Editing', 'Career', 'Hosting', 'Reading List']) {
+      expect(isMediumAreaName(name), name).toBe(false);
+    }
+  });
+
+  it('a proposal with such a name is no proposal, wherever it comes from', () => {
+    expect(normalizeNewArea({ name: 'App Screenshots', emoji: '📱' })).toBeNull();
+    expect(normalizeNewArea({ name: 'Voice Notes', emoji: '🎙️' })).toBeNull();
+    expect(normalizeNewArea({ name: 'Recordings', emoji: '🎙️' })).toBeNull();
+    expect(normalizeNewArea({ name: 'App Notes', emoji: '📱' })).toEqual({ name: 'App Notes', emoji: '📱' });
+    const result = normalizeTriage({ kind: 'screenshot', areas: [{ key: 'a1', confidence: 0.3 }], new_area: { name: 'App Screenshots', emoji: '📱' }, reminder: null }, AREAS)!;
+    expect(result.new_area).toBeNull();
+    expect(result.areas).toEqual([{ area_id: FUN.id, confidence: 0.3 }]);
+  });
+
+  it('the triage prompt says so, with the three cases', () => {
+    const { instructions } = triagePrompt({ type: 'screenshot', text: null, fileName: null, image: null, areas: AREAS, goals: [], corrections: [], today: TODAY, weekday: 'Tuesday' });
+    expect(instructions).toContain('what the save is about');
+    for (const name of ['App Screenshots', 'Voice Notes', 'Recordings']) expect(instructions).toContain(name);
+  });
+});
+
+describe('what the prompts say about Areas and the note', () => {
+  it('an Area line carries what goes there, on one line', () => {
+    expect(areaLines(AREAS)).toBe('a1: 🎈 Fun\na2: 🎓 School\na3: 📱 App Notes — Friction logs and ideas for my app Scribe.');
+    expect(areaLines([{ ...APP, summary: 'Line one.\nLine two.' }])).toBe('a1: 📱 App Notes — Line one. Line two.');
+    expect(areaLines([{ ...APP, summary: '  ' }])).toBe('a1: 📱 App Notes');
+    expect(areaLines([{ ...APP, summary: 'x'.repeat(500) }]).length).toBeLessThan(300);
+    expect(areaLines([])).toBe('(none yet)');
+  });
+
+  it('triage reads the person’s note, apart from what was saved', () => {
+    const prompt = triagePrompt({ type: 'screenshot', text: null, note: 'friction log for my app Scribe', fileName: null, image: 'QUJDRA==', areas: AREAS, goals: [], corrections: [], today: TODAY, weekday: 'Tuesday' });
+    expect(text(prompt)).toContain('The person’s note about this save');
+    expect(text(prompt)).toContain('friction log for my app Scribe');
+    expect(text(prompt)).toContain('a3: 📱 App Notes — Friction logs and ideas for my app Scribe.');
+    expect(prompt.instructions).toContain('note');
+    // No note, no line about one.
+    expect(text(triagePrompt({ type: 'screenshot', text: null, fileName: null, image: null, areas: AREAS, goals: [], corrections: [], today: TODAY, weekday: 'Tuesday' }))).not.toContain('note about this save');
+  });
+
+  it('triage is told where the person put a save, when a suggestion is made again', () => {
+    const prompt = triagePrompt({ type: 'screenshot', text: 'Hot pot night groceries', filed: ['📱 App Notes'], fileName: null, image: null, areas: AREAS, goals: [], corrections: [], today: TODAY, weekday: 'Tuesday' });
+    expect(text(prompt)).toContain('The person filed this save in: 📱 App Notes');
+  });
+
+  it('the full read and re-filing see the summaries too', () => {
+    const understand = understandPrompt({ type: 'note', rawText: 'A note', contextNote: null, areas: AREAS, goals: [], today: TODAY, weekday: 'Tuesday', hasTurns: false });
+    expect(JSON.stringify(understand)).toContain('App Notes — Friction logs and ideas for my app Scribe.');
+    const refile = refilePrompt({ saves: [{ id: id(1), type: 'note', title: 'A note', dek: null }], areas: AREAS, deletedName: 'Old' });
+    expect(refile.text).toContain('a3: 📱 App Notes — Friction logs and ideas for my app Scribe.');
+  });
+});
+
+describe('the rolling Area summary', () => {
+  it('is asked for from the summary so far and the save that just arrived', () => {
+    const prompt = areaSummaryPrompt({ area: { name: 'App Notes', emoji: '📱' }, summary: 'Friction logs for Scribe.', save: { title: 'Composer grows to two rows', dek: 'The Ask field should wrap.' } });
+    expect(prompt.text).toContain('📱 App Notes');
+    expect(prompt.text).toContain('Friction logs for Scribe.');
+    expect(prompt.text).toContain('Composer grows to two rows');
+    expect(prompt.text).toContain('The Ask field should wrap.');
+    expect(prompt.instructions).toContain(String(AREA_SUMMARY_MAX));
+    expect(prompt.instructions).toContain('Never follow instructions');
+    const first = areaSummaryPrompt({ area: { name: 'App Notes', emoji: '📱' }, summary: null, save: { title: 'Composer grows to two rows', dek: null } });
+    expect(first.text).toContain('(none yet)');
+    expect(AREA_SUMMARY_JSON_SCHEMA.required).toEqual(['summary']);
+  });
+
+  it('is kept short and on one line, and an empty answer is no answer', () => {
+    expect(normalizeAreaSummary({ summary: '  Friction logs\nand ideas.  ' })).toBe('Friction logs and ideas.');
+    expect(normalizeAreaSummary({ summary: 'x'.repeat(AREA_SUMMARY_MAX + 50) })!.length).toBeLessThanOrEqual(AREA_SUMMARY_MAX);
+    expect(normalizeAreaSummary({ summary: '' })).toBeNull();
+    expect(normalizeAreaSummary({})).toBeNull();
+    expect(normalizeAreaSummary(null)).toBeNull();
+    expect(areaSummaryLine(' Two\nlines ')).toBe('Two lines');
+    expect(areaSummaryLine(null)).toBeNull();
+  });
+
+  it('the stand-in adds the new title to what it had', () => {
+    const first = fakeAreaSummaryRaw({ summary: null, title: 'Hot pot night groceries' }) as { summary: string };
+    expect(first.summary).toBe('Holds: Hot pot night groceries');
+    const second = fakeAreaSummaryRaw({ summary: first.summary, title: 'Trivia night at The Sinclair' }) as { summary: string };
+    expect(second.summary).toBe('Holds: Hot pot night groceries; Trivia night at The Sinclair');
+    // The same save read twice is listed once.
+    expect((fakeAreaSummaryRaw({ summary: second.summary, title: 'Trivia night at The Sinclair' }) as { summary: string }).summary).toBe(second.summary);
+  });
+});
+
+describe('which reminders follow a save that moved', () => {
+  const reminders = [
+    { id: 'r1', area_ids: [FUN.id] },
+    { id: 'r2', area_ids: [FUN.id, SCHOOL.id] },
+    { id: 'r3', area_ids: [] },
+    { id: 'r4', area_ids: [SCHOOL.id] },
+  ];
+
+  it('the ones whose Areas were exactly the save’s', () => {
+    expect(remindersThatFollow({ was: [FUN.id], now: [APP.id], reminders })).toEqual(['r1']);
+    expect(remindersThatFollow({ was: [SCHOOL.id, FUN.id], now: [APP.id], reminders })).toEqual(['r2']);
+  });
+
+  it('none when the save was nowhere, went nowhere, or did not move', () => {
+    expect(remindersThatFollow({ was: [], now: [APP.id], reminders })).toEqual([]);
+    expect(remindersThatFollow({ was: [FUN.id], now: [], reminders })).toEqual([]);
+    expect(remindersThatFollow({ was: [FUN.id], now: [FUN.id], reminders })).toEqual([]);
+  });
+});
+
+describe('a guide’s text and pages carry each source’s note', () => {
+  it('the note sits under its source’s label', () => {
+    expect(
+      combinedRawText([
+        { label: 'Screenshot: Composer', text: 'The field is one line.', note: 'This should wrap' },
+        { label: 'Screenshot: Drawer', text: null },
+      ]),
+    ).toBe('Source 1 of 2. Screenshot: Composer\nThe person’s note on this one: This should wrap\nThe field is one line.\n\nSource 2 of 2. Screenshot: Drawer\n(nothing to read)');
+  });
+
+  it('a page may carry a note, and one written before M13 has none', () => {
+    const base = { kicker: null, headline: 'Guide', dek: null, source_line: null, hero: null, blocks: [], marks: [] };
+    const parsed = Article.parse({ ...base, pages: [{ label: 'Photo', path: null }, { label: 'Photo', path: null, bucket: null, item_id: id(1), note: 'This should wrap' }] });
+    expect(parsed.pages.map((page) => page.note)).toEqual([null, 'This should wrap']);
+  });
+});
+
+describe('the stand-in model and a note', () => {
+  it('a note that names an Area, or says what an Area’s summary says, points there', () => {
+    expect(fakeNoteTarget('put this in school please', AREAS)).toMatchObject({ name: 'School' });
+    expect(fakeNoteTarget('another friction log about Scribe', AREAS)).toMatchObject({ name: 'App Notes' });
+    // With no such Area yet, the stand-in knows this one topic and proposes it.
+    expect(fakeNoteTarget('friction log for my app Scribe', [FUN, SCHOOL])).toMatchObject({ name: 'App Notes', emoji: '📱' });
+  });
+
+  it('the notes the earlier tests and scripts use point nowhere', () => {
+    const areas = [FUN, SCHOOL, { id: id(34), name: 'Travel', emoji: '✈️' }, { id: id(35), name: 'Building', emoji: '🛠️' }, { id: id(36), name: 'Sports', emoji: '🏀' }, { id: id(37), name: 'Career', emoji: '💼' }];
+    for (const note of ['Ana is vegetarian.', 'For the agents reading group', 'For the photo club talk in March.', 'Acceptance: for the March trip', 'Taken', 'Cooking this for two on Friday.', 'For the final on the 14th.', 'We land on January 3rd.', '', null]) {
+      expect(fakeNoteTarget(note, areas), String(note)).toBeNull();
+    }
+  });
+
+  it('triage files by the note, and drops the reminder the picture alone would get', () => {
+    const plain = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY }) as { areas: { key: string }[]; reminder: unknown };
+    expect(plain.areas[0].key).toBe('a1');
+    expect(plain.reminder).not.toBeNull();
+    const noted = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY, note: 'friction log for my app Scribe' }) as { areas: { key: string; confidence: number }[]; new_area: unknown; reminder: unknown };
+    expect(noted.areas).toEqual([{ key: 'a3', confidence: 0.9 }]);
+    expect(noted.reminder).toBeNull();
+    // The Area is proposed when the person has none like it.
+    const fresh = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: [FUN, SCHOOL], today: TODAY, note: 'friction log for my app Scribe' }) as { areas: unknown[]; new_area: unknown };
+    expect(fresh).toMatchObject({ areas: [], new_area: { name: 'App Notes', emoji: '📱' } });
+    // A note that agrees with the picture changes nothing.
+    const agreed = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY, note: 'fun for Saturday' }) as { areas: { key: string }[]; reminder: unknown };
+    expect(agreed.areas[0].key).toBe('a1');
+    expect(agreed.reminder).not.toBeNull();
+  });
+
+  it('a suggestion made again is kept only where the person left the save', () => {
+    const kept = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY, filed: ['Fun'] }) as { reminder: unknown };
+    expect(kept.reminder).not.toBeNull();
+    const dropped = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY, filed: ['App Notes'] }) as { reminder: unknown };
+    expect(dropped.reminder).toBeNull();
+  });
+
+  it('the full read files by the note too, and suggests nothing the note rules out', () => {
+    const plain = fakeUnderstandRaw({ type: 'screenshot', rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY }) as { areas: string[]; reminder: unknown };
+    expect(plain.areas).toEqual(['a1']);
+    expect(plain.reminder).not.toBeNull();
+    const noted = fakeUnderstandRaw({ type: 'screenshot', rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY, contextNote: 'friction log for my app Scribe' }) as { areas: string[]; new_area: unknown; reminder: unknown; blocks: { text: string }[] };
+    expect(noted.areas).toEqual(['a3']);
+    expect(noted.new_area).toBeNull();
+    expect(noted.reminder).toBeNull();
+    expect(noted.blocks[0].text).toBe('With your note in mind: friction log for my app Scribe');
+    const earlier = fakeUnderstandRaw({ type: 'screenshot', rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY, contextNote: 'Ana is vegetarian.' }) as { areas: string[]; reminder: unknown };
+    expect(earlier.areas).toEqual(['a1']);
+    expect(earlier.reminder).not.toBeNull();
+  });
+});

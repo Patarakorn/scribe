@@ -1,0 +1,132 @@
+// The compose sheet (M13): what it holds once something was picked, and what Save sends for each
+// combination of one photo or several, a shared context, a note under each photo, and a PDF.
+import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
+import { describe, expect, it } from 'vitest';
+
+import { composeCopy, composePlan, startCompose, withContext, withNote, without } from '@/lib/compose-logic';
+
+const photo = (n: number) => ({ uri: `file:///photo-${n}.jpg`, type: 'photo' as const });
+const shot = (n: number) => ({ uri: `file:///shot-${n}.png`, mimeType: 'image/png' });
+const pdf = { uri: 'file:///slides.pdf', type: 'document' as const, fileName: 'Slides.pdf' };
+
+describe('what the sheet holds', () => {
+  it('one attachment per thing picked, in the order picked, each with an empty note', () => {
+    const state = startCompose([shot(1), photo(2), pdf]);
+    expect(state.context).toBe('');
+    expect(state.attachments).toEqual([
+      { key: 'p1', uri: 'file:///shot-1.png', type: 'screenshot', name: null, note: '' },
+      { key: 'p2', uri: 'file:///photo-2.jpg', type: 'photo', name: null, note: '' },
+      { key: 'p3', uri: 'file:///slides.pdf', type: 'document', name: 'Slides.pdf', note: '' },
+    ]);
+  });
+
+  it('opens with a context already written, when it is opened from outside', () => {
+    expect(startCompose([shot(1)], { context: 'From a shortcut' }).context).toBe('From a shortcut');
+  });
+
+  it('keeps what is typed, up to the length of a context note', () => {
+    let state = startCompose([photo(1), photo(2)]);
+    state = withContext(state, 'For the trip');
+    state = withNote(state, 'p2', 'The gate');
+    expect(state.context).toBe('For the trip');
+    expect(state.attachments.map((entry) => entry.note)).toEqual(['', 'The gate']);
+    expect(withContext(state, 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 10)).context.length).toBe(MAX_CONTEXT_NOTE_CHARS);
+    expect(withNote(state, 'p1', 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 10)).attachments[0].note.length).toBe(MAX_CONTEXT_NOTE_CHARS);
+    // A key that is not there changes nothing.
+    expect(withNote(state, 'p9', 'Lost')).toEqual(state);
+  });
+
+  it('a photo can be taken out, and the rest keep their keys and notes', () => {
+    let state = withNote(startCompose([photo(1), photo(2), photo(3)]), 'p3', 'Third');
+    state = without(state, 'p2');
+    expect(state.attachments.map((entry) => [entry.key, entry.note])).toEqual([
+      ['p1', ''],
+      ['p3', 'Third'],
+    ]);
+  });
+});
+
+describe('what Save sends', () => {
+  it('one photo with no context: the save alone', () => {
+    expect(composePlan(startCompose([photo(1)]))).toEqual({ mode: 'single', context: null, saves: [{ key: 'p1', note: null }] });
+  });
+
+  it('one photo with context: the context is its note', () => {
+    expect(composePlan(withContext(startCompose([photo(1)]), '  friction log for my app Scribe  '))).toEqual({ mode: 'single', context: null, saves: [{ key: 'p1', note: 'friction log for my app Scribe' }] });
+  });
+
+  it('a PDF is one save, with its context as its note', () => {
+    expect(composePlan(withContext(startCompose([pdf]), 'For the final'))).toEqual({ mode: 'single', context: null, saves: [{ key: 'p1', note: 'For the final' }] });
+  });
+
+  it('several photos with no shared context: one save each, as before', () => {
+    expect(composePlan(startCompose([photo(1), photo(2), photo(3)]))).toEqual({
+      mode: 'separate',
+      context: null,
+      saves: [
+        { key: 'p1', note: null },
+        { key: 'p2', note: null },
+        { key: 'p3', note: null },
+      ],
+    });
+  });
+
+  it('several photos with notes of their own and no shared context: still one save each, each with its note', () => {
+    const state = withNote(startCompose([photo(1), photo(2)]), 'p2', ' The gate ');
+    expect(composePlan(state)).toEqual({
+      mode: 'separate',
+      context: null,
+      saves: [
+        { key: 'p1', note: null },
+        { key: 'p2', note: 'The gate' },
+      ],
+    });
+  });
+
+  it('several photos with a shared context: one save, each photo keeping its own note', () => {
+    let state = withContext(startCompose([shot(1), shot(2)]), 'friction log for my app Scribe');
+    state = withNote(state, 'p1', 'The composer should wrap');
+    expect(composePlan(state)).toEqual({
+      mode: 'together',
+      context: 'friction log for my app Scribe',
+      saves: [
+        { key: 'p1', note: 'The composer should wrap' },
+        { key: 'p2', note: null },
+      ],
+    });
+  });
+
+  it('a context of spaces is no context', () => {
+    expect(composePlan(withContext(startCompose([photo(1), photo(2)]), '   ')).mode).toBe('separate');
+  });
+
+  it('all but one photo taken out: it is one save again', () => {
+    const state = without(withContext(startCompose([photo(1), photo(2)]), 'Shared'), 'p1');
+    expect(composePlan(state)).toEqual({ mode: 'single', context: null, saves: [{ key: 'p2', note: 'Shared' }] });
+  });
+});
+
+describe('what the sheet says', () => {
+  it('one thing: a context field and Save, with no notes under it', () => {
+    expect(composeCopy(startCompose([photo(1)]))).toEqual({ title: 'Add context', placeholder: 'What is this, or what is it for?', hint: 'Optional. It helps Scribe file this and write it up.', save: 'Save', notes: false });
+    expect(composeCopy(startCompose([pdf])).title).toBe('Add context');
+  });
+
+  it('several photos: says what a shared context does, and what Save will do', () => {
+    const empty = startCompose([photo(1), photo(2), photo(3)]);
+    expect(composeCopy(empty)).toEqual({
+      title: '3 photos',
+      placeholder: 'What are these, or what are they for?',
+      hint: 'With context, these are saved as one. Without it, each photo is its own save.',
+      save: 'Save 3 photos',
+      notes: true,
+    });
+    expect(composeCopy(withContext(empty, 'For the trip'))).toMatchObject({ hint: 'These 3 photos will be saved as one.', save: 'Save as one' });
+  });
+
+  it('counts screenshots and mixed picks by what they are', () => {
+    expect(composeCopy(startCompose([shot(1), shot(2)])).title).toBe('2 screenshots');
+    expect(composeCopy(startCompose([shot(1), photo(2)])).title).toBe('2 photos');
+    expect(composeCopy(startCompose([shot(1), pdf])).title).toBe('2 files');
+  });
+});
