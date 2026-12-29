@@ -1,3 +1,4 @@
+import type { MovedResponse } from '@scribe/shared/capture';
 import type { ProposedArea } from '@scribe/shared/triage';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -23,6 +24,7 @@ import {
   type LinkRow,
   type RelationRow,
 } from '@/lib/library-logic';
+import { movedRequest } from '@/lib/moved-logic';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
 import type { AreaCorrection } from '@/lib/review-logic';
@@ -134,7 +136,22 @@ export async function fileItem(userId: string, itemId: string, areaIds: readonly
     return false;
   }
   for (const areaId of areasWaitingForCover(before, itemId, areaIds)) void paintFirstCover(userId, areaId);
+  // The person moved it: a reminder added from this save follows, and a suggestion is made again (M13).
+  const moved = movedRequest(itemId, itemAreaIds(before, itemId), areaIds, assignedBy);
+  if (moved) {
+    void callCapture<MovedResponse>(moved).then((sent) => {
+      if (sent.ok) movedListeners.forEach((listener) => listener(sent.data));
+    });
+  }
   return true;
+}
+
+const movedListeners = new Set<(moved: MovedResponse) => void>();
+
+/** Hears what the server did after a save was moved: the review card shows a suggestion made again. Returns how to stop. */
+export function onMoved(listener: (moved: MovedResponse) => void): () => void {
+  movedListeners.add(listener);
+  return () => void movedListeners.delete(listener);
 }
 
 /** An Area's first save was filed by hand: its cover is painted now (PRD 6.4). Quiet if it cannot be. */
@@ -205,14 +222,21 @@ export async function removeSaves(userId: string, itemIds: readonly string[]): P
 
 /** Add on the review card: the suggestion becomes a real reminder. */
 export async function acceptReminder(reminderId: string): Promise<boolean> {
-  const { error } = await supabase.from('reminders').update({ status: 'open' }).eq('id', reminderId);
-  if (!error) void inheritAreas(reminderId);
-  return !error;
+  // A suggestion can be made again while its card is up (M13): one that is gone is not "added".
+  const { data, error } = await supabase.from('reminders').update({ status: 'open' }).eq('id', reminderId).select('id');
+  const ok = !error && (data?.length ?? 0) > 0;
+  if (ok) void inheritAreas(reminderId);
+  return ok;
 }
 
+/**
+ * Saves what the person wrote about a save. It goes through the server (M13): a save that has been
+ * read is written again with the note in hand, and may move Area; one still being read keeps the
+ * note for the pipeline to find.
+ */
 export async function saveContext(itemId: string, note: string): Promise<boolean> {
-  const { error } = await supabase.from('items').update({ context_note: note }).eq('id', itemId);
-  return !error;
+  const sent = await callCapture<{ id: string; status: 'rewriting' | 'saved' }>({ action: 'rewrite', id: itemId, note });
+  return sent.ok;
 }
 
 /** Remembers that the person moved a save, so Scribe files the next one like it better (PRD 7.2). */
@@ -235,7 +259,7 @@ export async function retrySave(userId: string, item: ItemRow): Promise<boolean>
 }
 
 /** A capture Scribe has accepted, as the row it will be. The server's own row replaces it when it arrives. */
-export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string; title?: string }): ItemRow {
+export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string; title?: string; context?: string }): ItemRow {
   const url = entry.url ? entry.url : entry.type === 'chat' && entry.text && /^https?:\/\/\S+$/i.test(entry.text.trim()) ? entry.text.trim() : null;
   return {
     id: entry.id,
@@ -251,7 +275,8 @@ export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capt
     original_name: entry.file?.name ?? null,
     source_url: url,
     import_batch_id: entry.batchId ?? null,
-    hidden_in_areas: false,
+    // A photo saved together with others shows as the one save they become, not by itself (M13).
+    hidden_in_areas: Boolean(entry.context),
     rewriting: false,
     duration_seconds: null,
     captured_at: entry.capturedAt,

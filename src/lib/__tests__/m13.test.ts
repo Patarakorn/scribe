@@ -7,8 +7,8 @@ import { summaryPatch } from '@/lib/area-summary-logic';
 import { buildCreate, noteAfterCreate } from '@/lib/capture-logic';
 import { movedRequest } from '@/lib/moved-logic';
 import { newEntry } from '@/lib/outbox-logic';
-import { asksContext } from '@/lib/review-logic';
-import { combineRequest, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
+import { addReminder, applyCapture, asksContext, reviewSubtitle, startReview, suggestionMoved } from '@/lib/review-logic';
+import { combineOutcome, combineRequest, groupOf, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
 const AT = '2026-12-29T15:00:00.000Z';
@@ -67,6 +67,29 @@ describe('photos saved together', () => {
     expect(CaptureRequest.safeParse(request).success).toBe(true);
   });
 
+  it('the answer decides whether the phone asks again', () => {
+    expect(combineOutcome({ ok: true })).toBe('done');
+    // No connection, a session being renewed, a busy server: the group is kept and asked for again.
+    for (const status of [null, 401, 408, 429, 500, 503]) expect(combineOutcome({ ok: false, status })).toBe('keep');
+    // None of the photos arrived, or the server refused: asking again would get the same answer.
+    for (const status of [400, 404, 409, 422]) expect(combineOutcome({ ok: false, status })).toBe('drop');
+  });
+
+  it('a group is found by the save it becomes and by any of its photos', () => {
+    expect(groupOf([group], id(9))).toBe(group);
+    expect(groupOf([group], id(2))).toBe(group);
+    expect(groupOf([group], id(5))).toBeNull();
+    expect(groupOf([], id(9))).toBeNull();
+  });
+
+  it('the card that follows says how many photos became one save', () => {
+    const card = startReview({ itemId: id(9), type: 'screenshot', thumbUri: 'file:///a.jpg', online: true, label: '2 screenshots as one' });
+    expect(reviewSubtitle(card)).toBe('2 screenshots as one · just now');
+    expect(reviewSubtitle({ ...card, phase: 'offline' })).toBe('Will send when you’re back online');
+    // Any other card names the kind of save, as before.
+    expect(reviewSubtitle(startReview({ itemId: id(1), type: 'screenshot', thumbUri: null, online: true }))).toBe('Screenshot · just now');
+  });
+
   it('what was kept on the phone is read back, and anything else is dropped', () => {
     expect(parseTogether(JSON.stringify([group]))).toEqual([group]);
     expect(parseTogether(JSON.stringify([group, { guideId: 'x' }, null, 4]))).toEqual([group]);
@@ -86,6 +109,26 @@ describe('a save the person moved', () => {
     expect(movedRequest(id(1), [id(31), id(32)], [id(32), id(31)], 'user')).toBeNull();
     expect(movedRequest(id(1), [], [id(33)], 'user')).toBeNull();
     expect(movedRequest(id(1), [id(31)], [id(33)], 'ai')).toBeNull();
+  });
+});
+
+describe('the card’s suggestion after the save was moved', () => {
+  const reminder = { id: id(20), title: 'Buy groceries', due_date: '2027-01-02', due_time: null };
+  const card = applyCapture(startReview({ itemId: id(1), type: 'screenshot', thumbUri: null, online: true }), { id: id(1), status: 'queued', area_ids: ['fun'], triage: null, reminder });
+
+  it('shows the suggestion made again, or none when the move left nothing to suggest', () => {
+    const again = { id: id(21), title: 'Bring the list to class', due_date: null, due_time: null };
+    expect(suggestionMoved(card, { id: id(1), followed: 0, suggestion: 'replaced', reminder: again }).reminder).toEqual(again);
+    expect(suggestionMoved(card, { id: id(1), followed: 0, suggestion: 'dropped', reminder: null }).reminder).toBeNull();
+  });
+
+  it('is left alone when the server kept it, and once it has been added', () => {
+    expect(suggestionMoved(card, { id: id(1), followed: 0, suggestion: 'kept', reminder: null })).toBe(card);
+    expect(suggestionMoved(card, { id: id(1), followed: 1, suggestion: 'none', reminder: null })).toBe(card);
+    const added = addReminder(card);
+    expect(suggestionMoved(added, { id: id(1), followed: 0, suggestion: 'dropped', reminder: null })).toBe(added);
+    // Another save's move is not this card's business.
+    expect(suggestionMoved(card, { id: id(2), followed: 0, suggestion: 'dropped', reminder: null })).toBe(card);
   });
 });
 

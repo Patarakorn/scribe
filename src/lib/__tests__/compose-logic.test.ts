@@ -3,7 +3,7 @@
 import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
-import { composeCopy, composePlan, startCompose, withContext, withNote, without } from '@/lib/compose-logic';
+import { composeCopy, composePlan, startCompose, togetherLabel, withContext, withNote, without } from '@/lib/compose-logic';
 
 const photo = (n: number) => ({ uri: `file:///photo-${n}.jpg`, type: 'photo' as const });
 const shot = (n: number) => ({ uri: `file:///shot-${n}.png`, mimeType: 'image/png' });
@@ -128,5 +128,13 @@ describe('what the sheet says', () => {
     expect(composeCopy(startCompose([shot(1), shot(2)])).title).toBe('2 screenshots');
     expect(composeCopy(startCompose([shot(1), photo(2)])).title).toBe('2 photos');
     expect(composeCopy(startCompose([shot(1), pdf])).title).toBe('2 files');
+  });
+});
+
+describe('what the card calls photos saved as one', () => {
+  it('counts them and names their kind', () => {
+    expect(togetherLabel(startCompose([photo(1), photo(2), photo(3)]))).toBe('3 photos as one');
+    expect(togetherLabel(startCompose([shot(1), shot(2)]))).toBe('2 screenshots as one');
+    expect(togetherLabel(startCompose([shot(1), photo(2)]))).toBe('2 photos as one');
   });
 });

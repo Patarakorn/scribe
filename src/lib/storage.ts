@@ -11,4 +11,6 @@ export const storageKeys = {
   queryCache: 'query-cache',
   outbox: (userId: string) => `outbox:${userId}`,
   recordings: (userId: string) => `recordings:${userId}`,
+  /** Photos saved together that are still to be made into one save (M13). */
+  together: (userId: string) => `together:${userId}`,
 };

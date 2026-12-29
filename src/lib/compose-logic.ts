@@ -68,6 +68,11 @@ function countLabel(attachments: readonly ComposeAttachment[]): string {
   return `${attachments.length} ${noun}`;
 }
 
+/** What the card that follows calls photos saved as one: "3 photos as one". */
+export function togetherLabel(state: ComposeState): string {
+  return `${countLabel(state.attachments)} as one`;
+}
+
 export type ComposeCopy = {
   title: string;
   placeholder: string;

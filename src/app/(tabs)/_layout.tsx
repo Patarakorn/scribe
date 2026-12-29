@@ -9,6 +9,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { NewAreaSheet } from '@/components/areas/new-area-sheet';
 import { BatchCard } from '@/components/capture/batch-card';
 import { CaptureSheet } from '@/components/capture/capture-sheet';
+import { ComposeSheet } from '@/components/capture/compose-sheet';
 import { RecordingPill, PILL_LIFT } from '@/components/capture/recording-pill';
 import { CardSlot, ReviewCard } from '@/components/capture/review-card';
 import { PortalHost } from '@/components/portal';
@@ -57,6 +58,7 @@ function Overlays() {
       <PortalHost />
       <ToastHost lift={lift} />
       <CaptureSheet />
+      <ComposeSheet />
       <NewAreaSheet />
       <ReminderSheet />
     </>
@@ -89,7 +91,7 @@ function useKeyboardUp() {
  */
 function Bar() {
   const { colors } = useTheme();
-  const { sheetOpen, openSheet } = useCapture();
+  const { sheetOpen, openSheet, compose } = useCapture();
   const keyboardSeen = useKeyboardUp();
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
@@ -101,7 +103,8 @@ function Bar() {
     <NativeTabs
       tintColor={colors.accent}
       minimizeBehavior="never"
-      hidden={sheetOpen || keyboardUp}
+      // The compose sheet follows the capture sheet (M13): the bar stays away until both are gone.
+      hidden={sheetOpen || compose !== null || keyboardUp}
       // Before iOS 26 the bar would go clear over screens it cannot see scrolling, with icons drawn
       // straight on the content. iOS 26 draws its own glass and ignores both.
       blurEffect="systemChromeMaterialDark"

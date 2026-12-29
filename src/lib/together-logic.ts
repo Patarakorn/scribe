@@ -23,6 +23,24 @@ export function togetherDue(group: Together, entries: readonly { id: string; cre
   return !entries.some((entry) => group.itemIds.includes(entry.id) && !entry.created);
 }
 
+/**
+ * What the answer to the request means for the group kept on the phone. `done`: the photos are
+ * one save, or the one photo that arrived is a save of its own. `drop`: the server will never
+ * combine these (none of them arrived, or it refused), so asking again is no use. `keep`: there
+ * was no connection or the server was busy, and the phone asks again.
+ */
+export function combineOutcome(sent: { ok: boolean; status?: number | null }): 'done' | 'drop' | 'keep' {
+  if (sent.ok) return 'done';
+  const status = sent.status ?? null;
+  if (status === null || status === 401 || status === 408 || status === 425 || status === 429 || status >= 500) return 'keep';
+  return 'drop';
+}
+
+/** The group a save belongs to: by the id of the one save, or of one of its photos. */
+export function groupOf(groups: readonly Together[], id: string): Together | null {
+  return groups.find((group) => group.guideId === id || group.itemIds.includes(id)) ?? null;
+}
+
 export function combineRequest(group: Together): Extract<CaptureRequest, { action: 'combine' }> {
   return { action: 'combine', id: group.guideId, item_ids: group.itemIds, note: group.context };
 }

@@ -1,4 +1,4 @@
-import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
+import type { CaptureReminder, CaptureResponse, CombineResponse } from '@scribe/shared/capture';
 import type { CaptureType } from '@scribe/shared/items';
 import { limitMessage } from '@scribe/shared/usage';
 import * as Crypto from 'expo-crypto';
@@ -8,7 +8,8 @@ import { AppState } from 'react-native';
 
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
-import { captureName, draftFromLink, draftFromText, pickedType, type CaptureStep } from '@/lib/capture-logic';
+import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
+import { composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
 import { haptic } from '@/lib/haptics';
@@ -21,6 +22,7 @@ import {
   deleteArea,
   fileItem,
   itemFromCapture,
+  onMoved,
   readLibrary,
   recordCorrection,
   refetchLibrary,
@@ -51,6 +53,7 @@ import {
   savedToast,
   settlePlan,
   startReview,
+  suggestionMoved,
   toggleArea,
   wentOffline,
   type ReviewChip,
@@ -58,10 +61,9 @@ import {
   type SettlePlan,
 } from '@/lib/review-logic';
 import { savePath } from '@/lib/routes';
+import { together } from '@/lib/together';
 import { useAuth } from '@/providers/auth';
 import { useToast } from '@/providers/toast';
-
-export type PickedPicture = { uri: string; fileName?: string | null; mimeType?: string | null; type?: 'screenshot' | 'photo' };
 
 export type BatchState = {
   itemIds: string[];
@@ -110,8 +112,17 @@ type CaptureApi = {
   saveText: (type: 'note' | 'chat', text: string) => void;
   /** Saves the link in `text`. False when there is no link in it, and then nothing happens. */
   saveLink: (text: string) => boolean;
-  savePictures: (pictures: PickedPicture[]) => void;
-  saveDocument: (document: { uri: string; name?: string | null }) => void;
+
+  /**
+   * Opens the compose sheet on what was picked, photographed or handed over by another app (M13):
+   * the person may say what it is before it is saved. Nothing is saved until `saveCompose`.
+   */
+  openCompose: (attachments: readonly ComposeInput[], options?: { context?: string }) => void;
+  /** What the compose sheet opens on, or null while it is closed. `id` changes each time it opens. */
+  compose: { id: string; state: ComposeState } | null;
+  closeCompose: () => void;
+  /** Save on the compose sheet, with what it holds now. */
+  saveCompose: (state: ComposeState) => void;
 
   review: ReviewState | null;
   holdReviewCard: () => void;
@@ -163,11 +174,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState<{ open: boolean; step: CaptureStep }>({ open: false, step: 'home' });
   const [review, setReview] = useState<ReviewState | null>(null);
   const [batch, setBatch] = useState<BatchState | null>(null);
+  const [compose, setCompose] = useState<CaptureApi['compose']>(null);
   const [areaForm, setAreaForm] = useState<AreaFormState | null>(null);
 
   // Callbacks registered once (the outbox, timers) read the latest values through these.
   const toastRef = useRef(toast);
   const pendingNotes = useRef(new Map<string, string>());
+  /** Photos saved as one, by the id of the save they become: what Undo on its card removes. */
+  const savedAsOne = useRef(new Map<string, string[]>());
   /** The "Saved" toast on screen, so it can say "Ready" if Scribe finishes while it shows. */
   const [savedShown, setSavedShown] = useState<{ itemId: string; text: string; sub: string; areaId: string | null } | null>(null);
   useEffect(() => {
@@ -178,8 +192,28 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!userId) return;
+    // Photos saved together: once the server has them all they are made into one save.
+    together.open(userId, {
+      onCombined: (group, response: CombineResponse) => {
+        if (response.guide_id) {
+          changeLibrary(userId, (current) => {
+            // The server's own row may have arrived first; it is the better one.
+            const withItem = current.items.some((item) => item.id === response.id) ? current : putItem(current, itemFromCapture({ id: response.id, type: 'document', capturedAt: group.capturedAt }));
+            return response.area_ids.length > 0 ? setItemAreas(withItem, response.id, response.area_ids) : withItem;
+          });
+        }
+        // Only one of the photos reached Scribe: the card is that photo's from here on.
+        setReview((current) => (current?.itemId === group.guideId ? applyCapture({ ...current, itemId: response.id, ...(response.guide_id ? {} : { label: undefined }) }, response) : current));
+        void refetchLibrary(userId);
+      },
+      onRefused: (group) => setReview((current) => (current?.itemId === group.guideId ? null : current)),
+      onOrphan: (group) => void removeSaves(userId, [group.guideId, ...group.itemIds]),
+    });
     outbox.open(userId, {
-      onChange: (next) => setEntries([...next]),
+      onChange: (next) => {
+        setEntries([...next]);
+        together.flush();
+      },
       onCreated: (entry, response) => {
         changeLibrary(userId, (current) => {
           // The server's own row may have arrived first; it is the better one.
@@ -190,12 +224,15 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         const chosen = areasStillToFile(entry, response);
         if (chosen) void fileItem(userId, entry.id, chosen, 'user');
         setReview((current) => (current?.itemId === entry.id ? applyCapture(current, response) : current));
-        const note = pendingNotes.current.get(entry.id) ?? entry.note;
+        // A note that travelled with the capture was read when it was filed. One typed since is saved now.
+        const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id));
         pendingNotes.current.delete(entry.id);
         if (note) void saveContext(entry.id, note);
       },
       onWaiting: (entry) => {
-        setReview((current) => (current?.itemId === entry.id ? wentOffline(current) : current));
+        // The card of photos saved as one waits with any of its photos.
+        const one = together.find(entry.id)?.guideId;
+        setReview((current) => (current && (current.itemId === entry.id || current.itemId === one) ? wentOffline(current) : current));
         setBatch((current) => (current?.itemIds.includes(entry.id) ? { ...current, offline: true } : current));
       },
       onRejected: (entry) => {
@@ -221,13 +258,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       outbox.close();
+      together.close();
       setEntries([]);
       setReview(null);
       setBatch(null);
+      setCompose(null);
       setAreaForm(null);
       setSheet({ open: false, step: 'home' });
     };
   }, [userId]);
+
+  // A save moved on its card has its suggestion made again for where it is now: the card shows that one.
+  useEffect(() => onMoved((moved) => setReview((current) => (current ? suggestionMoved(current, moved) : current))), []);
 
   // Coming back online: say how many captures were waiting, then send them.
   const wasOnline = useRef(online);
@@ -236,6 +278,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       const message = reconnectMessage(waitingCount(outbox.entries()));
       if (message) toastRef.current.show({ text: message });
       outbox.flush();
+      together.flush();
       setBatch((current) => (current?.offline ? { ...current, offline: false } : current));
     }
     wasOnline.current = online;
@@ -256,6 +299,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       if (state !== 'active') return;
       takeShared();
       outbox.flush();
+      together.flush();
       void refetchLibrary(userId);
     });
     return () => subscription.remove();
@@ -457,7 +501,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string }[], batchId: string | undefined) => {
+  /** `context` is what photos saved as one share; each file's `note` is the person's own words about it. */
+  const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string; note?: string }[], batchId: string | undefined, context?: string) => {
     const zone = timeZone();
     void Promise.all(
       files.map(async (file) => {
@@ -468,7 +513,9 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
             discardCapture(file.id, true);
             return true;
           }
-          outbox.add(newEntry({ id: file.id, type: file.type, capturedAt: file.capturedAt, timezone: zone, file: prepared, batchId }, isOnline()));
+          outbox.add(
+            newEntry({ id: file.id, type: file.type, capturedAt: file.capturedAt, timezone: zone, file: prepared, batchId, ...(file.note ? { note: file.note } : {}), ...(context ? { context } : {}) }, isOnline()),
+          );
           return true;
         } catch {
           discardCapture(file.id, true);
@@ -480,29 +527,64 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
             return itemIds.length > 0 ? { ...current, itemIds, thumbs: current.thumbs.filter((_, index) => index !== at) } : null;
           });
           return false;
+        } finally {
+          // In the outbox, or unreadable: either way it no longer holds up the photos it was saved with.
+          together.prepared(file.id);
         }
       }),
     ).then((results) => {
       const failed = results.filter((ok) => !ok).length;
       if (failed > 0) toastRef.current.show({ text: failed === 1 ? 'Couldn’t read that file.' : `Couldn’t read ${failed} files.` });
+      together.flush();
     });
   };
 
-  const savePictures: CaptureApi['savePictures'] = (pictures) => {
-    if (!userId || pictures.length === 0) return;
+  const openCompose: CaptureApi['openCompose'] = (attachments, options) => {
+    if (!userId || attachments.length === 0) return;
+    // Whatever card is showing is settled, and the capture sheet steps aside for the compose sheet.
+    if (review) closeReview(review);
+    setBatch(null);
+    toast.dismiss();
+    setSheet((current) => ({ ...current, open: false }));
+    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options) });
+  };
+
+  /**
+   * Save on the compose sheet (M13). One thing is one save, and what was written is its note,
+   * sent with it. Several photos with a shared context are sent as before and then made into one
+   * save; without one, each is its own save, with the card that lists them.
+   */
+  const saveCompose: CaptureApi['saveCompose'] = (state) => {
+    setCompose(null);
+    if (!userId || state.attachments.length === 0) return;
+    const plan = composePlan(state);
+    const asOne = plan.mode === 'together';
     const now = Date.now();
     const zone = timeZone();
-    const files = pictures.map((picture, index) => {
-      const type = picture.type ?? pickedType(picture);
-      // A millisecond apart, so the pictures keep the order they were picked in.
-      const capturedAt = new Date(now + pictures.length - index).toISOString();
-      return { id: Crypto.randomUUID(), type, uri: picture.uri, name: captureName(type, picture.fileName, capturedAt, zone), capturedAt };
+    const count = state.attachments.length;
+    const files = state.attachments.map((attachment, index) => {
+      // A millisecond apart, so they keep the order they were picked in: newest first as a list of
+      // saves, and first to last as the pages of one.
+      const capturedAt = new Date(now + (asOne ? index : count - index)).toISOString();
+      const note = plan.saves[index]?.note ?? undefined;
+      return { id: Crypto.randomUUID(), type: attachment.type, uri: attachment.uri, name: captureName(attachment.type, attachment.name, capturedAt, zone), capturedAt, note };
     });
     const connected = isOnline();
     begin();
     if (files.length === 1) {
-      setReview(startReview({ itemId: files[0].id, type: files[0].type, thumbUri: files[0].uri, online: connected }));
+      const only = files[0];
+      setReview(startReview({ itemId: only.id, type: only.type, thumbUri: only.type === 'document' ? null : only.uri, online: connected }));
       saveFiles(files, undefined);
+      return;
+    }
+    if (asOne && plan.context) {
+      const guideId = Crypto.randomUUID();
+      const itemIds = files.map((file) => file.id);
+      savedAsOne.current.set(guideId, itemIds);
+      together.add({ guideId, itemIds, context: plan.context, capturedAt: new Date(now).toISOString() });
+      const first = files.find((file) => file.type !== 'document');
+      setReview(startReview({ itemId: guideId, type: files[0].type, thumbUri: first?.uri ?? null, online: connected, label: togetherLabel(state) }));
+      saveFiles(files, Crypto.randomUUID(), plan.context);
       return;
     }
     setBatch({
@@ -517,17 +599,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     saveFiles(files, Crypto.randomUUID());
   };
 
-  const saveDocument: CaptureApi['saveDocument'] = (document) => {
-    if (!userId) return;
-    const capturedAt = new Date().toISOString();
-    const id = Crypto.randomUUID();
-    const connected = isOnline();
-    begin();
-    setReview(startReview({ itemId: id, type: 'document', thumbUri: null, online: connected }));
-    saveFiles([{ id, type: 'document', uri: document.uri, name: captureName('document', document.name, capturedAt, timeZone()), capturedAt }], undefined);
-  };
-
   // ------------------------------------------------------------ the review card's controls
+
+  /**
+   * Areas picked for a capture the server does not have yet. Photos saved as one each take them,
+   * and the save they become is filed where they are. False when it is too late for that.
+   */
+  const chooseAreas = (itemId: string, areaIds: string[]): boolean => {
+    const group = together.find(itemId);
+    if (group?.guideId !== itemId) return outbox.update(itemId, { areaIds });
+    group.itemIds.forEach((id) => outbox.update(id, { areaIds }));
+    return true;
+  };
 
   const pressReviewChip: CaptureApi['pressReviewChip'] = (chip) => {
     if (!review || !userId) return;
@@ -539,7 +622,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     const next = holdReview(toggleArea(review, chip.areaId));
     setReview(next);
     if (next.areaIds === review.areaIds) return;
-    if (next.phase === 'offline') outbox.update(review.itemId, { areaIds: next.areaIds });
+    if (next.phase === 'offline') chooseAreas(review.itemId, next.areaIds);
     else void fileItem(userId, review.itemId, next.areaIds, 'user');
   };
 
@@ -591,7 +674,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setAreaForm(null);
     if (moveItemId) {
       setReview((current) => (current?.itemId === moveItemId ? areaCreated(current, made.area.id) : current));
-      if (!outbox.update(moveItemId, { areaIds: [made.area.id] })) void fileItem(userId, moveItemId, [made.area.id], 'user');
+      if (!chooseAreas(moveItemId, [made.area.id])) void fileItem(userId, moveItemId, [made.area.id], 'user');
       return 'ok';
     }
     toast.show({
@@ -637,8 +720,11 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
     saveText,
     saveLink,
-    savePictures,
-    saveDocument,
+
+    openCompose,
+    compose,
+    closeCompose: () => setCompose(null),
+    saveCompose,
 
     review,
     holdReviewCard: () => setReview((current) => (current ? holdReview(current) : current)),
@@ -652,7 +738,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     undoReview: () => {
       if (!review) return;
       setReview(null);
-      undoSaves([review.itemId], 'Removed');
+      // Photos saved as one go together: the photos, and the save they became or were about to.
+      const photos = savedAsOne.current.get(review.itemId);
+      if (photos) together.remove(review.itemId);
+      undoSaves(photos ? [review.itemId, ...photos] : [review.itemId], 'Removed');
     },
 
     batch,

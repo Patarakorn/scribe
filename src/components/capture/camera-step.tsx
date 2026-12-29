@@ -17,7 +17,7 @@ const FLASH = { from: { opacity: 0.9 }, to: { opacity: 0 } } as const;
 /** The camera step of the capture sheet: a viewfinder, Cancel back to the sources, and the shutter. */
 export function CameraStep() {
   const { colors, reduceMotion } = useTheme();
-  const { savePictures, setStep } = useCapture();
+  const { openCompose, setStep } = useCapture();
   const toast = useToast();
   const camera = useRef<CameraView>(null);
   const [ready, setReady] = useState(false);
@@ -32,7 +32,8 @@ export function CameraStep() {
       // A simulator has no camera, so test builds photograph a stored frame.
       const uri = E2E ? (await fixtureFiles('frame'))[0]?.uri : ready ? (await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false }))?.uri : undefined;
       if (!uri) throw new Error('no picture');
-      savePictures([{ uri, type: 'photo' }]);
+      // The photo goes to the compose sheet, where it can be given context before it is saved (M13).
+      openCompose([{ uri, type: 'photo' }]);
     } catch {
       setBusy(false);
       toast.show({ text: 'Couldn’t take the photo. Try again.' });
