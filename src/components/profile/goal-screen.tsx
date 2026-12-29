@@ -1,11 +1,12 @@
 import { FACT_MAX } from '@scribe/shared/memory';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 
 import { SaveRow } from '@/components/areas/save-row';
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
+import { EmojiKeyboard, type EmojiKeyboardRef } from '@/components/emoji-keyboard';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { ReminderRow } from '@/components/reminders/reminder-row';
@@ -13,7 +14,7 @@ import { Label } from '@/components/save/parts';
 import { closeOpenRow, rowOpens } from '@/components/swipe-row';
 import { useFrame } from '@/lib/frame';
 import { goalReminders, goalSaves, goalSubline } from '@/lib/goals-logic';
-import { editMemory, useGoals } from '@/lib/memory';
+import { editMemory, setMemoryEmoji, useGoals } from '@/lib/memory';
 import { useReminders } from '@/lib/reminders';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -25,7 +26,7 @@ const TITLE = { fontSize: 28, fontWeight: '700' as const, letterSpacing: -0.56, 
 const back = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
 
 /**
- * One goal (PRD 6.11): its words, which can be changed here, then the saves and the reminders
+ * One goal (PRD 6.11): its emoji and its words, which can be changed here, then the saves and the reminders
  * Scribe linked to it. A save opens on top and comes back here.
  */
 export function GoalScreen() {
@@ -38,6 +39,7 @@ export function GoalScreen() {
   const { library, libraryReady } = useCapture();
   const toast = useToast();
   const [draft, setDraft] = useState<string | null>(null);
+  const emojiKeyboard = useRef<EmojiKeyboardRef>(null);
 
   const goal = goals.data?.find((entry) => entry.id === id);
   const saves = goalSaves(library, id);
@@ -52,6 +54,13 @@ export function GoalScreen() {
     });
   };
 
+  const setEmoji = (emoji: string) => {
+    if (!userId) return;
+    void setMemoryEmoji(userId, 'goal', id, emoji).then((ok) => {
+      if (!ok) toast.show({ text: 'Couldn’t save that. Try again.' });
+    });
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="goal-view">
       {goal ? (
@@ -61,9 +70,9 @@ export function GoalScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: frame.top(112), paddingHorizontal: SIDE, paddingBottom: frame.bottom(130) }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-            <Text accessibilityElementsHidden importantForAccessibility="no" style={{ fontSize: 30, lineHeight: 37.5 }}>
-              {goal.emoji}
-            </Text>
+            <Press onPress={() => void emojiKeyboard.current?.open()} hitSlop={{ top: 6, bottom: 6, left: 8, right: 4 }} accessibilityRole="button" accessibilityLabel={`Emoji ${goal.emoji}`} accessibilityHint="Change the emoji" testID="goal-emoji">
+              <Text style={{ fontSize: 30, lineHeight: 37.5 }}>{goal.emoji}</Text>
+            </Press>
             {draft === null ? (
               <Press onPress={() => setDraft(goal.text)} accessibilityRole="header" accessibilityLabel={goal.text} accessibilityHint="Edit the goal" testID="goal-title" style={{ flex: 1 }}>
                 <Text style={[TITLE, { color: colors.t1 }]}>{goal.text}</Text>
@@ -119,6 +128,7 @@ export function GoalScreen() {
           <PrimaryButton label="Back" tone="quiet" onPress={back} />
         </View>
       )}
+      <EmojiKeyboard ref={emojiKeyboard} onPick={setEmoji} />
       <EdgeFade edge="top" height={frame.top(112)} />
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
       <View style={{ position: 'absolute', top: frame.top(54), left: 16 }}>
