@@ -9,6 +9,7 @@ import { FAKE_HARNESS, FAKE_LINK_AREAS, FAKE_MOBILITY, FAKE_PAGE, FAKE_TOKYO } f
 import { isLinkType, type ItemType } from './items.ts';
 import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links.ts';
 import { isMarkerLine, lengthLabel } from './recording.ts';
+import { LINKED_CHAT_HEADING, type RelateSave } from './relate.ts';
 import type { AreaRef } from './triage.ts';
 
 type Target = { name: string; emoji: string; confidence: number };
@@ -146,19 +147,72 @@ export type FakeUnderstandInput = {
   /** A recording: the title from the recorder, and the notes typed while it ran. */
   title?: string | null;
   notes?: readonly { t: number; text: string }[];
+  /** The person's active goals, in the order the model is shown them (g1, g2). */
+  goals?: readonly { text: string }[];
+  /** AI chats the person linked to this save: each adds a "From your AI chat" section. */
+  linkedChats?: readonly { title: string | null; text: string }[];
+  /** A combined guide: how many saves the source is made of. */
+  combined?: number;
 };
 
 const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = understandAnswer(input) as { blocks: unknown[]; view: string };
+  const answer = withGoals(understandAnswer(input) as Answer, input);
+  if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
-  if (!note || answer.view === 'media_only') return answer;
-  return { ...answer, blocks: [block('p', `With your note in mind: ${note}`), ...answer.blocks] };
+  const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
+  return { ...answer, blocks: [...(note ? [block('p', `With your note in mind: ${note}`)] : []), ...answer.blocks, ...chats] };
+}
+
+type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown };
+
+/** What a linked chat adds: the first thing the assistant said, or the chat's first line. */
+function chatSettled(text: string): string {
+  const said = parseChatTurns(text).find((turn) => turn.role === 'assistant')?.text;
+  const first = (said ?? text).split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+  if (first.length <= 400) return first || 'A conversation about this save.';
+  // A long answer is cut at the end of a sentence, not in the middle of a word.
+  const cut = first.slice(0, 400);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  return end > 80 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`;
+}
+
+/** Tags the save to the goals it helps. A save that helps a goal and names a day also gets a reminder. */
+function withGoals(answer: Answer, input: FakeUnderstandInput): Answer {
+  const text = `${answer.title} ${input.rawText.slice(0, 4000)}`;
+  const goals = (input.goals ?? []).flatMap((goal, index) => (fakeGoalFits(goal.text, text) ? [`g${index + 1}`] : []));
+  if (goals.length === 0) return answer;
+  const day = WEEKDAYS.findIndex((name) => new RegExp(`\\b${name}\\b`, 'i').test(input.rawText));
+  const reminder = answer.reminder ?? (day >= 0 && !input.combined ? { title: firstClause(input.rawText).slice(0, 60), due_date: comingWeekday(input.today, day), due_time: null } : null);
+  return { ...answer, goals, reminder };
+}
+
+const PM_TODOS = ['Draft five behavioral stories', 'Practice one product-sense question out loud', 'Build a metric tree for an app you use', 'Book a mock interview'];
+
+/** A guide written from several saves: every source's words, in order, under one title. */
+function combinedAnswer(input: FakeUnderstandInput): unknown {
+  const sources = input.rawText.split(/\n{2,}(?=Source \d+ of \d+\. )/).map((part) => part.replace(/^Source \d+ of \d+\. .*\n?/, '').trim());
+  const words = sources.join('\n\n');
+  const pm = /pm interview/i.test(words);
+  const answer = noteAnswer(words, input.areas, input.today);
+  const paragraphs = sources.flatMap((source) => source.split(/\n+/).map((line) => line.trim()).filter((line) => line && line !== '(nothing to read)'));
+  return {
+    ...empty,
+    areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key),
+    new_area: answer.areas.some((entry) => entry.confidence >= 0.6) ? null : answer.new_area,
+    title: pm ? 'Your PM interview guide, in one place' : `${firstClause(paragraphs[0] ?? 'Notes')}, in one place`,
+    dek: `${input.combined} saves about the same thing, merged.`,
+    kicker: 'Guide',
+    view: 'article',
+    blocks: paragraphs.map((part) => block('p', part)),
+    actionables: pm ? PM_TODOS.map((text) => ({ text, detail: null, url: null, reminder_title: null })) : [],
+  };
 }
 
 function understandAnswer(input: FakeUnderstandInput): unknown {
+  if (input.combined) return combinedAnswer(input);
   if (isLinkType(input.type)) return linkAnswer(input);
   if (input.type === 'recording') return recordingAnswer(input);
   if (input.type === 'note' || input.type === 'chat') {
@@ -451,6 +505,112 @@ export function fakeEmbedding(text: string, dimensions: number): number[] {
   }
   const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
   return norm === 0 ? vector : vector.map((value) => (value === 0 ? 0 : Number((value / norm).toFixed(6))));
+}
+
+// ------------------------------------------------------------------ goals, facts and relations (M7)
+
+// What a goal is about, and the words of a save or reminder that is a step toward it.
+const GOAL_TOPICS: { goal: RegExp; step: RegExp }[] = [
+  { goal: /\b(product role|pm role|job|career|interviews?)\b/i, step: /\b(interviews?|recruiter|resume|résumé|product roles?|product sense|behavioral|pm)\b/i },
+  { goal: /\b(tokyo|japan)\b/i, step: /\b(tokyo|japan|ramen|tsukemen|sushi|izakaya|ryokan|rail pass(es)?)\b/i },
+  { goal: /\b(push day|lift|lifting|gym|workout)\b/i, step: /\b(push day|workout|bench|mobility|lift|lifting|gym)\b/i },
+  { goal: /\b(agents?|side project)\b/i, step: /\b(agents?|harness|evals?)\b/i },
+];
+
+/** True when a text is plainly a step toward a goal: a known subject, or two words that carry meaning in common. */
+export function fakeGoalFits(goal: string, text: string): boolean {
+  if (GOAL_TOPICS.some((topic) => topic.goal.test(goal) && topic.step.test(text))) return true;
+  const words = fakeKeywords(text);
+  return fakeKeywords(goal).filter((word) => words.includes(word)).length >= 2;
+}
+
+/** The saves and reminders a new goal is about. */
+export function fakeGoalMatchRaw(input: { goal: string; saves: readonly { title: string | null; dek: string | null }[]; reminders: readonly { title: string }[] }): unknown {
+  return {
+    saves: input.saves.flatMap((save, index) => (fakeGoalFits(input.goal, `${save.title ?? ''} ${save.dek ?? ''}`) ? [`s${index + 1}`] : [])),
+    reminders: input.reminders.flatMap((reminder, index) => (fakeGoalFits(input.goal, reminder.title) ? [`r${index + 1}`] : [])),
+  };
+}
+
+/** The one goal a hand-typed reminder helps. */
+export function fakeTagReminderRaw(input: { title: string; goals: readonly { text: string }[] }): unknown {
+  const index = input.goals.findIndex((goal) => fakeGoalFits(goal.text, input.title));
+  return { goal: index >= 0 ? `g${index + 1}` : null };
+}
+
+const EMOJI: [RegExp, string][] = [
+  [/\b(hot pot|host|hosting)\b/i, '🍲'],
+  [/\b(eat|food|ramen|restaurants?)\b/i, '🍜'],
+  [/\b(japan|tokyo)\b/i, '🗾'],
+  [/\b(trip|travel|flight)\b/i, '✈️'],
+  [/\b(books?|read|reads|reading)\b/i, '📚'],
+  [/\b(lift|lifts|gym|push day|workout)\b/i, '💪'],
+  [/\b(product|roles?|job|interviews?|interviewing|career)\b/i, '💼'],
+  [/\b(agents?|ship|project|code)\b/i, '🚀'],
+  [/\b(neighborhoods?|places?|map)\b/i, '📍'],
+  [/\b(lists?|aisle|groceries)\b/i, '🧾'],
+  [/\b(bake|bread|sourdough)\b/i, '🍞'],
+  [/\b(juggle|juggling)\b/i, '🤹'],
+];
+
+/** One emoji for a new fact or goal, by its words. */
+export function fakeEmojiRaw(kind: 'fact' | 'goal', text: string): unknown {
+  return { emoji: EMOJI.find(([test]) => test.test(text))?.[1] ?? (kind === 'goal' ? '🎯' : '📝') };
+}
+
+const VIEW_WORDS: Record<string, string> = { article: 'an article', list: 'a list', map: 'a map', transcript: 'a transcript', thread: 'a thread', event: 'an event', media_only: 'a photo', follow_along: 'a follow-along', deck: 'a deck' };
+
+export type FakeFactInput = {
+  kind: 'answer' | 'area' | 'view';
+  /** What the person typed under "What was off?". */
+  note?: string | null;
+  /** The save that was moved or shown differently. */
+  title?: string | null;
+  /** Where it went (Area names), or how it is shown now (a view). */
+  after?: readonly string[] | string | null;
+  known: readonly string[];
+};
+
+/** The one fact a correction may become. "I want …" is a preference; a bare "wrong" is not. */
+export function fakeFactRaw(input: FakeFactInput): unknown {
+  if (input.kind === 'answer') {
+    const wish = (input.note ?? '').trim().match(/^i(?: would| 'd|’d|'d)? (?:want|wanted|prefer|like|need)(?:ed)? (?:to see |to have )?(.+)$/i)?.[1];
+    if (!wish) return { fact: null, emoji: null };
+    const fact = `Wants ${wish.replace(/[.!]+$/, '')}`;
+    return { fact, emoji: (fakeEmojiRaw('fact', fact) as { emoji: string }).emoji };
+  }
+  const title = input.title?.trim();
+  if (!title) return { fact: null, emoji: null };
+  if (input.kind === 'area') {
+    const area = Array.isArray(input.after) ? input.after[0] : null;
+    return area ? { fact: `Saves like “${title}” go under ${area}`, emoji: '🗂️' } : { fact: null, emoji: null };
+  }
+  const view = typeof input.after === 'string' ? VIEW_WORDS[input.after] : null;
+  return view ? { fact: `Likes saves like “${title}” shown as ${view}`, emoji: '👀' } : { fact: null, emoji: null };
+}
+
+/**
+ * Whether a save should be combined with or linked to the saves nearest to it. The stand-in is
+ * strict, so ordinary test saves gain no proposals: only saves titled as PM interview material
+ * are combined, and a chat is linked only when its title carries every word of the other's.
+ */
+export function fakeRelateRaw(input: { save: RelateSave; candidates: readonly RelateSave[] }): unknown {
+  const pm = (save: RelateSave) => save.type !== 'chat' && /pm interview/i.test(save.title ?? '');
+  const combine = pm(input.save) ? input.candidates.flatMap((other, index) => (pm(other) ? [`s${index + 1}`] : [])) : [];
+  const about = (chat: RelateSave, other: RelateSave) => {
+    const words = fakeKeywords(other.title ?? '');
+    const said = fakeKeywords(chat.title ?? '');
+    return words.length >= 2 && words.every((word) => said.includes(word));
+  };
+  const link = input.candidates.findIndex((other) =>
+    input.save.type === 'chat' ? other.type !== 'chat' && about(input.save, other) : other.type === 'chat' && about(other, input.save),
+  );
+  return {
+    combine,
+    combine_reason: combine.length > 0 ? 'Same topic as your other PM interview saves' : null,
+    link: link >= 0 ? `s${link + 1}` : null,
+    link_reason: link >= 0 ? 'You asked an AI about this' : null,
+  };
 }
 
 // ------------------------------------------------------------------ Ask (M3)

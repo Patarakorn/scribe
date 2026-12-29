@@ -77,6 +77,13 @@ tags:
     end: 50%, 30%
 - tapOn:
     id: area-building
+# Since M7 a newer save sits above this row, which puts it under the floating Ask button.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_HARNESS}
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - tapOn:
     id: save-${ID_ITEM_HARNESS}
 # It opens on its transcript (flow 51); the article is one tap away.

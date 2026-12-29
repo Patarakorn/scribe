@@ -218,7 +218,8 @@ export async function setSaveView(itemId: string, view: SaveView): Promise<boole
   const before = read(itemId)?.item.view ?? null;
   if (before === view) return true;
   const ok = await attempt(itemId, withItem({ view }), async () => fine(await supabase.from('items').update({ view }).eq('id', itemId)));
-  if (ok) void supabase.from('corrections').insert({ item_id: itemId, kind: 'view', before: { view: before }, after: { view } });
+  // Kept before the answer goes back: the screen may ask next whether this change is a habit worth remembering.
+  if (ok) await supabase.from('corrections').insert({ item_id: itemId, kind: 'view', before: { view: before }, after: { view } });
   return ok;
 }
 
@@ -231,7 +232,7 @@ export async function setSaveAreas(userId: string, itemId: string, areaIds: read
   const ok = await fileItem(userId, itemId, areaIds, 'user');
   if (!ok) return false;
   const names = (ids: readonly string[]) => ids.map((id) => library.areas.find((area) => area.id === id)?.name).filter((name): name is string => Boolean(name));
-  void supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
+  await supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
   return true;
 }
 

@@ -66,7 +66,27 @@ export const RetranscribeJob = z.object({
 });
 export type RetranscribeJob = z.infer<typeof RetranscribeJob>;
 
-export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob]);
+/** Writes one guide from the saves it combines (PRD 10.4). item_id is the guide. */
+export const CombineJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('combine'),
+  job_id: z.uuid(),
+  item_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type CombineJob = z.infer<typeof CombineJob>;
+
+/** Tags the saves and reminders that were there before a goal was (PRD 11). */
+export const GoalJob = z.object({
+  v: z.literal(JOB_VERSION),
+  kind: z.literal('goal'),
+  job_id: z.uuid(),
+  goal_id: z.uuid(),
+  user_id: z.uuid(),
+});
+export type GoalJob = z.infer<typeof GoalJob>;
+
+export const JobMessage = z.discriminatedUnion('kind', [PingJob, IngestJob, CoverJob, RewriteJob, SegmentJob, RetranscribeJob, CombineJob, GoalJob]);
 export type JobMessage = z.infer<typeof JobMessage>;
 
 export type ParsedJob = { ok: true; message: JobMessage } | { ok: false; error: string };

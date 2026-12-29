@@ -7,6 +7,13 @@ tags:
 - tapOn:
     id: tab-profile
 - assertVisible: '.* saves · 6 Areas'
+# Files is below what Scribe knows and the goals (M7).
+- scrollUntilVisible:
+    element:
+      id: files-documents
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - assertVisible: 'Files'
 - assertVisible: 'Images, .*'
 - assertVisible: 'AI chats, .*'

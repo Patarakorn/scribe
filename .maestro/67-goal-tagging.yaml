@@ -1,0 +1,77 @@
+appId: com.percemato.scribe
+name: 67-goal-tagging
+tags:
+  - profile
+  - capture
+---
+- runFlow: common/sign-in-demo.yaml
+
+# A new goal finds what is already saved: the hot pot list and the broth reel were there before the goal was.
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: goal-add-input
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: goal-add-input
+- inputText: 'Host a hot pot night'
+# Return adds the line too, and puts the keyboard away.
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Host a hot pot night, [1-9][0-9]* linked'
+    timeout: 30000
+
+# A new save that helps the goal is tagged to it while it is read.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Borrow a second burner for hot pot night'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-card
+    timeout: 20000
+- tapOn:
+    id: review-done
+
+# A reminder typed by hand is given the goal it helps.
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: new-reminder
+- tapOn:
+    id: reminder-title
+# (No "night" in this one: the sheet reads it as a time and takes it out of the title.)
+- inputText: 'Buy chopsticks for the hot pot'
+- pressKey: Enter
+- tapOn:
+    id: reminder-save
+
+# The goal lists both, with what it found before.
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element: 'Host a hot pot night, .*'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn: 'Host a hot pot night, .*'
+- assertVisible:
+    id: goal-view
+- extendedWaitUntil:
+    visible: 'Borrow a second burner for hot pot night.*'
+    timeout: 40000
+- assertVisible: 'Hot pot night: the shopping list.*'
+- scrollUntilVisible:
+    element: 'Buy chopsticks for the hot pot.*'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 30000

@@ -896,6 +896,156 @@ On his iPhone, with a build signed for it (a new development build is needed: `e
 7. **Audio through AirPods or a wired microphone**, and a recording started with the phone on silent.
 8. **VoiceOver** on the recorder: the clock is read as "Recorded 12:40", and each notice is a button that dismisses itself.
 
+## M7 Goals and relations
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Goal rows on Profile | "Same pattern as facts": edited in place | A row is the emoji, the goal, its count ("7 linked") and a chevron, and it opens the goal view. A swipe deletes it: "Goal removed · Undo". The goal's words are edited in the goal view, by a tap on its title |
+| Fact rows | Add, edit, remove | Edited in place by a tap, removed with ×: "Removed. Scribe will stop using it. · Undo" |
+| Goal view | A goal lists its saves and reminders | Emoji, the title, "3 saves · 1 reminder", "Saves" rows, "Reminders" rows with their chips; "Nothing linked to this goal yet." for an empty goal |
+| An offer to combine or link | A card on the save | A glass card above the article: the question, one line of reason, "Not now" and "Combine" or "Link". Then "Combined into one save · Undo" or "Linked · Undo" |
+| Combining, in the prototype | A new save written from the sources | The prototype folds one save into a guide that exists and does it at once. The app follows the PRD: a new document is written from the sources, which takes a few seconds (see "For Perce to confirm", 3) |
+| A combined guide | One save with its sources | "From 3 sources, saved Nov 20 to Dec 3" under the title, and in Original a pager over the sources: "Doc: PM Interview Guide · 1 of 3" |
+| A linked chat | The chat's conclusions inside the save | A section "From your AI chat" in the article, and in Original a row "Linked AI chat, Dec 16" that opens the chat |
+| Small labels ("SAVES", "REMINDERS", "ORIGINAL", "RELATED") | — | The boards draw them in capitals. The app uses the sentence-case label, as everywhere since Perce's phone test of M3 |
+
+### Decisions taken with Perce before the build (29 Dec 2026)
+
+1. **Claude merges the M7 pull request** once CI, the full screen-test suite, the hand walkthrough and the hosted acceptance run pass.
+2. **Deploy and run on hosted:** push the migration, deploy `capture` and `chat`, deploy the workers with SAM, and run `scripts/acceptance-m7.mjs` on the real models.
+3. **A fact can be offered after three kinds of correction:** what is typed under "What was off?", an Area move, and a "Show as…" change. Always one tap to keep it, never saved silently.
+4. **A new goal also tags what is already saved:** a background job reads the existing saves and reminders and links the ones that help the goal.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The pipeline has a new last stage, `relate`. It takes the six saves nearest to the new one (`related_items`, passage similarity of 0.45 or more), asks the small model once whether any should be combined or linked, showing it each save's kind, date, title, summary line and the first 400 characters of its text, and writes `item_relations` rows with the status `proposed`. Like `cover`, it can never fail a save. | PRD 10.4. One short call per save, and none when nothing is near. |
+| 2 | A combine offer is stored as one row per other save, hung on the newest save of the group. A link offer hangs the chat on the save it is about. A pair that was already decided, either way round, is never offered again; a combined guide and its hidden sources are never candidates. An open offer that shares a save with a new one is folded into it, so saves that arrive together end as one offer. | The tables are M0's; the newest save is the one the person is most likely to open. |
+| 3 | `capture` has four new actions: `relation` (`accept`, `undo`), `memory` (a new fact or goal: picks its emoji; a goal also queues the tagging job), `tag_reminder` (a reminder typed by hand) and `correction` (reads a correction and answers with at most one fact to offer; it never writes). "Not now" is a plain update of the row by its owner. An offer is claimed in one statement, so two taps make one guide. Another person's offer answers 404. | The same shape as `rewrite` in M3. |
+| 4 | Accepting a combination creates the guide's row, puts it in every Area and under every goal its sources had, and queues a `combine` job. The worker stitches the sources' text, writes the guide with the usual reading step and the rules for a combined guide, records which page came from which save, embeds it, marks it ready, and only then hides the sources from Area lists (`hidden_in_areas`). A failure puts everything back and the offer returns. | Nothing disappears until its replacement is there. |
+| 5 | Accepting a link marks the row and queues the existing `rewrite` for the save, which now receives its linked chats and writes the "From your AI chat" section. Undo queues it again without the chat. | No new stage. |
+| 6 | Search and Ask skip hidden sources (`hybrid_search` was replaced), so the guide answers for them. They stay in Files, and stay under their goals only through the guide. | Three near-identical hits for one topic otherwise. |
+| 7 | `understand` now also receives the facts, sets `goal_id` on the reminder it suggests, and keeps a guide's pages on a rewrite. Triage in `capture` receives the facts too. | PRD 9.3: memory reaches every model call that can use it. |
+| 8 | A reminder with no goal of its own takes the first goal of the save it was made from, by a trigger on insert (`private.reminder_goal_from_source`, security invoker). A reminder typed by hand is given a goal by `tag_reminder`. | The app does not have to know. |
+| 9 | A new goal queues a `goal` job: `goal_matches` (server role only) finds candidates by similarity, the small model keeps the ones that help, and `item_goals` and `reminders.goal_id` are written. `job_log.goal_id` records it. | Decision 4. Measured locally: a new goal showed its count within about four seconds. |
+| 10 | Related under an article comes from `related_items` (similarity of 0.35 or more, security invoker, so row-level security applies), then from the same Area when fewer than three are near. | PRD 6.5: related by content, not by folder. |
+| 11 | A move or a "Show as…" change offers a fact only when the same change was made twice among the last twenty corrections of that kind, and for a move only the Area that was added counts, not one the save was in already. What is typed under "What was off?" is read every time. Anything about health, money, belief and the like is dropped before the model is asked and again after it answers. | Once is a fix for one save; twice is a preference. |
+| 12 | `item_relations` and `item_goals` are in the realtime publication, so a card, a row's hint and a goal's count change without a reload. | — |
+| 13 | The migration adds `job_log.goal_id` with a partial index, two functions (`related_items`, `goal_matches`), the trigger, the new `hybrid_search` and the two publication entries. No new table, no new policy, no security-definer function. | The tables and their row-level security have been there since M0. |
+| 14 | The stand-in model offers to combine saves whose titles contain "PM interview", links a chat whose title carries every word of another save's title, and turns "I want …" into "Wants …". Its embedding is a hash of keywords, so on the local stack Related can show look-alike saves (two unrelated AI chats scored 0.35 to 0.41). | Local runs and screen tests need fixed answers. The real models are checked by the hosted acceptance run. |
+| 15 | The `demo` library now has 39 saves: the PM guide is a real combination (three hidden sources, pages, accepted relations), the harness video has its chat linked, and a new video "Evals that catch regressions" carries an offer to link a chat. A second local account, `prep` (`npm run seed:prep`), holds the three PM saves with the offer to combine and a video with the offer to link. | The boards' content, and something to accept in a test without spoiling the next one. |
+
+### For Perce to confirm (visible choices made in M7)
+
+Five things are not on a board and were built from existing parts. Each is small; say the word and I will change it.
+
+1. **"What was off?"** After "Not right?" turns to "Noted", a one-line field with that placeholder and a send arrow appears under the answer. Return sends it too.
+2. **The offer to remember** is a toast above the tab bar: "Remember this? 📝 Wants the cheapest option first" with one action, "Remember". It stays for 8 seconds. Then "Scribe will remember that · Undo". If it is let go, the same change made again offers it again.
+3. **While a guide is being written** the card reads "Combining into one save · Your saves stay where they are until the guide is ready." with "Combining…" where the buttons were; the guide then opens in place. If it fails: "Couldn’t combine these. Try again."
+4. **An offer shows on the row too** (PRD 10.4): the card's question as a small accent line under the row, "Combine with 2 related saves?" or "Link the AI chat from Dec 16?".
+5. **From the chat's side** a link offer reads "Link this chat to “How to evaluate an agent”?" with the reason "You asked an AI about this". The chat's own row has no hint; the save's row does.
+
+Smaller choices:
+
+6. **AI chats are never combined**, only linked. A guide is written from documents, notes, photos and the like.
+7. **A fourth save about the same thing is not folded into a guide that exists.** It is a follow-up, not in this milestone.
+8. **Files counts include the sources of a guide** (they are still files), so Profile reads 39 saves and Images 7, Links 10, Documents 10, Recordings 6, AI chats 6 where the board reads 35 and 6, 9, 8, 6, 6.
+9. **A goal's reminder date** is written as on the board ("12/29/26, 4:30 PM").
+10. **On Profile**, a tap on Add keeps the keyboard up for the next line; Return or a drag puts it away.
+11. **The demo's page labels** come from the sources' titles ("PDF: Class notes, week 9", "Photo: Handwritten page"), and its "Evals" video is dated Dec 19 where the board says "today".
+
+### Walked by hand on the simulator (29 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack with the stand-in model, the `walk` and `prep` accounts. Screenshots are in `docs/walkthrough/m7/`.
+
+- **Profile.** "What Scribe knows about you" with five facts and "Goals" with four, counts 7, 8, 4 and 6, above Files, as the board orders them.
+- **Facts.** A line typed and sent with Return appeared with an emoji Scribe picked; a tap edited it in place; × removed it with "Removed. Scribe will stop using it. · Undo".
+- **Goal view.** A goal opened with its emoji, title, "3 saves · 1 reminder", its saves and its reminder. The title was edited by a tap and kept. A save opened from a goal stays in the Profile tab.
+- **A new goal.** "Host a hot pot night" got 🍲 and "3 linked" within about four seconds. Swipe, Delete, "Goal removed · Undo", and Undo brought it back with its three.
+- **An empty goal** reads "0 saves · 0 reminders" and "Nothing linked to this goal yet."
+- **The seeded guide** shows "From 3 sources, saved Nov 20 to Dec 3" and the pager runs "Doc: PM Interview Guide · 1 of 3" to "Photo: Handwritten page · 3 of 3".
+- **Link.** In Building the row "Evals that catch regressions" carried "Link the AI chat from Dec 16?". The card's Link gave "Linked · Undo", the card left, the article gained "From your AI chat", and "Linked AI chat, Dec 16" in Original opened the chat. Both saves stayed in the list.
+- **Combine**, as `prep`. The row "Frameworks, by hand" carried "Combine with 2 related saves?". With the worker stopped the card read "Combining…"; with it running again the guide opened in place under "Combined into one save · Undo", and the Area went from five saves to three.
+- **Not now**, from the chat's side: the card left and the hint left the video's row.
+- **A live capture.** Two notes typed one after the other about the same interview prep: the second arrived with "Combine with 1 related save?" on its row, and both were tagged to the goal.
+- **A fact from "What was off?".** "I want the cheapest option first" gave "Remember this? 📝 Wants the cheapest option first", and Remember gave "Scribe will remember that · Undo".
+- **A fact from a move.** The first save added to School offered nothing; the second offered a fact.
+- **A fact from "Show as…".** The first save shown as an article offered nothing; the second gave "Likes saves like “Winter concert at Sanders Theatre” shown as an article".
+
+Found and fixed on the way:
+
+- **Return straight after the last letter saved the line one letter short** ("Learn to juggl"). The four new fields now take the text from the field itself, as the recorder's note field does since M6.
+- **The fact offered after a move named the wrong Area.** Two saves that were in Building were both added to School, and the offer read "… go under Building". An Area a save was in already now counts for nothing: only the Area that was added does, in the rule, in the examples given to the model and in the stand-in. The third save offered "… go under School".
+- **The stand-in's "From your AI chat" section stopped in the middle of a word.** It now stops at the end of a sentence.
+
+Not walked by hand, covered by the screen tests: Undo after removing a fact, Undo after Link.
+
+### Compared with the design (29 Dec 2026)
+
+The boards were rendered from the design file (version `1798356495-999a`) at 393 × 852 and set beside the simulator.
+
+| Board | Result |
+| --- | --- |
+| Profile | Same order and rows. Counts differ as in "For Perce to confirm", 8 |
+| Goal view | Same: 30 pt emoji, 28 pt title, the count line, the two lists. Labels in sentence case |
+| Goal · empty | Same |
+| Suggestion · combine | Same card. The reason is the model's own line |
+| Suggestion · link | Same card: "Link the AI chat from Dec 16?", "Not now", "Link" |
+| Article · guide | Same: the source line under the title and the pager in Original |
+| Article · Original | Same: the "Linked AI chat" row |
+
+### Found by the screen tests (Maestro, Release build)
+
+Seven new flows, 64 to 70: profile facts, profile goals, the goal view, goal tagging (tag `profile`), combine and link (tag `saves`), a fact from a correction (tag `ask`). The whole suite on three simulators: 67 of 70 on the first run, in 20 min 11 s; the three that failed (20, 51 and 53) passed on the rerun, 3 of 3.
+
+- **Flows 20, 51 and 53 tapped "Ask about Building" where they meant a row.** The demo's new "Evals" video sits above the harness video, which put that row under the floating Ask button. The flows now scroll the row to the middle first, as a person would. Flows 23, 36 and 58 needed the same on Profile, where the two new sections push Files down.
+- **A reminder's Save button was under the keyboard** in flow 67; the flow presses Return first, as flows 40 and 42 do.
+- **"Night" in a reminder's title was read as a time.** "Buy chopsticks for hot pot night" was saved as "Buy chopsticks for hot pot" at 8 PM. That is the sheet doing its job; the flow's title was changed.
+- **"Combining…" cannot be asserted.** The stand-in writes the guide before Maestro looks. The state was checked by hand with the worker stopped.
+- **The Ask field takes focus after a relaunch**, so the new flows tap the greeting before they tap a tab.
+
+### Run on the hosted project with the real models (29 Dec 2026)
+
+As agreed: `supabase db push --remote --dry-run` listed only `m7_goals_relations`, which was then pushed; `capture` and `chat` were deployed; the workers were deployed with SAM (`sam validate --lint` clean; no new AWS resources). Then `node scripts/acceptance-m7.mjs` ran against the hosted project with the real models: a PDF guide, a PDF of class notes and a photo of a handwritten page (`fixtures/m7/`), sent the way the app sends them.
+
+| Check | Result |
+| --- | --- |
+| A goal and a fact | Kept, each with an emoji the model picked; sent twice, still one goal |
+| The three PM saves | Read, tagged to the goal while they were read (3 of 3), and offered as one combined guide on the newest of them, with a reason such as "All three are PM interview prep materials" |
+| Combine | One guide however many taps: a document shown as an article, a page for each source, "From 3 sources, saved …", a body that draws on all three, in every Area and under the goal its sources had, found from Ask. The sources left the Area and stayed in Files |
+| A goal lists its saves and reminders | A reminder made from a tagged save took its goal, a reminder typed by hand was given one, the goal listed the guide and not its sources, and a second goal tagged what was already saved |
+| Undo and "Not now" | Undo brought the three saves and the offer back and removed the guide. A declined offer cannot be accepted (404) |
+| A save and the AI chat about it | Offered as a link ("You asked an AI about the agent harness talk"). Link added "From your AI chat" to the article and kept both saves; Undo took the section out |
+| A fact from a correction | "I want lists sorted by store aisle" became one fact to offer; nothing was saved before Remember; a bare "wrong" and a note about a diagnosis offered nothing; the fact was not offered twice |
+| `npm run roundtrip` | Passed against the new workers (5 s) |
+| `supabase db advisors --remote` | One warning, not from M7: leaked-password protection is off in Auth (a dashboard setting) |
+
+The first hosted runs found three things the stand-in model could not, each fixed, tested and deployed again:
+
+- **The link was not offered.** The model was shown each save's kind, title and summary line only, and from "How an agent harness works" and "Where agent tool permissions belong" it could not tell that the chat was about the note (the two were found as neighbours, at a similarity of 0.76). It is now also shown how each save begins, the first 400 characters, and the rule names notes as well as videos and documents.
+- **Three saves that arrive together could end as two separate offers.** They are read at the same moment, so the first to finish sees nobody, the second sees one and the third sees two; one run ended with two offers of two saves each. An open offer that shares a save with a new one is now folded into it, and the offers are read once more after writing, so two stages that write at the same moment arrive at the same rows.
+- **The model held back on the PRD's own case.** The rule said a combination is "usually empty" and to propose nothing when in doubt, and in two runs it proposed nothing, or two of the three. The rule now names the case (a prep document, class notes and a handwritten page for the same kind of interview), says that different formats belong together and that none is left out, and still asks for nothing when a proposal would be a stretch.
+
+In all the script ran eight times on hosted. The five runs before the last fix failed one check each time but one (the link once, the combine offer three times); the three runs after it passed, 49 checks each in about 115 s. `scripts/acceptance-m7.mjs --local` passes too (50 checks, with the second account).
+
+Not run on hosted: the checks that need a second signed-in person (they pass on the local stack and in pgTAP), and anything on a phone. The Release test build and the hand walk used the local stack; I do not type the acceptance account's password into a build that talks to the hosted project.
+
+**How often the real model offers a combination is a judgement, not a rule.** The acceptance run checks the PRD's case. Whether it offers too much or too little on a real library is something only use will show; the wording lives in `relatePrompt` in `packages/shared/src/prompts.ts`.
+
+### Only Perce can check
+
+On his iPhone, on his own library (no new development build is needed: M7 added no native code):
+
+1. **Offers on real saves.** After a week of use: are the saves Scribe offers to combine ones you would want as one guide, and does it miss any? The same for a chat and the save it is about.
+2. **A real guide.** Combine three of your own saves and read the result: does it keep what each source had, and do the page labels make sense?
+3. **Goals.** Add a goal you actually have and see which saves and reminders it picks up in the first seconds, and whether new saves are tagged to it over the following days.
+4. **Facts from corrections.** Move two similar saves to the same Area, or show two as the same view, and read the fact that is offered: is it a preference you would keep?
+5. **Whether facts change answers.** Add a fact ("Vegetarian on weekdays"), ask something it bears on, then remove it and ask again.
+6. **VoiceOver** on the offer card and on the "Remember this?" toast, which stays for 8 seconds.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

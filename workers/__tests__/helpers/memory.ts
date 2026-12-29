@@ -12,7 +12,10 @@ const matches = (row: Row, filter: Filter) =>
 
 export type Memory = ReturnType<typeof memory>;
 
-export function memory(seed: Record<string, Row[]> = {}, files: Record<string, Uint8Array> = {}) {
+/** A database function the stand-in should answer: its arguments, and the tables to read. */
+export type Rpc = (args: Row, table: (name: string) => Row[]) => unknown;
+
+export function memory(seed: Record<string, Row[]> = {}, files: Record<string, Uint8Array> = {}, rpcs: Record<string, Rpc> = {}) {
   const tables: Record<string, Row[]> = {};
   for (const [name, rows] of Object.entries(seed)) tables[name] = rows.map((row) => ({ ...row }));
   const table = (name: string) => (tables[name] ??= []);
@@ -61,6 +64,7 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
     },
     async rpc(name, args) {
       log.push({ op: 'rpc', table: name });
+      if (rpcs[name]) return rpcs[name](args, table) as never;
       if (name !== 'claim_cover_generation') throw new Error(`the stand-in database has no function ${name}`);
       const { p_user_id, p_day, p_limit } = args as { p_user_id: string; p_day: string; p_limit: number };
       const row = table('usage_daily').find((entry) => entry.user_id === p_user_id && entry.day === p_day);

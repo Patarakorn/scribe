@@ -51,7 +51,7 @@ export function ToastHost({ lift = layout.toast.lift }: { lift?: number }) {
                 {current.text}
               </Text>
               {current.sub ? (
-                <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.t3 }}>
+                <Text numberOfLines={current.subReads ? 2 : 1} style={current.subReads ? { fontSize: 14, lineHeight: 18, color: colors.t2 } : { fontSize: 12.5, color: colors.t3 }}>
                   {current.sub}
                 </Text>
               ) : null}

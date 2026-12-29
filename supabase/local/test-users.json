@@ -65,6 +65,13 @@
       "areas": []
     },
     {
+      "key": "prep",
+      "email": "prep@scribe.test",
+      "password": "Prep-OvqeqzrP1QFJfVSs",
+      "display_name": "Perce Mato",
+      "areas": []
+    },
+    {
       "key": "walk",
       "email": "walk@scribe.test",
       "password": "walk-aadf92849751",

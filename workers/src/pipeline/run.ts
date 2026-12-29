@@ -1,7 +1,9 @@
-// Runs the stages of an ingest job in order. How a stage is run is the caller's choice: the durable function
+// Runs the stages of an ingest job in order (the last one, relate, only proposes).
+// How a stage is run is the caller's choice: the durable function
 // wraps each one in a checkpointed step and waits with a durable timer; the local worker and
 // the tests run them inline.
 import { firstCovers } from './cover';
+import { relate } from './relate';
 import { embed, extract, extractPoll, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
 import type { PipelineDeps } from './types';
 
@@ -63,6 +65,12 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
     // The save is ready and filed. A cover for its Area is a bonus: nothing here can fail the save.
     try {
       await stage('cover', (deps) => firstCovers(job, deps));
+    } catch (error) {
+      if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    }
+    // The same goes for looking at what it could be combined with or linked to.
+    try {
+      await stage('relate', (deps) => relate(job, deps));
     } catch (error) {
       if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     }

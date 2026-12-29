@@ -90,6 +90,8 @@ type ArticleProps = {
   headlineDraft: string | null;
   onHeadline: (draft: string) => void;
   onOpenOriginal: () => void;
+  /** One source of a combined guide was tapped in the pager. */
+  onOpenSource?: (itemId: string) => void;
   /** A time in the body was tapped: the save plays its video from there. Only for saves with a video. */
   onJump?: (seconds: number) => void;
   /** Where the Original sits on the page, for scrolling to it. */
@@ -100,7 +102,7 @@ type ArticleProps = {
  * A save as an article (PRD 6.5): kicker, headline, dek, the person's context, the picture, the
  * body, then what was saved, what to do about it, what sits beside it and where it is filed.
  */
-export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOriginal, onJump, onOriginalLayout }: ArticleProps) {
+export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOriginal, onOpenSource, onJump, onOriginalLayout }: ArticleProps) {
   const { colors } = useTheme();
   const [editingList, setEditingList] = useState(false);
   const { item } = detail;
@@ -148,7 +150,7 @@ export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOrigin
       ) : null}
       {article ? <Blocks blocks={article.blocks} onJump={onJump} /> : null}
       <View onLayout={(event) => onOriginalLayout?.(event.nativeEvent.layout.y)}>
-        <Original detail={detail} onOpen={onOpenOriginal} />
+        <Original detail={detail} onOpen={onOpenOriginal} onOpenSource={onOpenSource} />
       </View>
       {detail.actionables.length > 0 || editingList ? (
         <View style={{ marginTop: 38 }}>

@@ -26,9 +26,22 @@ export const ENV: Record<string, string> = {
 
 type Row = Record<string, unknown>;
 // recording_segments is read by its owner and written by the server only, so it is not in this list.
-const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes']);
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes', 'item_goals', 'memory_facts']);
+// A person may answer a proposal (its status) and nothing else: rows are made and removed by the server.
+const USER_PATCH_ONLY: Record<string, string[]> = { item_relations: ['status'] };
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
-const KEYS: Record<string, string[]> = { items: ['id'], item_areas: ['item_id', 'area_id'], reminders: ['id'], job_log: ['id'], areas: ['id'], recording_segments: ['item_id', 'ord'] };
+const KEYS: Record<string, string[]> = {
+  items: ['id'],
+  item_areas: ['item_id', 'area_id'],
+  reminders: ['id'],
+  job_log: ['id'],
+  areas: ['id'],
+  recording_segments: ['item_id', 'ord'],
+  item_goals: ['item_id', 'goal_id'],
+  item_relations: ['parent_item_id', 'child_item_id'],
+  memory_facts: ['id'],
+  goals: ['id'],
+};
 
 const area = (n: number, user: string, name: string, emoji: string): Row => ({
   id: `a000000${n}-0000-4000-8000-000000000000`,
@@ -70,6 +83,9 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     usage_daily: [],
     recording_segments: [],
     recording_notes: [],
+    item_relations: [],
+    item_goals: [],
+    memory_facts: [],
   };
   const files = new Set<string>();
   const calls: { request: Request; body: string }[] = [];
@@ -163,7 +179,9 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       const limit = Number(url.searchParams.get('limit') ?? rows.length);
       return Response.json(rows.slice(0, limit));
     }
-    if (caller.role === 'user' && (SERVER_ONLY_WRITES.has(name) || !USER_TABLES.has(name))) {
+    const patchOnly = USER_PATCH_ONLY[name];
+    const mayPatch = patchOnly && request.method === 'PATCH' && Object.keys(JSON.parse(body) as Row).every((column) => patchOnly.includes(column));
+    if (caller.role === 'user' && !mayPatch && (SERVER_ONLY_WRITES.has(name) || !USER_TABLES.has(name))) {
       return Response.json({ message: 'permission denied' }, { status: 403 });
     }
     if (request.method === 'POST') {

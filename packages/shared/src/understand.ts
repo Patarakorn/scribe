@@ -45,7 +45,18 @@ export const Article = z.object({
   hero: z.object({ path: z.string(), caption: z.string().nullable(), focus: z.string().nullable() }).nullable(),
   blocks: z.array(ArticleBlock),
   marks: z.array(z.object({ time: z.number(), label: z.string() })),
-  pages: z.array(z.object({ path: z.string(), label: z.string() })),
+  /**
+   * The sources of a combined guide, in the order they were saved (PRD 10.4). `path` is the
+   * source's own picture when it has one, in `bucket`; `item_id` is the save it came from.
+   */
+  pages: z.array(
+    z.object({
+      label: z.string().min(1),
+      path: z.string().nullable(),
+      bucket: z.enum(['originals', 'derived']).nullable().default(null),
+      item_id: z.string().nullable().default(null),
+    }),
+  ),
 });
 export type Article = z.infer<typeof Article>;
 

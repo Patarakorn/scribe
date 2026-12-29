@@ -1,0 +1,82 @@
+appId: com.percemato.scribe
+name: 66-goal-view
+tags:
+  - profile
+  - smoke
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: goal-${ID_GOAL_ROLE}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: goal-${ID_GOAL_ROLE}
+
+# The goal lists its saves and its reminders. The guide is there; the three saves it was made from are not.
+- assertVisible:
+    id: goal-view
+- assertVisible: 'Land a product role by spring.*'
+- assertVisible:
+    id: goal-sub
+    text: '[0-9]+ saves · [0-9]+ reminders'
+- assertVisible: 'Saves'
+- assertVisible: 'Your PM interview guide, in one place.*'
+- assertNotVisible: 'Class notes, week 9.*'
+- scrollUntilVisible:
+    element: 'Review the PM interview guide.*'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Reminders'
+
+# A save opens from here and comes back here.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_STORIES}
+    direction: UP
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_STORIES}
+- assertVisible: 'Five stories for behavioral rounds'
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: goal-view
+
+# The goal's words are edited here, and Profile shows them.
+- scrollUntilVisible:
+    element:
+      id: goal-title
+    direction: UP
+    centerElement: false
+    speed: 40
+- tapOn:
+    id: goal-title
+- inputText: ' at last'
+- pressKey: Enter
+- tapOn:
+    id: goal-back
+- assertVisible: 'Land a product role by spring.* at last, [0-9]+ linked'
+
+# A goal with nothing yet says so.
+- scrollUntilVisible:
+    element:
+      id: goal-add-input
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: goal-add-input
+- inputText: 'Learn to whistle with two fingers'
+- tapOn:
+    id: goal-add
+- tapOn: 'Learn to whistle with two fingers, 0 linked'
+- assertVisible: 'Nothing linked to this goal yet.'
+- assertVisible:
+    id: goal-sub
+    text: '0 saves · 0 reminders'

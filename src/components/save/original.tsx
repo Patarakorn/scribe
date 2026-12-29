@@ -1,5 +1,6 @@
 import { originalLabel, storedName } from '@scribe/shared/files';
 import { clockLabel, linkLabel } from '@scribe/shared/links';
+import { linkedChatLabel, pagerLabel } from '@scribe/shared/relate';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -10,7 +11,10 @@ import { Label, Picture, tabular } from '@/components/save/parts';
 import { Player, usePlayback } from '@/components/save/playback';
 import { typeIcon } from '@/lib/capture-logic';
 import { openInAppLabel, playerHeight } from '@/lib/player-logic';
+import { linkedChats } from '@/lib/relations-logic';
+import { useOpenSave } from '@/lib/routes';
 import type { SaveDetail } from '@/lib/save-logic';
+import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -100,21 +104,120 @@ function VideoOriginal({ detail }: { detail: SaveDetail }) {
   );
 }
 
+type Page = NonNullable<SaveDetail['item']['article']>['pages'][number];
+const PAGE_HEIGHT = 300;
+
+/** A combined guide keeps every source (PRD 10.4): one page at a time, with the source named under it. */
+function Pager({ pages, onOpen }: { pages: readonly Page[]; onOpen: (itemId: string) => void }) {
+  const { colors } = useTheme();
+  const [at, setAt] = useState(0);
+  const index = Math.min(at, pages.length - 1);
+  const page = pages[index];
+  const label = pagerLabel(page.label, index, pages.length);
+  const arrow = (to: number, name: 'chevLeft' | 'chevRight', says: string, testID: string) => {
+    const off = to < 0 || to >= pages.length;
+    return (
+      <Press
+        haptic
+        onPress={() => setAt(to)}
+        disabled={off}
+        accessibilityRole="button"
+        accessibilityLabel={says}
+        accessibilityState={{ disabled: off }}
+        testID={testID}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}>
+        <Icon name={name} size={20} color={colors.t2} />
+      </Press>
+    );
+  };
+  const opens = page.item_id;
+  return (
+    <View style={{ backgroundColor: colors.s1, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden' }} testID="original-pager">
+      <Press
+        onPress={opens ? () => onOpen(opens) : undefined}
+        disabled={!opens}
+        flashRadius={0}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${page.label} full screen`}
+        testID="pager-page"
+        style={{ height: PAGE_HEIGHT, backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+        {page.path && page.bucket ? (
+          <Picture key={page.path} bucket={page.bucket} path={page.path} position="top" style={StyleSheet.absoluteFill} />
+        ) : (
+          <Icon name="doc" size={34} color={colors.t3} />
+        )}
+      </Press>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 4 }}>
+        {arrow(index - 1, 'chevLeft', 'Previous page', 'pager-prev')}
+        <Text numberOfLines={1} accessibilityLiveRegion="polite" testID="pager-label" style={[tabular, { flex: 1, textAlign: 'center', fontSize: 14, color: colors.t2 }]}>
+          {label}
+        </Text>
+        {arrow(index + 1, 'chevRight', 'Next page', 'pager-next')}
+      </View>
+    </View>
+  );
+}
+
+/** The AI chats linked to this save: each opens as its own save, which it still is. */
+function LinkedChats({ itemId }: { itemId: string }) {
+  const { colors } = useTheme();
+  const { library } = useCapture();
+  const openSave = useOpenSave();
+  const chats = linkedChats(library, itemId);
+  return chats.map((chat) => (
+    <Press
+      key={chat.id}
+      onPress={() => openSave(chat.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`${linkedChatLabel(chat.captured_at, zone())}, ${chat.title ?? ''}`}
+      testID={`linked-chat-${chat.id}`}
+      style={{ marginTop: 10, backgroundColor: colors.s1, borderRadius: 22, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingLeft: 10, paddingRight: 14 }}>
+      <View style={{ width: 48, height: 48, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="chat" color={colors.t2} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text numberOfLines={1} style={{ fontSize: 15.5, fontWeight: '600', color: colors.t1 }}>
+          {linkedChatLabel(chat.captured_at, zone())}
+        </Text>
+        {chat.title ? (
+          <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
+            {chat.title}
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevRight" size={18} color={colors.t3} />
+    </Press>
+  ));
+}
+
 /**
  * What was saved, under the article (PRD 6.5). A picture, document, note or chat opens full screen.
  * A video plays where its poster is. A web page is named by its address and opens in the browser inside Scribe.
+ * A combined guide pages through its sources, and a linked AI chat sits under whichever of these it is.
  */
-export function Original({ detail, onOpen }: { detail: SaveDetail; onOpen: () => void }) {
+export function Original({ detail, onOpen, onOpenSource }: { detail: SaveDetail; onOpen: () => void; /** One source of a combined guide, full screen. */ onOpenSource?: (itemId: string) => void }) {
   const { colors } = useTheme();
   const { item } = detail;
   const picture = savePicture(detail);
   const card = { backgroundColor: colors.s1, borderRadius: 22, borderCurve: 'continuous' as const, overflow: 'hidden' as const };
+  const pages = item.article?.pages ?? [];
+
+  if (pages.length > 0) {
+    return (
+      <View style={{ marginTop: 38 }}>
+        <Label>Original</Label>
+        <Pager pages={pages} onOpen={(id) => onOpenSource?.(id)} />
+        <LinkedChats itemId={item.id} />
+      </View>
+    );
+  }
 
   if (item.type === 'reel' || item.type === 'video') {
     return (
       <View style={{ marginTop: 38 }}>
         <Label>Original</Label>
         <VideoOriginal detail={detail} />
+        <LinkedChats itemId={item.id} />
       </View>
     );
   }
@@ -146,6 +249,7 @@ export function Original({ detail, onOpen }: { detail: SaveDetail; onOpen: () =>
         </View>
         <Icon name="out" size={20} color={colors.t3} />
       </Press>
+      <LinkedChats itemId={item.id} />
     </View>
   );
 }

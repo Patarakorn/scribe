@@ -19,12 +19,13 @@ import { Press } from '@/components/press';
 import { PermissionSheet } from '@/components/save/permission-sheet';
 import { Viewer } from '@/components/save/viewer';
 import { LargeTitle } from '@/components/text';
-import { useStarters } from '@/lib/ask';
+import { noteWhatWasOff, useStarters } from '@/lib/ask';
 import { needsLocation, startersKey } from '@/lib/ask-logic';
 import { firstName } from '@/lib/auth-logic';
 import { isOnline, isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { shouldOpenDrawer } from '@/lib/drag-logic';
 import { E2E } from '@/lib/env';
+import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { locationAccess, requestLocation } from '@/lib/location';
@@ -164,6 +165,20 @@ export function AskScreen() {
     if (!(await store.toggleNotRight(messageId))) toast.show({ text: 'Couldn’t save that. Try again.' });
   };
 
+  /** What was off is kept with the mark, and may come back as one thing to remember. */
+  const whatWasOff = (messageId: string, note: string) => {
+    if (!userId) return;
+    // The question this answered, so the note is read for what it is about.
+    let asked: string | undefined;
+    for (const turn of turns) {
+      if (turn.id === messageId) break;
+      if (turn.role === 'user') asked = turn.text.slice(0, 1000);
+    }
+    toast.show({ text: 'Thanks for the note' });
+    void noteWhatWasOff(messageId, note);
+    void offerFactFrom(userId, { kind: 'answer', message_id: messageId, note, context: asked }, toast.show);
+  };
+
   const starterChips: { label: string; onPress: () => void }[] = !libraryReady
     ? []
     : !hasSaves
@@ -195,6 +210,7 @@ export function AskScreen() {
               onAway={setAway}
               onOpenSave={openSave}
               onNotRight={(id) => void notRight(id)}
+              onWhatWasOff={whatWasOff}
               onRetry={retry}
               onOriginal={setOriginal}
             />
