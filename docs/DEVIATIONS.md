@@ -1423,7 +1423,64 @@ Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this secti
 
 ## M12 The save page, and editing what Scribe wrote
 
-Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m12.md`.
+Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`: a Linux container with no simulator, no phone, no hosted project and no real model. The server side and the logic are tested; the screens are written from the code and the unit tests and have never been drawn. What is still to check on the Mac is in `docs/verify/m12.md`, and the outcome of the hand walk and of the screen tests is written there, not here. No board draws the new bar, the "…" menu or edit mode, so there is no comparison with the design.
+
+### Decisions taken without Perce (cloud session, 29 Dec 2026)
+
+Perce could not be asked during the build. The plan's bullets were followed; where a bullet left a choice open, the more conservative one was taken and is listed under "For Perce to confirm". Nothing was pushed to the hosted project, nothing was deployed and no build was started. Still to ask at the pull request: whether Claude merges once the checks are green, and whether to push the migration and deploy the worker and `capture`.
+
+### What it set out to do, and where each stands
+
+| # | The plan | Now |
+| --- | --- | --- |
+| 1 | The top bar: Back, a tab for each view, then Share, Ask and "…". No title. No tabs for a save with one view. A tab switches for the visit | Built. The tabs come from `availableViews`, named by `viewLabel` and drawn with `VIEW_ICONS`. The selected tab shows its icon and its name, the others their icon. Past three the tabs scroll sideways. A tab writes nothing. The bar is on every save, a photo kept as it is included, which had none before. Ask is an icon the size of Share and "…" |
+| 2 | "Make this the default" in "…" is what writes the view and the correction | Built. It is offered only when the view on screen is not the one the save opens in, and it is the only caller of `setSaveView` |
+| 3 | Share opens the share sheet directly. The share menu becomes the "…" menu | Built. "…" holds Open original, Add context or Edit context, Edit, Make this the default, Rewrite from the original, and Delete with Undo. Which rows a save offers comes from one list (`MENU` in `src/lib/save-bar-logic.ts`), so M14's "Add to this save" is one more line there |
+| 4 | The headline is pressed to change it in every view; the event shows and edits the save's title | Built: one component (`Headline` in `src/components/save/editing.tsx`) in the article, transcript, list, thread, steps, photo and deck, and on the event card. **This reverses M2's technical difference 21** ("The headline is edited in the article, not in the list view"). The event card used to show the event's own title ("Winter concert"); it now shows the save's ("Winter concert at Sanders Theatre"), and the calendar entry and the day-before reminder are named after what is shown |
+| 5 | Edit mode: the summary line, the article's paragraphs and the transcript's lines become text that can be changed; Done saves. Edited text is kept on a rewrite, found by Ask, and "Rewrite from the original" clears it | Built. Migration `item_edits` adds `items.text_edited`. See technical differences 1 to 6 for what exactly is marked, kept and chunked |
+| 6 | A context note can be added at any time, from "…" in every view | Built. "…" opens a sheet with the note. It is saved by the function that saved it before (`rewriteContext`), unchanged; the article's own "Your context" card is as it was. What happens to a ready save when its note changes is M13's |
+| 7 | Facts wrap and are edited over several lines; the emoji of a fact and of a goal can be changed; goals are dragged into order | Built. A tap on a fact's emoji, or on the emoji on a goal's page, opens the emoji keyboard. "Edit" beside "Goals" (with two goals or more) shows a handle on each; the order is written to `goals.sort` |
+| 8 | A suggestion's title and date can be changed before Add | Built. A tap on the suggestion's words, on the card or on a row of the sheet, opens the reminder sheet filled in. "Add reminder" there turns the suggestion itself into the reminder. Add and Dismiss on the card, and action items, are as they were |
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | `items.text_edited` marks a save whose **summary line or article** was edited. A corrected **transcript line** is written in place in the kept text (`raw_text`) and sets no mark. | A rewrite never writes the transcript, so a corrected line needs no protection: it survives every rewrite, "Rewrite from the original" included. The tests written first said a line edit sets the mark; those two expectations were changed when this was settled, before any code relied on them |
+| 2 | On a rewrite of a marked save the worker keeps the summary line and the article's blocks and timestamps as they are stored, and writes everything else again: the title unless it was edited, the list, the places, the suggested reminder, the key points, the view. | The plan asks for the edited text to be kept "the way it keeps an edited title". Keeping the article whole, not paragraph by paragraph, is the only rule that cannot put a person's sentence next to a new one that contradicts it |
+| 3 | An edit goes through `capture` (`action: 'edit'`), not a write from the app to the table. The function applies it to the stored article (`applyTextEdits` in `packages/shared/src/edits.ts`), refuses it with 409 while the save is being read or rewritten, and queues a new job, `reindex`, that only chunks and embeds. If the job cannot be queued the write is put back and the app is told to try again. | Stored words that Ask cannot find would be half an edit; and an edit that lands during a rewrite would be lost without a word |
+| 4 | When a save is marked, its chunks are the captured words followed by the summary line and the article as edited. | Ask has to find the new words, and must still find what the original said. An unmarked save is chunked exactly as before |
+| 5 | "Rewrite from the original" is `capture`'s `rewrite_original`: one statement takes the mark off and claims the rewrite, then the ordinary `rewrite` job runs. | Two taps cannot queue two rewrites, and there is one rewrite path to keep right |
+| 6 | The worker must be deployed before `capture`. | An older worker does not know the `reindex` job and would drop it |
+| 7 | What can be edited: the summary line, and the words of paragraphs, headings, quotes, timestamped notes and place notes. Pictures and exercises cannot. An emptied paragraph, heading or quote is removed; an emptied note keeps its time or its place with no words; an emptied transcript line is left as it was. Text is one line, 4,000 characters at most. | A block that is only words has nothing left when the words go; a timestamp or a place still means something |
+| 8 | Edit mode opens one field at a time: a tap on a part opens it. | A two-hour transcript as a thousand live text fields would not scroll |
+| 9 | While the headline or edit mode is open the bar holds only "Done". | The tabs and the menu would otherwise change the page under an open field |
+| 10 | The bar's tabs are in a sideways scroll at every count, and the chosen tab is brought into view. "Scrolls past three" (`TABS_THAT_FIT`) only decides whether a screen reader is told there is more to the side. | One layout, whatever the phone's width |
+| 11 | `workers/src/pipeline/stages.ts` was changed in four places only (the columns read, two lines after the title, the article that is written, one line in `embed`), with nothing moved or renamed. `packages/shared/src/prompts.ts` was not changed. | M11 and M13 are changing other blocks of the same file |
+| 12 | Dragging a goal writes only the rows whose place changed. | A drag of one step is two small writes |
+| 13 | The words of a suggestion are a button for a screen reader on their first line only; the block around both lines takes the touch. | The card then reads as it did, and flow 44 reads its second line from the screen |
+| 14 | Flows 17, 19, 20, 22, 30, 51, 52, 53, 70, 73 and 80 were changed: they walked the view pill, the share menu, or the event's own title. No test was weakened or removed. | The plan replaces what they walked |
+
+### For Perce to confirm (visible choices made in M12)
+
+1. **The selected tab shows its name, the others only their icon.** Three named tabs, three buttons and Back do not fit on a narrow phone.
+2. **Words nobody chose.** In "…": "Open original", "Add context" or "Edit context", "Edit", "Make this the default", "Rewrite from the original", "Delete". After Done: "Changes saved", or "Couldn’t save your changes. Try again.". The note's sheet is titled "Your context" with "Add a note" in the empty field. On a suggestion, for a screen reader: "Change it before adding". Beside Goals: "Edit" and "Done".
+3. **"Rewrite from the original" does not ask first and has no Undo.** It is offered only on a save whose summary line or article was edited, and the edits are gone when it finishes.
+4. **A corrected transcript line stays for good**, through every rewrite. Only "Transcribe again" on a recording replaces the lines.
+5. **A rewrite of an edited save leaves the whole article alone**, not only the paragraphs that were touched. A new context note therefore changes the title, the list and the reminder of such a save, but not its article, until "Rewrite from the original".
+6. **The event card is headed by the save's title**, and the calendar entry takes that name.
+7. **Goals are reordered behind "Edit"**, not by holding a goal: a tap on a goal still opens it, and a swipe still removes it.
+8. **A tap on a suggestion's words opens the sheet.** Add and Dismiss are still one tap.
+9. **The context sheet from "…" is offered where the article offers a note** (not on a typed note, an AI chat or a recording, as M10 settled), and on any save that already has one.
+
+### Known limits
+
+- **Never drawn.** No screen of this milestone has been seen on a simulator or a phone. The new flows (100 to 109) and the eleven changed ones were written without being run. Everything is listed in `docs/verify/m12.md`.
+- **Three tabs on the narrowest phone** may need a short sideways scroll to show the third. To be looked at on a 375 pt wide simulator.
+- **Place numbers in a kept article.** When an edited article is kept and the places are written again, a place note's number in the article may not match the new list of places.
+- **"Edit" is offered in the article and in the transcript**, which is where the summary line, the paragraphs and the lines are. In the list, thread, steps, deck, event and photo views the headline is pressed to change it and "Edit" is not in the menu; a list's rows keep their own Edit. To edit the article of a save that opens as a list, choose its Article tab first.
+- **An edit made while offline is not kept for later**: the field's text comes back and the line says to try again.
+- **Real models.** That a real model's rewrite leaves the edited words alone is decided by the worker, not the model, and is tested; that Ask's real model brings an edited save back for a question about the new words was only run against the stand-in. The hosted run is in the verify file.
 
 ## M13 Capture with context, and better filing
 
