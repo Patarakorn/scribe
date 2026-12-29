@@ -10,7 +10,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(118);
+select plan(119);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users (id, instance_id, aud, role, email)
@@ -83,6 +83,15 @@ select set_eq(
   $$ select c.relname::text from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') $$,
   $$ select name from tests.tables $$,
   'this file knows every table in public'
+);
+select is_empty(
+  $$ select tablename || '.' || policyname
+     from pg_policies
+     where schemaname = 'public' and permissive = 'RESTRICTIVE'
+       and (roles <> array['authenticated']::name[]
+         or coalesce(qual, with_check) <> '((( SELECT auth.jwt() AS jwt) ->> ''client_id''::text) IS NULL)'
+         or coalesce(with_check, qual) <> '((( SELECT auth.jwt() AS jwt) ->> ''client_id''::text) IS NULL)') $$,
+  'every restrictive policy is the same one test: no client_id, for signed-in callers'
 );
 select ok(
   tests.guarded('storage.objects', 'r') and tests.guarded('storage.objects', 'a') and tests.guarded('storage.objects', 'w') and tests.guarded('storage.objects', 'd'),
