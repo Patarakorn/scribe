@@ -1,7 +1,7 @@
 // The after-capture review card (PRD 6.2): what it says, which chips it shows, and what happens when it closes.
 import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
 import { addDays } from '@scribe/shared/dates';
-import { typeLabel, type CaptureType } from '@scribe/shared/items';
+import { isLinkType, typeLabel, type CaptureType } from '@scribe/shared/items';
 import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 
 export const REVIEW_DISMISS_MS = 10_000;
@@ -87,11 +87,12 @@ export function reviewTitle(state: ReviewState, areas: readonly AreaRef[]): stri
 }
 
 /**
- * Whether the card asks for context. What the person typed or said is its own context; a picture,
- * a link or a document is something Scribe reads, and a line about why it was saved steers that.
+ * Whether the card asks for context. Only a link's card does (M13): what the person typed or said
+ * is its own context, and a picture or a document was asked about in the compose sheet, before it
+ * was saved, so that Scribe files it with the note in hand.
  */
 export function asksContext(type: ReviewState['type']): boolean {
-  return type !== 'note' && type !== 'chat' && type !== 'recording';
+  return isLinkType(type);
 }
 
 /** The toast's second line once Scribe has finished with the save. */

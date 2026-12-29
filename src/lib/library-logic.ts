@@ -19,6 +19,9 @@ export type AreaRow = {
   created_by: string;
   sort: number;
   created_at: string;
+  /** What goes in the Area (M13). Scribe keeps it until the person writes it themselves. Absent in a library kept from before M13. */
+  summary?: string | null;
+  summary_edited?: boolean;
 };
 
 export type ItemRow = {
@@ -56,7 +59,7 @@ export type Library = { areas: AreaRow[]; items: ItemRow[]; links: LinkRow[]; pl
 
 export const EMPTY_LIBRARY: Library = { areas: [], items: [], links: [] };
 
-export const AREA_COLUMNS = 'id,name,emoji,cover_style,cover_path,cover_status,cover_focus,cover_alternates,created_by,sort,created_at';
+export const AREA_COLUMNS = 'id,name,emoji,cover_style,cover_path,cover_status,cover_focus,cover_alternates,created_by,sort,created_at,summary,summary_edited';
 export const ITEM_COLUMNS =
   'id,type,status,error,title,dek,view,thumb_path,original_path,original_mime,original_name,source_url,import_batch_id,hidden_in_areas,rewriting,duration_seconds,captured_at';
 

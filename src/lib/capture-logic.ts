@@ -138,7 +138,26 @@ export type CaptureInput = {
   batchId?: string;
   /** Areas picked on the card before the capture was sent. */
   areaIds?: string[];
+  /** What the person wrote about a link or a file. It travels with the capture, so Scribe files by it (M13). */
+  note?: string;
+  /** Photos saved together: the context they share, sent with each of them (M13). */
+  context?: string;
 };
+
+/** Whether a capture's note is sent with its `create`: a link's and a file's are, a typed note has only its own words. */
+const carriesNote = (input: Pick<CaptureInput, 'file' | 'url' | 'text'>) => (input.file !== undefined || input.url !== undefined) && input.text === undefined;
+
+/**
+ * The note still to be saved once the server has the capture: one typed while the create was on
+ * its way (`pending`), or one the create could not carry. A note that travelled with the create
+ * is already on the save, and was read when it was filed.
+ */
+export function noteAfterCreate(entry: Pick<CaptureInput, 'file' | 'url' | 'text' | 'note'>, pending: string | undefined): string | null {
+  const typed = pending?.trim();
+  if (typed) return typed === entry.note?.trim() && carriesNote(entry) ? null : typed;
+  const note = entry.note?.trim();
+  return note && !carriesNote(entry) ? note : null;
+}
 
 /** The `create` request for a capture. `triageImage` is the small picture, base64, when there is one. */
 export function buildCreate(input: CaptureInput, triageImage: string | null): CaptureCreate {
@@ -149,7 +168,10 @@ export function buildCreate(input: CaptureInput, triageImage: string | null): Ca
     timezone: input.timezone,
     type: input.type,
   };
+  const note = input.note?.trim();
   if (input.text !== undefined) request.text = input.text;
+  // For a link or a file, the text sent along is the person's note about it.
+  else if (note && carriesNote(input)) request.text = note;
   if (input.url !== undefined) request.url = input.url;
   if (input.file) {
     const { name, mime, bytes, width, height } = input.file;
@@ -157,6 +179,7 @@ export function buildCreate(input: CaptureInput, triageImage: string | null): Ca
   }
   if (triageImage) request.triage_image = triageImage;
   if (input.batchId) request.batch_id = input.batchId;
+  if (input.batchId && input.file && input.context?.trim()) request.context = input.context.trim();
   if (input.areaIds?.length) request.area_ids = input.areaIds;
   return request;
 }
