@@ -56,6 +56,8 @@ export type UnderstandCall = {
   type: ItemType;
   rawText: string;
   contextNote: string | null;
+  /** The names of the Areas the person moved the save to, away from where Scribe first filed it (M13). */
+  filed?: readonly string[];
   areas: readonly AreaRef[];
   goals: readonly PromptGoal[];
   today: string;

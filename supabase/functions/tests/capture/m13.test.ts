@@ -349,6 +349,23 @@ Deno.test('moved: a suggestion is left alone when Scribe cannot be asked, and wh
   assertEquals(off.openaiCalls().length, 0);
 });
 
+Deno.test('moved: a save that has not been read yet keeps its suggestion: the read decides, knowing where it was put', async () => {
+  for (const status of ['queued', 'extracting', 'understanding']) {
+    const b = moved();
+    b.tables.items[0].status = status;
+    b.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
+    const body = await json(await handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), b.deps));
+    assertEquals([status, body.suggestion, body.reminder], [status, 'kept', null]);
+    assertEquals(b.tables.reminders.map((row) => row.id), ['r-old']);
+    assertEquals(b.openaiCalls().length, 0);
+  }
+  // Written up and only waiting to be indexed: what it says is there to ask about.
+  const written = moved({ triage: { body: () => ({ kind: 'screenshot', areas: [], new_area: null, reminder: null }) } });
+  written.tables.items[0].status = 'embedding';
+  written.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
+  assertEquals((await json(await handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), written.deps))).suggestion, 'dropped');
+});
+
 Deno.test('moved: another person’s save is not found, and nothing of theirs changes', async () => {
   const b = moved();
   b.tables.reminders.push(reminder('r-old', { status: 'suggested' }), reminder('r-follows'));

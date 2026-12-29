@@ -122,6 +122,16 @@ describe('what the prompts say about Areas and the note', () => {
     expect(text(prompt)).toContain('The person filed this save in: 📱 App Notes');
   });
 
+  it('the full read is told where the person put a save before it was read', () => {
+    const input = { type: 'screenshot' as const, rawText: 'El Toro Steakhouse', contextNote: null, areas: AREAS, goals: [], today: TODAY, weekday: 'Tuesday', hasTurns: false };
+    const told = JSON.stringify(understandPrompt({ ...input, filed: ['App Notes'] }));
+    expect(told).toContain('The person filed this save in: App Notes');
+    expect(told).toContain('only if one fits a save that belongs there');
+    // A save Scribe filed has no such line.
+    expect(JSON.stringify(understandPrompt(input))).not.toContain('The person filed this save in');
+    expect(JSON.stringify(understandPrompt({ ...input, filed: [] }))).not.toContain('The person filed this save in');
+  });
+
   it('the full read and re-filing see the summaries too', () => {
     const understand = understandPrompt({ type: 'note', rawText: 'A note', contextNote: null, areas: AREAS, goals: [], today: TODAY, weekday: 'Tuesday', hasTurns: false });
     expect(JSON.stringify(understand)).toContain('App Notes — Friction logs and ideas for my app Scribe.');
@@ -237,6 +247,15 @@ describe('the stand-in model and a note', () => {
     expect(kept.reminder).not.toBeNull();
     const dropped = fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas: AREAS, today: TODAY, filed: ['App Notes'] }) as { reminder: unknown };
     expect(dropped.reminder).toBeNull();
+  });
+
+  it('the full read suggests a reminder only where the person left the save', () => {
+    const base = { type: 'screenshot' as const, rawText: '', width: 900, height: 1948, areas: AREAS, today: TODAY };
+    expect((fakeUnderstandRaw({ ...base, filed: ['Fun'] }) as { reminder: unknown }).reminder).not.toBeNull();
+    expect((fakeUnderstandRaw({ ...base, filed: ['School', 'Fun'] }) as { reminder: unknown }).reminder).not.toBeNull();
+    expect((fakeUnderstandRaw({ ...base, filed: ['App Notes'] }) as { reminder: unknown }).reminder).toBeNull();
+    // Where the read itself would file the save does not change.
+    expect((fakeUnderstandRaw({ ...base, filed: ['App Notes'] }) as { areas: string[] }).areas).toEqual(['a1']);
   });
 
   it('the full read files by the note too, and suggests nothing the note rules out', () => {

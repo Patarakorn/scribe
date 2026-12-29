@@ -21,7 +21,7 @@ import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/share
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
-import { followReminders } from './follow';
+import { followReminders, personMoved } from './follow';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -290,11 +290,16 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const slides = !options.again && item.type === 'document' && item.original_mime === 'application/pdf' && item.original_path ? await readSlides(deps, item.original_path) : null;
     const deckPages = oldDeck?.page_count ?? slides?.count ?? null;
 
+    // Where the person moved the save, if they did (M13): the read is told, so what it suggests fits a save that belongs there.
+    const movedTo = await personMoved(job, deps);
+    const filed = areas.filter((area) => movedTo.includes(area.id)).map((area) => area.name);
+
     const answer = await deps.ai.understand({
       type: item.type,
       rawText: long ? long.digest : rawText,
       ...(recording ? { title: item.title, notes, digest: long !== null } : {}),
       contextNote: item.context_note,
+      ...(filed.length > 0 ? { filed } : {}),
       areas,
       goals,
       facts: facts.map((fact) => fact.text),
@@ -371,13 +376,24 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // Read again (the note changed, or something was added): a reminder that is still only a
     // suggestion was made for the save as it read before. It is dropped, and made again below
     // or not at all (M13). One the person added or dismissed is theirs and stays.
-    if (options.again) await deps.db.remove('reminders', { user_id: job.user_id, source_item_id: job.item_id, status: 'suggested', created_via: 'suggestion', deleted_at: null });
+    const stillSuggested = { user_id: job.user_id, source_item_id: job.item_id, status: 'suggested', created_via: 'suggestion', deleted_at: null };
+    if (options.again) await deps.db.remove('reminders', stillSuggested);
     // A photo that is a page of a save to come is suggested nothing: that one save gets the suggestion.
     const [shown] = await deps.db.select<{ hidden_in_areas: boolean | null }>('items', owned(job), { columns: 'hidden_in_areas', limit: 1 });
-    if (result.reminder && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false) {
+    // Moved while the model was reading: it was not told where the save is now, so what it suggests is not used.
+    const movedNow = await personMoved(job, deps);
+    const reminder = movedNow.join() === movedTo.join() && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false ? result.reminder : null;
+    // The person moved the save before it was read (M13): what triage suggested was for where
+    // Scribe had put it. It becomes this read's suggestion, under the same id (the card that
+    // follows a capture may still be showing it), or goes when nothing fits where the save is.
+    if (!options.again && movedNow.length > 0) {
+      if (reminder) await deps.db.update('reminders', stillSuggested, { ...reminder });
+      else await deps.db.remove('reminders', stillSuggested);
+    }
+    if (reminder) {
       const suggested = await deps.db.select('reminders', { user_id: job.user_id, source_item_id: job.item_id }, { columns: 'id', limit: 1 });
       if (suggested.length === 0) {
-        await deps.db.insert('reminders', { user_id: job.user_id, ...result.reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
+        await deps.db.insert('reminders', { user_id: job.user_id, ...reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
       }
     }
 

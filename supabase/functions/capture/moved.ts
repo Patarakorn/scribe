@@ -5,7 +5,9 @@
 //   * A reminder that is still only suggested was suggested for the save as Scribe first filed
 //     it. It is dropped and asked for again, now that the model is told where the person put the
 //     save: a screenshot Scribe took for a restaurant, moved to the person's app notes, loses its
-//     "book a table". When Scribe cannot be asked, the suggestion is left as it is.
+//     "book a table". When Scribe cannot be asked, the suggestion is left as it is. A save that
+//     has not been read yet keeps its suggestion here: the worker decides it when it reads the
+//     save, knowing where the person put it.
 //
 // Everything here is read and written as the caller, so row-level security keeps it to their own
 // saves and reminders. Nothing the person saved is logged.
@@ -53,7 +55,10 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
 
   // ---- a suggestion is made again
   const suggested = reminders.rows.filter((row) => row.status === 'suggested' && row.created_via === 'suggestion').map((row) => String(row.id));
-  if (suggested.length === 0 || item.status !== 'ready' || now.length === 0) return json({ id, followed, suggestion: suggested.length > 0 ? 'kept' : 'none', reminder: null });
+  // A save that has not been written up yet has nothing to ask about. Its suggestion is left for
+  // the read, which is told where the person put the save (personMoved in the worker).
+  const written = item.status === 'ready' || item.status === 'embedding';
+  if (suggested.length === 0 || !written || now.length === 0) return json({ id, followed, suggestion: suggested.length > 0 ? 'kept' : 'none', reminder: null });
 
   const [areasResult, profileResult] = await Promise.all([user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`), user.select(`profiles?select=timezone,settings&id=eq.${userId}`)]);
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;

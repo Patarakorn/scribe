@@ -151,6 +151,8 @@ export type UnderstandInput = {
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. A deck is offered only then. */
   deckPages?: number | null;
+  /** The names of the Areas the person moved the save to, away from where Scribe first filed it (M13). */
+  filed?: readonly string[];
 };
 
 const combinedRules = (count: number) => `This save combines ${count} saves the person made about the same thing. The source is each of them in turn, under a line "Source 1 of ${count}." that says what it was. Write one guide from all of them: merge what overlaps, keep every fact, step, name and number that appears in any source, and order it so it reads as one piece and not source by source. Its view is "article". The title names the subject, not the sources. Actionables come from every source, each once.
@@ -280,6 +282,7 @@ ${input.type === 'recording' ? RECORDING_RULES : ''}${input.digest ? DIGEST_RULE
   }
   if (input.durationSeconds) lines.push(`Length: ${Math.max(1, Math.round(input.durationSeconds / 60))} minutes`);
   if (input.contextNote) lines.push(`The person added this note about the save. Let it steer the title, the emphasis and the Area:\n"""\n${input.contextNote.slice(0, 2000)}\n"""`);
+  if (input.filed?.length) lines.push(`The person filed this save in: ${input.filed.join(', ')}. Suggest a reminder only if one fits a save that belongs there.`);
   lines.push(`Source text:\n"""\n${input.rawText.slice(0, 120_000)}\n"""`);
   for (const chat of (input.linkedChats ?? []).slice(0, 3)) {
     const head = `Linked AI chat${chat.date ? `, saved ${chat.date}` : ''}${chat.title ? `: ${chat.title.slice(0, 200)}` : ''}`;

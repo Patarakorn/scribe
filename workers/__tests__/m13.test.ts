@@ -138,6 +138,77 @@ describe('a suggestion when the save is read again', () => {
   });
 });
 
+describe('a suggestion for a save the person filed before it was read', () => {
+  // Triage filed it in Fun when it was captured.
+  const triage = { kind: 'screenshot', areas: [{ area_id: FUN.id, confidence: 0.86 }], new_area: null, reminder: null };
+  const unread = (over: Row = {}) => shot(ITEM, { status: 'queued', title: null, raw_text: null, triage, ...over });
+  const ingest = [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }];
+  const runner = { step: <T>(_name: string, run: () => Promise<T>) => run(), wait: async () => undefined };
+
+  it('the read is told where the person put it', async () => {
+    let told: unknown;
+    const base = createFakeAi();
+    const t = setup(
+      { items: [unread()], item_areas: [filed(ITEM, SCHOOL.id, 'user')], job_log: ingest },
+      { understand: async (input) => ((told = (input as { filed?: unknown }).filed), base.understand(input)) },
+    );
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(told).toEqual(['School']);
+    // A save Scribe filed is not "filed by the person".
+    const own = setup({ items: [unread()], job_log: ingest }, { understand: async (input) => ((told = (input as { filed?: unknown }).filed), base.understand(input)) });
+    await runPipeline(job(), async () => own.deps, runner);
+    expect(told).toBeUndefined();
+  });
+
+  it('triage’s suggestion goes when it does not fit where the person put the save', async () => {
+    // The stand-in suggests "Buy groceries" for a save that belongs in Fun. The person put this one in School.
+    const t = setup({ items: [unread()], item_areas: [filed(ITEM, SCHOOL.id, 'user')], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest });
+    expect(await runPipeline(job(), async () => t.deps, runner)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect(t.store.table('reminders')).toEqual([]);
+  });
+
+  it('and becomes the read’s own, under the same id, when one still fits', async () => {
+    // The review card may still be showing the suggestion: its id has to stay good for Add.
+    const t = setup({ items: [unread()], item_areas: [filed(ITEM, FUN.id, 'user'), filed(ITEM, SCHOOL.id, 'user')], reminders: [suggestion({ title: 'Old words' })], job_log: ingest });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.title, entry.status])).toEqual([['r-old', 'Buy groceries', 'suggested']]);
+  });
+
+  it('a save Scribe was unsure about, which the person then put somewhere, was not moved: its suggestion stays', async () => {
+    const unsure = { ...triage, areas: [{ area_id: FUN.id, confidence: 0.4 }] };
+    const t = setup({ items: [unread({ triage: unsure })], item_areas: [filed(ITEM, SCHOOL.id, 'user')], reminders: [suggestion()], job_log: ingest });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.title])).toEqual([['r-old', 'Old suggestion']]);
+    // And one the person left where Scribe put it, though they tapped its chip.
+    const same = setup({ items: [unread()], item_areas: [filed(ITEM, FUN.id, 'user')], reminders: [suggestion()], job_log: ingest });
+    await runPipeline(job(), async () => same.deps, runner);
+    expect(same.store.table('reminders').map((entry) => [entry.id, entry.title])).toEqual([['r-old', 'Old suggestion']]);
+  });
+
+  it('one the person already added is theirs, whatever the read thinks', async () => {
+    const t = setup({ items: [unread()], item_areas: [filed(ITEM, SCHOOL.id, 'user')], reminders: [suggestion({ title: 'Buy groceries', status: 'open' })], job_log: ingest });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.title, entry.status])).toEqual([['r-old', 'Buy groceries', 'open']]);
+  });
+
+  it('a save moved while it was being read is suggested nothing: the read did not know', async () => {
+    const base = createFakeAi();
+    const t = setup({ items: [unread()], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest });
+    t.deps.ai = {
+      ...base,
+      understand: async (input) => {
+        // The person moves the save to School while the model is thinking.
+        const links = t.store.table('item_areas');
+        links.splice(0, links.length, filed(ITEM, SCHOOL.id, 'user'));
+        return base.understand(input);
+      },
+    };
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.row(ITEM).status).toBe('ready');
+    expect(t.store.table('reminders')).toEqual([]);
+  });
+});
+
 // ------------------------------------------------------------------ a note re-files the save
 
 describe('a note changed on a ready save', () => {

@@ -223,13 +223,15 @@ export type FakeUnderstandInput = {
   combined?: number;
   /** A PDF whose pages are slides: how many. */
   deckPages?: number | null;
+  /** The names of the Areas the person moved the save to: a reminder is kept only if the save belongs there. */
+  filed?: readonly string[];
 };
 
 const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, follow_along: null, deck: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = byNote(withGoals(understandAnswer(input) as Answer, input), input);
+  const answer = byNote(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input);
   if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
   const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
@@ -237,6 +239,13 @@ export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
 }
 
 type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown; areas?: string[]; new_area?: unknown };
+
+/** The person moved the save: what the save alone would suggest is kept only if it belongs where they put it, as in triage. */
+function whereFiled(answer: Answer, input: FakeUnderstandInput): Answer {
+  if (!input.filed?.length || !answer.reminder) return answer;
+  const own = answerArea(answer, input.areas);
+  return input.filed.some((name) => sameName(own, name)) ? answer : { ...answer, reminder: null };
+}
 
 /** A note that says where the save goes (M13) wins over what the save looks like, as in triage. */
 function byNote(answer: Answer, input: FakeUnderstandInput): Answer {

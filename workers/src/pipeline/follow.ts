@@ -4,6 +4,7 @@
 // person filed elsewhere stays (remindersThatFollow). When the person moves a save, the capture
 // function does the same (supabase/functions/capture/moved.ts).
 import { remindersThatFollow } from '@scribe/shared/moved';
+import { confidentAreaIds, TriageResult } from '@scribe/shared/triage';
 
 import type { PipelineDeps } from './types';
 
@@ -24,4 +25,24 @@ export async function followReminders(job: Job, deps: PipelineDeps, was: readonl
   const left = was.filter((areaId) => !now.includes(areaId));
   if (left.length > 0) await deps.db.remove('reminder_areas', { user_id: job.user_id, reminder_id: follow, area_id: left });
   return follow.length;
+}
+
+/**
+ * The Areas the person moved the save to, when that is not where Scribe first filed it; empty
+ * otherwise. What triage suggested, it suggested for the save where it had filed it, so a save
+ * that was moved has its suggestion decided again by a read that is told where it is now. A save
+ * Scribe was unsure about, which the person then put somewhere, was not moved: its suggestion
+ * was never tied to a place.
+ */
+export async function personMoved(job: Job, deps: PipelineDeps): Promise<string[]> {
+  const [links, items] = await Promise.all([
+    deps.db.select<{ area_id: string; assigned_by: string }>('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id,assigned_by' }),
+    deps.db.select<{ triage: unknown }>('items', { id: job.item_id, user_id: job.user_id }, { columns: 'triage', limit: 1 }),
+  ]);
+  const chosen = links.filter((link) => link.assigned_by === 'user').map((link) => link.area_id).sort();
+  if (chosen.length === 0) return [];
+  const triage = TriageResult.safeParse(items[0]?.triage);
+  const first = triage.success ? confidentAreaIds(triage.data).sort() : [];
+  if (first.length === 0 || first.join() === chosen.join()) return [];
+  return chosen;
 }
