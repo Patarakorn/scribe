@@ -1,9 +1,10 @@
 // The real models (PRD 3.6). Model IDs come from packages/shared/src/models.ts and nowhere else.
+import { DECK_NOTES_JSON_SCHEMA } from '@scribe/shared/deck';
 import { COVER_PICK_INSTRUCTIONS, COVER_PICK_JSON_SCHEMA, COVER_SIZE, coverPickInput } from '@scribe/shared/covers';
 import { MODELS } from '@scribe/shared/models';
 import { AiError, embed, paint, respond, respondJson, toBase64, transcribe, type AiCall } from '@scribe/shared/openai';
 import { GOAL_MATCH_JSON_SCHEMA } from '@scribe/shared/memory';
-import { chapterPrompt, CHAPTERS_JSON_SCHEMA, EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, goalMatchPrompt, relatePrompt, triagePrompt, understandPrompt, weekdayName } from '@scribe/shared/prompts';
+import { chapterPrompt, CHAPTERS_JSON_SCHEMA, deckNotesPrompt, EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, goalMatchPrompt, relatePrompt, triagePrompt, understandPrompt, weekdayName } from '@scribe/shared/prompts';
 import { SEGMENT_MIME } from '@scribe/shared/recording';
 import { RELATE_JSON_SCHEMA } from '@scribe/shared/relate';
 import { TRIAGE_JSON_SCHEMA } from '@scribe/shared/triage';
@@ -77,6 +78,14 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
         const prompt = goalMatchPrompt(input);
         const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'goal_match', schema: GOAL_MATCH_JSON_SCHEMA }, effort: 'low', maxOutputTokens: 600 });
         return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
+      }),
+
+    // Slides are read with the vision model: a figure or an equation is most of what a slide says.
+    deckNotes: (input) =>
+      settled(async () => {
+        const prompt = deckNotesPrompt({ title: input.title, pageCount: input.pageCount, pages: input.pages.map((page) => ({ n: page.n, text: page.text, image: page.image ? toBase64(page.image) : null })) });
+        const answer = await respondJson(call, { model: MODELS.vision, instructions: prompt.instructions, content: prompt.content, schema: { name: 'deck_notes', schema: DECK_NOTES_JSON_SCHEMA }, effort: 'low' });
+        return { raw: answer.json, usage: { model: MODELS.vision, ...answer.usage } };
       }),
 
     chapter: (input) =>

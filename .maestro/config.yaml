@@ -1,7 +1,9 @@
 # Screen tests: the M0 shell (01–04), M1 capture (05–13), M2 Areas, save pages and Files (14–24), M3 Ask (25–35),
 # the swipes added after M3 (36), M4 Reminders (37–48), M5 links, the transcript and map views and the share
 # outbox (49–56), the M6 recorder, its pill and rows, replay and "Transcribe again" (57–63), and M7: what Scribe
-# knows and the goals on Profile, the goal view, goal tagging, combine and link offers, and facts from corrections (64–70).
+# knows and the goals on Profile, the goal view, goal tagging, combine and link offers, and facts from corrections (64–70),
+# and M8: the follow-along for a workout and a recipe, the deck, a slide PDF and a reel captured into them, the Area
+# map, and Places with "Near me" (71–78).
 #
 # Run them with `npm run e2e` (scripts/e2e.mjs), not with `maestro test` directly: the runner seeds the accounts,
 # hands each flow its account and the ids of the seeded rows, runs the flows in number order (side by side on up

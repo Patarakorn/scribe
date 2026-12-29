@@ -157,6 +157,9 @@ Resources:
         Target: es2023
         Minify: false
         Sourcemap: false
+        # PDFium, which draws a deck's pages, is WebAssembly: it travels inside the bundle as bytes.
+        Loader:
+          - .wasm=binary
     Properties:
       FunctionName: scribe-ingest
       Description: Durable ingest pipeline. Reads each save (extract, understand, embed), transcribes a recording again, and answers the round-trip ping.

@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { loadSupabaseConfig } from './config';
 import { markJobDone, type SupabaseConfig } from './job-log';
 import { loadPipeline } from './load-pipeline';
+import { pdfReader } from './pdf/lazy';
 import { runCombine } from './pipeline/combine';
 import { regenerateCover } from './pipeline/cover';
 import { runGoalTag } from './pipeline/goal-tag';
@@ -123,7 +124,8 @@ export function createIngestHandler(deps: IngestDeps) {
 
 export const handler = createIngestHandler({
   loadConfig: loadSupabaseConfig,
-  loadPipeline,
+  // Only this function draws PDF pages, so only its bundle carries PDFium (template.yaml).
+  loadPipeline: async () => ({ ...(await loadPipeline()), pdf: pdfReader }),
   fetch: (input, init) => fetch(input, init),
   now: () => new Date().toISOString(),
 });

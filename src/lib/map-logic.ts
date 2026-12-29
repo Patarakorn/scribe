@@ -49,6 +49,9 @@ export function pinsOf(places: readonly MapPlace[]): Pin[] {
     }));
 }
 
+/** A place that has a pin: found, or placed by its neighbourhood. The Area map and Places ask this of every saved place. */
+export const isOnMap = <T extends MapPlace>(place: T): place is T & { lat: number; lng: number } => onMap(place);
+
 /** "Not on the map yet": places that could not be found, or are still being looked for. */
 export const lostPlaces = (places: readonly MapPlace[]): MapPlace[] => inOrder(places).filter((place) => !onMap(place));
 
@@ -97,6 +100,11 @@ function shifted(middle: { latitude: number; longitude: number }, zoom: number, 
   return { latitude: middle.latitude - offset / perDegreeLat, longitude: middle.longitude };
 }
 
+/** The camera that puts a point in the middle of what is not covered, at a zoom the caller has chosen. */
+export function cameraAt(at: { lat: number; lng: number }, zoom: number, screen: Size, cover: Cover): Camera {
+  return { coordinates: shifted({ latitude: at.lat, longitude: at.lng }, zoom, screen, cover), zoom };
+}
+
 /** The camera for one chosen pin: in the middle of what its card leaves free, no further out than a neighbourhood. */
 export function focusCamera(pin: Pick<Pin, 'lat' | 'lng'>, currentZoom: number, screen: Size, cover: Cover): Camera {
   const zoom = Math.max(14, currentZoom);
@@ -117,6 +125,16 @@ export function nearestSnap(snaps: readonly number[], height: number, velocity: 
   let best = snaps[0];
   for (const snap of snaps) if (Math.abs(snap - carried) < Math.abs(best - carried)) best = snap;
   return best;
+}
+
+/**
+ * Whether a drag on the sheet scrolls its list and leaves the sheet where it is. Only at full
+ * height, in a list that has been scrolled, and only when the finger came down below the header:
+ * the header is the sheet's handle, and a drag on it always moves the sheet.
+ */
+export function dragIsTheLists({ atFull, listOffset, touchY, headerHeight }: { atFull: boolean; listOffset: number; touchY: number; headerHeight: number }): boolean {
+  'worklet';
+  return atFull && listOffset > 1 && touchY > headerHeight;
 }
 
 // ---------------------------------------------------------------- a place's card

@@ -8,11 +8,14 @@ const ASK_TAB = '(ask)';
 
 const inAsk = (pathname: string) => pathname === '/' || pathname.startsWith('/item/');
 
-/** Opens a save on top of the current screen, on one of its views when the way in names one. */
-export function useOpenSave(): (itemId: string, view?: string) => void {
+/**
+ * Opens a save on top of the current screen, on one of its views when the way in names one, and
+ * playing from a moment (in seconds) when it names that too.
+ */
+export function useOpenSave(): (itemId: string, view?: string, at?: number) => void {
   const pathname = usePathname();
-  return (itemId, view) => {
-    const params = view ? { id: itemId, view } : { id: itemId };
+  return (itemId, view, at) => {
+    const params = { id: itemId, ...(view ? { view } : {}), ...(at === undefined ? {} : { at: String(Math.max(0, Math.round(at))) }) };
     router.push({ pathname: savePath(pathname), params });
   };
 }

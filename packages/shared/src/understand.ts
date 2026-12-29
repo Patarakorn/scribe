@@ -100,9 +100,67 @@ export const TranscriptData = z.object({
 });
 export type TranscriptData = z.infer<typeof TranscriptData>;
 
+/** One step of a follow-along: an exercise (sets, reps, rest) or a recipe step (a timer when it has a duration). */
+export const FollowStep = z.object({
+  name: z.string().min(1),
+  detail: z.string().nullable(),
+  sets: z.number().int().positive().nullable(),
+  /** As the source says it: "8", "10 each side", "max". */
+  reps: z.string().nullable(),
+  /** The rest between sets. */
+  rest_seconds: z.number().int().positive().nullable(),
+  duration_seconds: z.number().int().positive().nullable(),
+  /** Where the source video shows this step. */
+  t_seconds: z.number().min(0).nullable(),
+});
+export type FollowStep = z.infer<typeof FollowStep>;
+
+/** `items.view_data` for a workout or a recipe (PRD 7.3). `done` on an ingredient is the person's own tick. */
+export const FollowAlongData = z.object({
+  kind: z.enum(['workout', 'recipe']),
+  total_minutes: z.number().int().positive().nullable(),
+  /** A recipe's own serving line ("Serves 2"). */
+  serves: z.string().nullable().optional(),
+  ingredients: z.array(z.object({ text: z.string().min(1), done: z.boolean() })),
+  sections: z.array(z.object({ title: z.string().min(1), steps: z.array(FollowStep).min(1) })).min(1),
+});
+export type FollowAlongData = z.infer<typeof FollowAlongData>;
+
+/**
+ * One slide of a deck. Both pictures are in the derived bucket, under the owner's folder: the
+ * page itself, and a small one for the thumbnail strip. `terms` are the words the note defines,
+ * as they appear in it; the page shows them in bold.
+ */
+export const DeckPage = z.object({
+  n: z.number().int().positive(),
+  image_path: z.string().min(1),
+  thumb_path: z.string().nullable().optional(),
+  title: z.string(),
+  notes: z.string(),
+  terms: z.array(z.string()).optional(),
+  /** The picture's size in pixels, so the page is laid out before the picture arrives. */
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+});
+export type DeckPage = z.infer<typeof DeckPage>;
+
+/**
+ * `items.view_data` for lecture slides (PRD 7.4). Understand writes the count and the key points;
+ * the deck stages that follow draw the pages and write their notes.
+ */
+export const DeckData = z.object({
+  page_count: z.number().int().positive(),
+  /** The Summary page that comes before the first slide. */
+  key_points: z.array(z.string().min(1)).default([]),
+  pages: z.array(DeckPage),
+});
+export type DeckData = z.infer<typeof DeckData>;
+
 export const Place = z.object({
   name: z.string().min(1),
   neighborhood: z.string().nullable(),
+  /** The city or town, when the source names it. Places are grouped by it (PRD 7.9). */
+  city: z.string().nullable().optional(),
   address: z.string().nullable(),
   note: z.string().nullable(),
   /** When the video names it, in seconds. */
@@ -115,7 +173,7 @@ export const UnderstandResult = z.object({
   dek: z.string().nullable(),
   view: z.enum(PIPELINE_VIEWS),
   article: Article.nullable(),
-  view_data: z.union([ThreadData, EventData, TranscriptData]).nullable(),
+  view_data: z.union([ThreadData, EventData, TranscriptData, FollowAlongData, DeckData]).nullable(),
   actionables: z.array(Actionable),
   places: z.array(Place),
   area_ids: z.array(z.string()).max(MAX_AUTO_AREAS),
@@ -135,6 +193,8 @@ export type UnderstandContext = {
   hero?: { path: string; focus: string | null } | null;
   /** True when the source carries times (a transcript with timestamps). Times in the answer are kept only then. */
   timed?: boolean;
+  /** A PDF whose pages are slides: how many of them a deck would show. A deck is possible only then. */
+  deckPages?: number | null;
 };
 
 // ------------------------------------------------------------------ what the model answers in
@@ -172,7 +232,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   },
   places: {
     type: 'array',
-    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), address: nullable('string'), note: nullable('string'), at: nullable('string') }),
+    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), city: nullable('string'), address: nullable('string'), note: nullable('string'), at: nullable('string') }),
   },
   areas: { type: 'array', items: { type: 'string' } },
   new_area: NEW_AREA_JSON_SCHEMA,
@@ -201,6 +261,34 @@ export const UNDERSTAND_JSON_SCHEMA = object({
     },
     ['object', 'null'],
   ),
+  follow_along: object(
+    {
+      kind: { type: 'string', enum: ['workout', 'recipe'] },
+      total_minutes: nullable('integer'),
+      serves: nullable('string'),
+      ingredients: { type: 'array', items: { type: 'string' } },
+      sections: {
+        type: 'array',
+        items: object({
+          title: { type: 'string' },
+          steps: {
+            type: 'array',
+            items: object({
+              name: { type: 'string' },
+              detail: nullable('string'),
+              sets: nullable('integer'),
+              reps: nullable('string'),
+              rest_seconds: nullable('integer'),
+              duration_seconds: nullable('integer'),
+              at: nullable('string'),
+            }),
+          },
+        }),
+      },
+    },
+    ['object', 'null'],
+  ),
+  deck: object({ key_points: { type: 'array', items: { type: 'string' } } }, ['object', 'null']),
 });
 
 // ------------------------------------------------------------------ normalising
@@ -269,7 +357,7 @@ function places(raw: unknown, timed: boolean): Place[] {
   const out: Place[] = [];
   for (const entry of list(raw)) {
     if (!isRecord(entry) || !str(entry.name)) continue;
-    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), address: orNull(entry.address), note: orNull(entry.note), t_seconds: timed ? clockSeconds(str(entry.at)) : null });
+    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), city: orNull(entry.city), address: orNull(entry.address), note: orNull(entry.note), t_seconds: timed ? clockSeconds(str(entry.at)) : null });
   }
   return out.slice(0, 40);
 }
@@ -285,6 +373,54 @@ function transcript(raw: unknown, context: UnderstandContext): TranscriptData | 
   chapters.sort((a, b) => a.t_start - b.t_start);
   const data = { summary: list(raw.summary).map(str).filter(Boolean).slice(0, 6), key_points: list(raw.key_points).map(str).filter(Boolean).slice(0, 8), chapters: chapters.slice(0, 40) };
   return data.summary.length + data.chapters.length > 0 ? data : null;
+}
+
+/** A whole number of at least one, or null: a count the model gave as 0, a fraction or words is not kept as it is. */
+function count(value: unknown, max: number): number | null {
+  const number = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0;
+  return number >= 1 ? Math.min(number, max) : null;
+}
+
+const MAX_STEPS = 60;
+
+function followAlong(raw: unknown, context: UnderstandContext): FollowAlongData | null {
+  if (!isRecord(raw) || (raw.kind !== 'workout' && raw.kind !== 'recipe')) return null;
+  const timed = context.timed === true;
+  const sections: FollowAlongData['sections'] = [];
+  let kept = 0;
+  for (const entry of list(raw.sections)) {
+    if (!isRecord(entry)) continue;
+    const steps: FollowStep[] = [];
+    for (const step of list(entry.steps)) {
+      if (!isRecord(step) || !str(step.name) || kept >= MAX_STEPS) continue;
+      kept += 1;
+      steps.push({
+        name: str(step.name),
+        detail: orNull(step.detail),
+        sets: count(step.sets, 20),
+        reps: orNull(step.reps),
+        rest_seconds: count(step.rest_seconds, 3600),
+        duration_seconds: count(step.duration_seconds, 6 * 3600),
+        t_seconds: timed ? clockSeconds(str(step.at)) : null,
+      });
+    }
+    if (steps.length > 0) sections.push({ title: str(entry.title) || 'Steps', steps });
+  }
+  if (sections.length === 0) return null;
+  return {
+    kind: raw.kind,
+    total_minutes: count(raw.total_minutes, 24 * 60),
+    serves: orNull(raw.serves),
+    ingredients: raw.kind === 'recipe' ? list(raw.ingredients).map(str).filter(Boolean).slice(0, 60).map((text) => ({ text, done: false })) : [],
+    sections,
+  };
+}
+
+/** What understand knows of a deck: how many pages, and the key points. Its pages are drawn afterwards. */
+function deck(raw: unknown, context: UnderstandContext): DeckData | null {
+  const pages = context.deckPages ?? 0;
+  if (context.type !== 'document' || pages < 1) return null;
+  return { page_count: pages, key_points: list(isRecord(raw) ? raw.key_points : []).map(str).filter(Boolean).slice(0, 8), pages: [] };
 }
 
 const MAX_MARKS = 12;
@@ -344,6 +480,8 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
   const eventData = raw.view === 'event' ? event(raw.event) : null;
   const transcriptData = transcript(raw.transcript, context);
   const found = places(raw.places, context.timed === true);
+  const followData = raw.view === 'follow_along' ? followAlong(raw.follow_along, context) : null;
+  const deckData = raw.view === 'deck' ? deck(raw.deck, context) : null;
 
   // A view with nothing to show falls back to the article, which every save but a plain photo has.
   let view: PipelineView = 'article';
@@ -353,6 +491,8 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
   else if (raw.view === 'media_only' && isImageType(context.type)) view = 'media_only';
   else if (raw.view === 'transcript' && transcriptData) view = 'transcript';
   else if (raw.view === 'map' && found.length >= 2) view = 'map';
+  else if (raw.view === 'follow_along' && followData) view = 'follow_along';
+  else if (raw.view === 'deck' && deckData) view = 'deck';
 
   const areaIds: string[] = [];
   for (const key of list(raw.areas)) {
@@ -397,7 +537,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     dek,
     view,
     article,
-    view_data: view === 'thread' ? threadData : view === 'event' ? eventData : view === 'transcript' ? transcriptData : null,
+    view_data: view === 'thread' ? threadData : view === 'event' ? eventData : view === 'transcript' ? transcriptData : view === 'follow_along' ? followData : view === 'deck' ? deckData : null,
     actionables: items,
     places: found,
     area_ids: areaIds.slice(0, MAX_AUTO_AREAS),

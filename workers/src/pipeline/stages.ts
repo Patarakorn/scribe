@@ -18,8 +18,9 @@ import { localDate, shortDate } from '@scribe/shared/dates';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
-import { type Article, normalizeUnderstand } from '@scribe/shared/understand';
+import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
+import { readSlides } from './deck';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -34,7 +35,8 @@ export const READING_MARK = '\n\n[[reading]]';
 const LINK_READER = 'link-reader';
 const FALLBACK_AREA: ProposedArea = { name: 'Unsorted', emoji: '📁' };
 
-export type Understood = { area_ids: string[]; new_area: ProposedArea | null; context: string };
+/** `deck_pages` is how many pages the deck stages have to draw: 0 for anything that is not a deck. */
+export type Understood = { area_ids: string[]; new_area: ProposedArea | null; context: string; deck_pages: number };
 export type StageResult<T = object> = ({ ok: true } & T) | { skipped: true } | { failed: string };
 
 type Item = {
@@ -47,6 +49,8 @@ type Item = {
   /** `pages` is filled for a combined guide: its sources, which a rewrite keeps. */
   article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages'] } | null;
   source_line?: string | null;
+  view?: string | null;
+  view_data?: unknown;
   title: string | null;
   title_edited: boolean;
   dek: string | null;
@@ -68,7 +72,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -213,8 +217,12 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
       if (/failed with 40[04]$/.test((error as Error).message)) throw new PermanentError('The file didn’t finish uploading. Save it again.');
       throw error;
     }
+    const pdf = item.original_mime === 'application/pdf';
+    // A PDF of slides is counted here too: the stand-in model reads the words the file holds.
+    const slides = pdf ? await readSlides(deps, bytes) : null;
     const read = await deps.ai.read({
-      kind: item.original_mime === 'application/pdf' ? 'pdf' : 'image',
+      kind: pdf ? 'pdf' : 'image',
+      ...(slides ? { pages: slides.texts } : {}),
       bytes,
       name: item.original_name,
       type: item.type,
@@ -273,6 +281,14 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title) : null;
     if (long) await logStage(job, deps, 'chapter', started, long.usage);
 
+    // A deck is possible for a PDF of slides. On a first read its pages are counted from the
+    // file; when only the article is written again, the deck is the one already drawn (its pages
+    // are not drawn twice), and a save that has none does not become one.
+    const drawn = DeckData.safeParse(item.view_data);
+    const oldDeck = item.view === 'deck' && drawn.success && drawn.data.pages.length > 0 ? drawn.data : null;
+    const slides = !options.again && item.type === 'document' && item.original_mime === 'application/pdf' && item.original_path ? await readSlides(deps, item.original_path) : null;
+    const deckPages = oldDeck?.page_count ?? slides?.count ?? null;
+
     const answer = await deps.ai.understand({
       type: item.type,
       rawText: long ? long.digest : rawText,
@@ -289,14 +305,25 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       durationSeconds: item.duration_seconds,
       width: item.original_width,
       height: item.original_height,
+      ...(deckPages ? { deckPages } : {}),
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
     // A rewrite never loses the picture the article already opened with.
     const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
     const kept = (options.again || guide) && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
     const hero = saved ?? kept;
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed });
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed, deckPages });
     if (!result) throw new Error('understand answer was not usable');
+    // What the person and the deck stages already put into the view is kept: a drawn deck keeps
+    // its pages and notes, and a recipe keeps the ingredients that were ticked.
+    let viewData: unknown = result.view_data;
+    if (result.view === 'deck' && oldDeck) viewData = { ...oldDeck, key_points: (result.view_data as DeckData).key_points };
+    const oldFollow = result.view === 'follow_along' ? FollowAlongData.safeParse(item.view_data) : null;
+    if (oldFollow?.success) {
+      const fresh = result.view_data as FollowAlongData;
+      const ticked = new Set(oldFollow.data.ingredients.filter((entry) => entry.done).map((entry) => entry.text));
+      viewData = { ...fresh, ingredients: fresh.ingredients.map((entry) => ({ ...entry, done: ticked.has(entry.text) })) };
+    }
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
     const title = item.title_edited && item.title ? item.title : result.title;
@@ -312,7 +339,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       dek: result.dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : result.view_data,
+      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : viewData,
       article: result.article ? { ...result.article, headline: title, source_line: source, pages } : null,
       source_line: source,
     });
@@ -323,8 +350,17 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       await deps.db.remove('actionables', mine);
       await deps.db.insert('actionables', result.actionables.map((entry, ord) => ({ ...mine, ord, ...entry })));
     }
+    // Where a place is was found out on the phone (PRD section 12). A place that is still named
+    // the same keeps that, so writing the article again does not send every pin back to "pending".
+    const located = new Map(
+      (await deps.db.select<{ name: string; lat: number | null; lng: number | null; geocode_status: string | null }>('places', mine, { columns: 'name,lat,lng,geocode_status' }))
+        .filter((place) => place.geocode_status && place.geocode_status !== 'pending')
+        .map((place) => [place.name.trim().toLowerCase(), { lat: place.lat, lng: place.lng, geocode_status: place.geocode_status }]),
+    );
     await deps.db.remove('places', mine);
-    await deps.db.insert('places', result.places.map((entry, ord) => ({ ...mine, ord, ...entry })));
+    // Every row carries the same columns (rows sent together must), so a place nobody has found yet says so.
+    const waiting = { lat: null, lng: null, geocode_status: 'pending' };
+    await deps.db.insert('places', result.places.map((entry, ord) => ({ ...mine, ord, ...entry, ...(located.get(entry.name.trim().toLowerCase()) ?? waiting) })));
     await deps.db.insert('item_goals', result.goal_ids.map((goal_id) => ({ ...mine, goal_id })), { onConflict: 'item_id,goal_id' });
 
     // One suggestion per save. If triage already made one, or the person dealt with it, leave it.
@@ -339,7 +375,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     }
 
     await logStage(job, deps, options.again ? 'understand-again' : 'understand', started, answer.usage);
-    return { ok: true, area_ids: result.area_ids, new_area: result.new_area, context: fingerprint(item.context_note) };
+    // Only a first read draws pages: a deck that is kept has them already.
+    const toDraw = result.view === 'deck' && !oldDeck ? (result.view_data as DeckData).page_count : 0;
+    return { ok: true, area_ids: result.area_ids, new_area: result.new_area, context: fingerprint(item.context_note), deck_pages: toDraw };
   });
 }
 

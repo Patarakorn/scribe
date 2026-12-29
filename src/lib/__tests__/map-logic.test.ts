@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   approximateNote,
+  cameraAt,
   countLabel,
+  dragIsTheLists,
   findInMapsUrl,
   fitCamera,
   focusCamera,
+  isOnMap,
   lostPlaces,
   nearestSnap,
   pinsOf,
@@ -72,6 +75,14 @@ describe('the pins of a save', () => {
     expect(lostPlaces(TOKYO)).toEqual([]);
   });
 
+  it('says of one place whether it has a pin', () => {
+    expect(isOnMap(TOKYO[0])).toBe(true);
+    expect(isOnMap(place(1, 'Approximate', { geocode_status: 'approximate' }))).toBe(true);
+    expect(isOnMap(place(2, 'Still looking', { lat: null, lng: null, geocode_status: 'pending' }))).toBe(false);
+    // Coordinates left over from an earlier look do not count once the place is marked as not found.
+    expect(isOnMap(place(3, 'Lost again', { geocode_status: 'not_found' }))).toBe(false);
+  });
+
   it('says how many places there are', () => {
     expect(countLabel(6)).toBe('6 places');
     expect(countLabel(1)).toBe('1 place');
@@ -125,6 +136,17 @@ describe('fitting the pins on the screen', () => {
     expect(camera.coordinates.latitude).toBeLessThan(pin.lat);
     expect(focusCamera(pin, 16.2, screen, { top: 116, bottom: 300 }).zoom).toBe(16.2);
   });
+
+  it('puts any point in the middle of what is not covered, at the zoom asked for', () => {
+    const at = { lat: 35.6722, lng: 139.7612 };
+    expect(cameraAt(at, 12, screen, { top: 0, bottom: 0 })).toEqual({ coordinates: { latitude: 35.6722, longitude: 139.7612 }, zoom: 12 });
+    const covered = cameraAt(at, 12, screen, { top: 116, bottom: 330 });
+    expect(covered.zoom).toBe(12);
+    expect(covered.coordinates.longitude).toBe(at.lng);
+    expect(covered.coordinates.latitude).toBeLessThan(at.lat);
+    // The same shift a chosen pin gets at that zoom.
+    expect(cameraAt(at, 14, screen, { top: 116, bottom: 300 })).toEqual(focusCamera(at, 14, screen, { top: 116, bottom: 300 }));
+  });
 });
 
 describe('the Places sheet', () => {
@@ -143,6 +165,18 @@ describe('the Places sheet', () => {
     expect(nearestSnap(snaps, 360, 1400)).toBe(742);
     expect(nearestSnap(snaps, 320, -1400)).toBe(170);
     expect(nearestSnap(snaps, 100, 0)).toBe(170);
+  });
+
+  it('gives a drag to the list only at full height, in a scrolled list, below the header', () => {
+    const header = 58;
+    // Full height, the list scrolled, the finger on a row: the list scrolls.
+    expect(dragIsTheLists({ atFull: true, listOffset: 240, touchY: 300, headerHeight: header })).toBe(true);
+    // The same drag begun on the header moves the sheet, however far the list has scrolled.
+    expect(dragIsTheLists({ atFull: true, listOffset: 240, touchY: 30, headerHeight: header })).toBe(false);
+    // A list at its top hands a drag down to the sheet.
+    expect(dragIsTheLists({ atFull: true, listOffset: 0, touchY: 300, headerHeight: header })).toBe(false);
+    // Lower, the list does not scroll at all.
+    expect(dragIsTheLists({ atFull: false, listOffset: 240, touchY: 300, headerHeight: header })).toBe(false);
   });
 });
 

@@ -1,0 +1,127 @@
+appId: com.percemato.scribe
+name: 71-follow-along-workout
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-sports
+- tapOn:
+    id: save-${ID_ITEM_WORKOUT}
+
+# A workout opens on its steps: how long, how many movements, and the routine in its sections.
+- assertVisible:
+    id: steps-view
+- assertVisible: '25 min'
+- assertVisible: '5 movements'
+- assertVisible: 'Press'
+- assertVisible: 'Shoulders and triceps'
+- assertVisible:
+    id: steps-row-0
+
+# Start: one movement a screen.
+- tapOn:
+    id: steps-start
+- assertVisible:
+    id: steps-player
+- assertVisible: 'Step 1 of 5 · Press'
+- assertVisible: 'Incline dumbbell press'
+- assertVisible: 'Set 1 of 4'
+- assertNotVisible:
+    id: steps-prev
+
+# Ticking a set counts it and starts the rest; Skip ends the rest early.
+- tapOn:
+    id: set-dot-0
+- assertVisible: 'Set 2 of 4'
+- assertVisible:
+    id: steps-rest
+- assertVisible: 'Rest'
+- tapOn:
+    id: rest-skip
+- assertNotVisible:
+    id: steps-rest
+
+# The rest counts down by itself.
+- tapOn:
+    id: set-dot-1
+- assertVisible: 'Set 3 of 4'
+- assertVisible: '0:5\d'
+- tapOn:
+    id: rest-skip
+
+# Tapping a set that is done takes it back.
+- tapOn:
+    id: set-dot-1
+- assertVisible: 'Set 2 of 4'
+- tapOn:
+    id: set-dot-1
+- tapOn:
+    id: rest-skip
+- tapOn:
+    id: set-dot-2
+- tapOn:
+    id: rest-skip
+
+# The last set has no rest after it.
+- tapOn:
+    id: set-dot-3
+- assertVisible: 'All 4 sets done'
+- assertNotVisible:
+    id: steps-rest
+
+# Next and Previous move between movements, and the count stays.
+- tapOn:
+    id: steps-next
+- assertVisible: 'Step 2 of 5 · Press'
+- assertVisible: 'Seated overhead press'
+- assertVisible: 'Set 1 of 3'
+- tapOn:
+    id: steps-prev
+- assertVisible: 'All 4 sets done'
+- tapOn:
+    id: steps-next
+- tapOn:
+    id: steps-next
+- assertVisible: 'Step 3 of 5 · Shoulders and triceps'
+- tapOn:
+    id: steps-next
+- tapOn:
+    id: steps-next
+- assertVisible: 'Step 5 of 5 · Shoulders and triceps'
+- assertVisible: 'Overhead triceps extension'
+- assertVisible: 'Finish'
+
+# Finish: what was done, and the offer to do it again.
+- tapOn:
+    id: steps-next
+- assertVisible:
+    id: steps-finish
+- assertVisible: 'Done'
+- assertVisible: '4 of 16'
+- assertVisible: 'sets done'
+- assertVisible: 'time taken'
+- assertVisible: 'Do this again .*\?'
+- tapOn:
+    id: again-add
+- assertVisible: 'Added'
+- tapOn:
+    id: steps-next
+- assertNotVisible:
+    id: steps-player
+- assertVisible:
+    id: steps-view
+
+# The reminder it added repeats every week.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- scrollUntilVisible:
+    element: 'A 25-minute push day with two dumbbells, .* · Weekly on .*'
+    direction: DOWN
+    speed: 80

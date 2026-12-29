@@ -92,6 +92,7 @@ function TestStrip({ onClipboard }: { onClipboard: () => void }) {
       {button('e2e-six', 'Test: six', () => void pictures('six'))}
       {button('e2e-flyer', 'Test: flyer', () => void pictures('flyer'))}
       {button('e2e-pdf', 'Test: PDF', () => void fixtureFiles('pdf').then(([file]) => file && saveDocument(file)))}
+      {button('e2e-slides', 'Test: slides', () => void fixtureFiles('slides').then(([file]) => file && saveDocument(file)))}
       {button('e2e-clip', 'Test: link', onClipboard)}
       {button('e2e-share', 'Test: share', () => {
         // As the share card leaves a link it could not send: Scribe sends it when it next comes forward.

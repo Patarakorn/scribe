@@ -62,6 +62,11 @@ tags:
     id: area-sports
 - tapOn:
     id: save-${ID_ITEM_WORKOUT}
+# Since M8 the routine opens on its steps; its article is one tap away.
+- assertVisible:
+    id: steps-view
+- tapOn:
+    id: other-view
 - scrollUntilVisible:
     element: 'Watch at .*'
     direction: DOWN

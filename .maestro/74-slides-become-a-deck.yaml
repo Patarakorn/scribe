@@ -1,0 +1,44 @@
+appId: com.percemato.scribe
+name: 74-slides-become-a-deck
+tags:
+  - capture
+  - saves
+---
+- runFlow: common/sign-in.yaml
+
+# Sixty lecture slides from Files (the test build's stand-in for the file picker).
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-slides
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- assertVisible: 'Document · just now'
+- tapOn:
+    id: review-done
+
+# Once every page is drawn and has its notes, the save opens as a deck.
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Lecture 14: Island biogeography.*Document · Today'
+    timeout: 60000
+- tapOn: 'Lecture 14: Island biogeography.*Document · Today'
+- assertVisible:
+    id: deck-view
+- assertVisible: '60 slides · saved .*'
+- assertVisible: 'Key points'
+
+# The last slide is there, with its picture and its notes.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 25%
+- assertVisible:
+    id: deck-count
+    text: '1 of 60'
+- assertVisible:
+    id: deck-image-1

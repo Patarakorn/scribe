@@ -1,0 +1,67 @@
+appId: com.percemato.scribe
+name: 76-area-map
+tags:
+  - areas
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+
+# An Area whose saves name places has a Map: every place of every save in it.
+- tapOn:
+    id: segment-map
+- assertVisible:
+    id: area-map
+- assertVisible:
+    id: places-sheet
+- assertVisible:
+    id: places-sheet-header
+    text: 'Travel places, 14 places'
+
+# The sheet groups the places by the save they came from.
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+- assertVisible: 'Six counters worth the wait in Tokyo'
+- assertVisible: '1\. Sushi Nami, Yurakucho, under the tracks'
+- scrollUntilVisible:
+    element: 'A Kyoto ryokan shortlist'
+    direction: DOWN
+    speed: 80
+- scrollUntilVisible:
+    element: 'Where Ebisu eats after midnight'
+    direction: DOWN
+    speed: 80
+- scrollUntilVisible:
+    element: 'Not on the map yet'
+    direction: DOWN
+    speed: 80
+- assertVisible: 'A standing soba stall.*'
+
+# A place's card names its save, and opens it.
+- scrollUntilVisible:
+    element:
+      id: place-row-1
+    direction: UP
+    speed: 80
+- tapOn:
+    id: place-row-1
+- assertVisible:
+    id: place-card
+- assertVisible:
+    id: place-card-name
+    text: 'Sushi Nami'
+- assertVisible: 'Open in Maps'
+- assertVisible: 'Remind me'
+- tapOn:
+    id: place-card-save
+- assertVisible:
+    id: map-view
+- assertVisible:
+    id: places-sheet-header
+    text: 'Places, 6 places'
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: area-map

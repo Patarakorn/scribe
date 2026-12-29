@@ -6,27 +6,16 @@
 //                                   one pass of the daily sweeper, as if it were that time, then exit
 //
 // The worker is TypeScript, so it is bundled first, the same way SAM bundles the Lambda.
-import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { bundleWorker } from './bundle-worker.mjs';
 import { assertLocal, localStack } from './local-stack.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const outfile = `${root}workers/.local/worker.mjs`;
-await build({
-  entryPoints: [`${root}workers/src/local.ts`],
-  outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node22',
-  logLevel: 'warning',
-});
-
 const { url, secretKey } = localStack();
 assertLocal(url);
-const { runLocalWorker, runLocalSweep } = await import(pathToFileURL(outfile).href);
+const { runLocalWorker, runLocalSweep } = await bundleWorker('local.ts');
 
 if (process.argv.includes('--sweep')) {
   const at = process.argv.indexOf('--now');

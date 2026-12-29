@@ -16,6 +16,8 @@ const FILES =
           { module: require('../../fixtures/m1/batch-6-office-hours.png') as number, name: 'batch-6-office-hours.png' },
         ],
         pdf: [{ module: require('../../fixtures/m1/lecture-14.pdf') as number, name: 'lecture-14.pdf' }],
+        // Sixty lecture slides: the PDF that becomes a deck (PRD 7.4).
+        slides: [{ module: require('../../fixtures/m8/lecture-14-island-biogeography.pdf') as number, name: 'Lecture 14 - Island biogeography.pdf' }],
         frame: [{ module: require('../../fixtures/m1/photo.jpg') as number, name: 'photo.jpg' }],
         flyer: [{ module: require('../../fixtures/m2/flyer.jpg') as number, name: 'flyer.jpg' }],
         // What the stand-in microphone writes for every segment of a recording.
@@ -23,7 +25,7 @@ const FILES =
       }
     : null;
 
-export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'frame' | 'flyer' | 'segment';
+export type FixtureSet = 'grocery' | 'six' | 'pdf' | 'slides' | 'frame' | 'flyer' | 'segment';
 
 /** The stored files of one set, as local files. Empty outside test builds. */
 export async function fixtureFiles(set: FixtureSet): Promise<{ uri: string; name: string }[]> {

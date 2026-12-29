@@ -5,6 +5,7 @@ export * from './chat';
 export * from './chunk';
 export * from './covers';
 export * from './dates';
+export * from './deck';
 export * from './files';
 export * from './items';
 export * from './jobs';

@@ -10,7 +10,7 @@ import { viewLabel, type SaveView } from '@/lib/save-logic';
 import { motion } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
-const VIEW_ICONS: Record<SaveView, IconName> = { article: 'doc', list: 'list', thread: 'chat', event: 'calendar', media_only: 'photo', transcript: 'note', map: 'map' };
+const VIEW_ICONS: Record<SaveView, IconName> = { article: 'doc', list: 'list', thread: 'chat', event: 'calendar', media_only: 'photo', transcript: 'note', map: 'map', follow_along: 'steps', deck: 'slides' };
 
 const RISE = FadeInDown.duration(motion.rise.duration)
   .easing(Easing.bezier(...motion.rise.bezier))

@@ -1,0 +1,59 @@
+appId: com.percemato.scribe
+name: 75-reel-becomes-a-follow-along
+tags:
+  - links
+  - saves
+---
+- runFlow: common/sign-in.yaml
+
+# The push-day reel, pasted as a link.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-link
+- tapOn:
+    id: link-input
+- inputText: 'instagram.com/reel/C7pushday'
+- tapOn:
+    id: link-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Sports'
+    timeout: 10000
+- assertVisible: 'Reel · just now'
+- tapOn:
+    id: review-done
+
+# Read, it is a routine to follow: movements, sets and rests.
+- tapOn:
+    id: tab-areas
+- tapOn: 'Sports'
+- extendedWaitUntil:
+    visible: 'A 25-minute push day with two dumbbells.*Reel · Today'
+    timeout: 30000
+- tapOn: 'A 25-minute push day with two dumbbells.*Reel · Today'
+- assertVisible:
+    id: steps-view
+- assertVisible: '5 movements'
+- tapOn:
+    id: steps-start
+- assertVisible: 'Step 1 of 5 · Press'
+- assertVisible: 'Set 1 of 4'
+
+# Sets are counted and the rest between them is timed.
+- tapOn:
+    id: set-dot-0
+- assertVisible: 'Set 2 of 4'
+- assertVisible:
+    id: steps-rest
+- assertVisible: '0:5\d'
+- tapOn:
+    id: rest-skip
+- assertNotVisible:
+    id: steps-rest
+- assertVisible: 'Watch at 0:05'
+- tapOn:
+    id: steps-close
+- assertVisible:
+    id: steps-view

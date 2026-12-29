@@ -25,6 +25,8 @@
     "./fake-ai": "./src/fake-ai.ts",
     "./openai": "./src/openai.ts",
     "./covers": "./src/covers.ts",
+    "./deck": "./src/deck.ts",
+    "./fake-deck": "./src/fake-deck.ts",
     "./files": "./src/files.ts",
     "./refile": "./src/refile.ts",
     "./reminder-labels": "./src/reminder-labels.ts",

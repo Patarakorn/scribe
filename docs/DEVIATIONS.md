@@ -1046,6 +1046,165 @@ On his iPhone, on his own library (no new development build is needed: M7 added 
 5. **Whether facts change answers.** Add a fact ("Vegetarian on weekdays"), ask something it bears on, then remove it and ask again.
 6. **VoiceOver** on the offer card and on the "Remember this?" toast, which stays for 8 seconds.
 
+## M8 Heavy views
+
+### Where the design has moved on from the PRD (agreement 8)
+
+| Topic | PRD | Design (followed, except where it says so) |
+| --- | --- | --- |
+| Follow-along, before it starts | Steps with sets, reps and rest (7.3) | An overview page: the kicker, the title, chips ("25 min", "5 movements", "Serves 2"), the steps in their sections with "4 × 8" at the right, and "Start" or "Start cooking". A tap on a row starts at that step |
+| Follow-along, running | Set counting and rest timers | Full screen, one step a screen: progress bars, a clock that runs from the moment it opens, "Step 1 of 5 · Press", the name, the cue, "Watch at 0:05", a dot per set, "Rest" with its countdown and Skip, and "Next" |
+| A recipe | The same view | A page of ingredients to tick comes first; a timed step has one control that reads "Start the timer", "Tap to pause", "Paused" and "Time is up" |
+| The end | — | "Done" or "Dinner is ready", two figures ("16 of 16 sets done", "24:10 time taken") and a card that offers a reminder: "Do this again Thursday?" or "Cook this again next week?" |
+| Deck | Pages with notes (7.4) | A summary page first (kicker, title, "60 slides · saved Dec 19", Key points, Actionables), then a page per slide with its notes, the terms it defines in bold, a "7 of 60" pill and a glass strip of small slides that jumps on a tap and scrubs on a drag, with a preview above the finger |
+| Area map | A map of the Area's places (7.9) | The List, Gallery and Map switch floats over the map; places that sit together are one bubble with their count; the sheet reads "Travel places · 14 places" and groups them by save |
+| Places | Every saved place, with "Near me" | A "Places" title, a chip per Area that has places, "All places" grouped by city, and "Near me", which turns the list into "Nearest first" with distances |
+| When location is asked for | On opening Places (section 12) | At the first tap on "Near me", as the board has it. The dot shows on opening whenever access was already given |
+| Small labels ("PRESS", "KEY POINTS", "TOKYO", "STEP 1 OF 5 · PRESS") | — | The boards draw them in capitals. The app uses the sentence-case label, as everywhere since Perce's phone test of M3 |
+
+### Decisions taken with Perce before the build (29 Dec 2026)
+
+1. **Claude merges the M8 pull request** once every check is green.
+2. **Deploy and run on hosted:** push the migration, deploy the workers with SAM and the functions whose shared code changed, and run `scripts/acceptance-m8.mjs` on the real models three times in a row. No new AWS resource.
+3. **The offer at the end:** a workout's Add makes a reminder that repeats weekly; a recipe's Add makes a single reminder.
+4. **The hosted run reads public YouTube videos that Claude picks** (a push-day short and a recipe). A reel is read only when `SCRIBE_M8_REEL_URL` names one.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | A PDF's pages are drawn by PDFium compiled to WebAssembly (`@hyzyla/pdfium`, MIT; PDFium itself is BSD) and written as JPEG by `jpeg-js`. The `.wasm` file is bundled into the function as bytes (`Loader: .wasm=binary` in `workers/template.yaml`, the same in `scripts/bundle-worker.mjs`). | No native binary, so the same code runs on this Mac, in the tests and on Lambda arm64. `mupdf` is AGPL and this repository is public; `pdfjs-dist` needs a native canvas that `sam build` cannot bundle. |
+| 2 | The local worker bundle is now CommonJS (`workers/.local/*.cjs`), as the deployed one already was. | PDFium's loader is CommonJS; one format in both places means the local run tests what is deployed. |
+| 3 | `extract` also reports how many pages a PDF has and whether they are slide-shaped: three pages or more, nine in ten of them wider than tall. `understand` is told, and may choose `deck` only then; `normalizeUnderstand` falls back to the article when a deck has no pages or a follow-along has no steps. | The model does not have to guess from the text whether a PDF is slides. |
+| 4 | When `understand` chose `deck`, new steps run after it: `deck-render-N` (20 pages a step, one page in memory at a time, each written to `derived/{user}/{item}/page-NNN.jpg` at 1600 px and `page-NNN-s.jpg` at 240 px), `deck-notes-N` (10 pages a call with the page's picture and its text, four calls side by side), and `deck-finish` (writes `view_data` and makes page 1 the save's thumbnail). If the deck fails after its retries, `deck-fallback` leaves the save ready as an article. | Each step is a checkpoint of the durable function, so a retry repeats 20 pages, not 60. |
+| 5 | A deck is capped at 120 pages; a longer PDF stays an article. | The durable function has 900 s for one save. |
+| 6 | `DeckData` is the PRD's shape plus `key_points` (the summary page), and per page `thumb_path`, `terms`, `width` and `height`. `FollowAlongData` is the PRD's shape plus an optional `serves`. | What the boards draw. The page's size is kept so that nothing moves when its picture arrives. |
+| 7 | A workout keeps its article blocks beside the follow-along, so Ask and the Article toggle still read it. | PRD 7.3 and the "Article · routine" board. |
+| 8 | The migration adds `places.city` and puts `places` in the realtime publication. No new table, policy or function. | Places groups by city; the maps fill in while a save is read. |
+| 9 | A rewrite keeps a place's coordinates when its name is unchanged, and keeps a deck's rendered pages. | They were thrown away and found again on the phone. |
+| 10 | The phone reads every place with its save and Areas in one query (`src/lib/places.ts`) and sorts, groups, filters and clusters on the device (`src/lib/places-logic.ts`). The query is not kept across launches. | A few hundred rows at most; no server function to keep in step. |
+| 11 | Clusters are worked out in the app from the zoom, when the map stops moving, and drawn as pictures: `scripts/build-pins.swift` now draws numbers to 99 and count bubbles to 99 and "99+" (375 new files in `assets/images/pins/`). | `expo-maps` has no clustering and draws a marker from an image only. |
+| 12 | The sheet and the place card moved from `views/map.tsx` to `src/components/places/`, shared by the save's map, the Area map and Places. | One sheet, one card. |
+| 13 | `useOpenSave` takes a moment to start from, passed as `at` in the route. | The time chip on a place's card. |
+| 14 | Ingredient ticks are saved in the save's `view_data`; set counts and timers last for the session. Timers count from the clock, not from ticks. | A locked phone does not make a timer drift; a workout starts fresh each time. |
+| 15 | `expo-keep-awake` (`~58.0.4`) holds the screen on while the player is open. The recorder is left as M6 built it. | Hands are busy during a workout or at the stove. |
+| 16 | The stand-in answers for a push-day link, a salmon recipe link and a slide PDF (`FAKE_PUSH_DAY`, `FAKE_SALMON`, `fake-deck.ts`); page notes come from each page's own text. | Local runs and screen tests need fixed answers. The real models are checked by the hosted run. |
+| 17 | `fixtures/m8/lecture-14-island-biogeography.pdf` is sixty landscape slides written by `scripts/make-m8-fixtures.mjs`. The demo library's workout and salmon saves are follow-alongs, its lecture is a deck rendered through the worker's own renderer, and it has places in Tokyo, Kyoto and Cambridge. The test build has a "Test: slides" button beside the PDF one. | The boards' content, and something to open in a test. |
+| 18 | "Near me" also asks the phone which city it is in, which adds a moment before the list reorders. | The same call the capture sheet has used since M5. |
+
+A real bug the local acceptance run found on the way, fixed with a test: **a rewrite lost a save's places.** The rows were inserted in one call with different columns (a kept place carried its coordinates, a new one did not), and PostgREST refuses rows that do not share their keys. Every row now carries the same columns, and the test database refuses mixed rows as the real one does.
+
+### For Perce to confirm (visible choices made in M8)
+
+1. **Places opens on the part of the world with the most places.** The board shows Japan and Cambridge on one screen. Apple's map will not zoom out that far on a phone (it stops at about 89° of longitude), so with places on two continents the app opens on the larger group and the other is a pan away. With the demo library: Japan, with bubbles of 10 and 4.
+2. **"Near me" lists every place, nearest first**, as the PRD says; the board lists only the city you are in ("10 places"). "Not on the map yet" stays at the end. A change of Area chip turns "Near me" off, as the prototype does.
+3. **A timer keeps running when you move to another step**, so you can start the rice and go on. The prototype stops it on a step change.
+4. **"Watch at 0:05" plays the video in a small docked player over the step**, as the transcript does in M5. The prototype leaves the follow-along for the save's page.
+5. **"Not now" hides the whole card** at the end; Add turns it into "Added".
+6. **When to do it again:** a workout of ten minutes or more, four days on at 7:00 AM, weekly; a shorter one, tomorrow at 7:00 AM, weekly; a recipe, a week on at 6:00 PM, once. These give the three examples on the boards.
+7. **A step with one set reads "Set done"**, and the end counts steps for a recipe ("6 of 6 steps") and sets for a workout.
+8. **Cities are listed with the one that has the most places first**; places whose source names no city come last under "Elsewhere". Beyond 100 km a distance is in whole kilometres ("364 km").
+9. **Count bubbles are 36 pt** and regroup when the map stops moving, not while it moves. The zoom-out button steps back three levels, and is hidden when there is nothing further out to show.
+10. **A wide slide opens full screen turned on its side**, to be read with the phone held sideways; an upright page stays upright. Pinch to three times its size, or tap twice.
+11. **The demo deck has 60 slides** ("60 slides · saved Dec 19") where the board has 42, so that the milestone's own case is in the library.
+12. **A deck in "Show as…"** is offered as Slides, List or Article; a follow-along as Steps, List or Article.
+
+### Known limits
+
+- **Instagram cannot start at a moment.** "Watch at 0:12" on an Instagram reel plays from the beginning, as the place chips have since M5. YouTube starts at the step. On the local stack the stand-in reel's player shows Instagram's "removed" page, because the link is not a real reel.
+- **A deleted deck's page pictures stay in storage** until M9's purge, like every other deleted file today.
+- **A PDF of more than 120 pages, or one whose pages are upright, is an article**, not a deck.
+
+### Walked by hand on the simulator (29 Dec 2026)
+
+iPhone 17 Pro, iOS 26.2 simulator, the development build, local stack with the stand-in model, the `walk` account, the phone placed in Hibiya, Tokyo. Screenshots are in `docs/walkthrough/m8/`.
+
+- **Workout.** The overview with its two sections and five movements; Start; the first step with four dots. A tap on a dot counted the set and started "Rest 1:00"; Skip ended it; a rest that ran out while the phone was locked had ended when it was unlocked, and the clock had kept counting. "All 4 sets done", Next, a swipe forward, Previous. Finish gave "Done", "4 of 16 sets done", the time taken and "Do this again Saturday?" with "Sat, Jan 2 · 7:00 AM". Add asked about notifications in Scribe's own words first, then read "Added"; the reminder is there, weekly on Saturdays, tied to the save.
+- **Starting from a row** opened the player at that step. Article and back; "Show as…" lists Steps, List and Article.
+- **Recipe.** Chips "25 min", "6 steps", "Serves 2"; the Ingredients page, where three ticks were kept with the save (read back from the database); "Start cooking"; "Start the timer" at 4:00, "Tap to pause", "Paused", and on again; a two-minute timer ran to "Time is up". "Dinner is ready", "6 of 6 steps", "Cook this again next week?" with "Tue, Jan 5 · 6:00 PM"; "Not now" hid the card.
+- **Deck.** The summary ("60 slides · saved Dec 19", Key points, Actionables, the strip); a swipe to slide 1 and on; the pill "7 of 60"; a tap on the strip jumped; a slow drag along it scrubbed slide by slide, with the preview and its number above the strip while the finger was down. A tap on the slide opened it full screen, turned on its side; a pinch took it to three times its size; the X closed it, zoomed or not.
+- **Area map.** Travel, Map: bubbles of 10 and 4, "Travel places · 14 places", grouped by save, "Not on the map yet" at the end with "Find in Maps".
+- **Places.** The map button on Areas; chips All, Fun and Travel; "All places · 16 places" under Tokyo, Kyoto and Cambridge. "Near me" asked for location in Scribe's words, then "Nearest first" with 350 m, 1.2 km, 2.7 km and 4.4 km and the blue dot, as the board has them. A row opened the place's card: name, neighbourhood, note, "0:08 in the reel", its save, "Open in Maps" and "Remind me". The time chip opened the save's Original at that moment; "Remind me" gave "Reminder set · Tue, Jan 5" and a second tap took it back. A tap on a bubble zoomed in to its places, and the zoom-out button brought the first view back and then hid.
+- **Accessibility.** The deck and the player were opened with Increase Contrast on (screenshots 14 and 15) and read well. With Reduce Motion on, a fast swipe along the strip did not coast. The controls read from the accessibility tree carry labels ("Slide 7 of 60, What z tells you", "Travel places, 14 places", "1. Sushi Nami, Yurakucho, under the tracks"). VoiceOver itself was not run.
+
+Found and fixed on the way:
+
+- **Places opened on the open Pacific with no pin in sight.** The app asked for the whole world and the map gave the widest view it has, centred between Japan and Massachusetts. It now opens on the larger group (confirm 1).
+- **Cities were listed in the order of the newest save**, which put Cambridge above Tokyo; the board has Tokyo first. The city with the most places now leads.
+- **"Near me" with the Fun chip read "10787.0 km" over an empty map.** Far distances are in whole kilometres, and a change of chip turns "Near me" off.
+- **The time chip on a place's card opened the save but did not play.** It now opens the Original at that moment.
+- **A toast on Places would sit too high**, lifted as if an Area's Ask pill were under it (seen in the code, not on screen).
+- **The X on a zoomed slide was white glass on a white slide.** It now sits on a dark disc.
+- **Each slide's title was repeated as a small label above its notes.** The board has the notes alone; the label is gone, and the picture's own label still reads the title.
+
+Not walked by hand, covered by the screen tests: the empty Places screen on an account with no places, a slide PDF and a push-day link captured in the app, a swipe down to close the full-screen slide (not covered by either; it is the gesture the photo viewer has used since M5).
+
+### Compared with the design (29 Dec 2026)
+
+The boards were rendered from the design file (version `1798356495-999a`) at 393 × 852 and set beside the simulator.
+
+| Board | Result |
+| --- | --- |
+| Follow-along · overview | Same: kicker, serif title, chips, two sections, the italic numbers, "Start". Labels in sentence case |
+| Follow-along · mid-set | Same: bars, clock, 38 pt name, 22 pt cue, "Watch at 0:05", "8 reps", "Set 2 of 4", four dots, "Next" |
+| Follow-along · resting | Same: the glass "Rest" card with its countdown, bar and Skip |
+| Follow-along · finish | Same: the tick, "Done", the two figures, the card, the back button beside "Close" |
+| Recipe · ingredients | Same: "Serves 2 · 25 min", the eight rows with three ticked, "Start cooking" |
+| Recipe · timed step | Same: "Step 3 of 6 · Cook", the timer card with "Tap to pause", Previous and "Next" |
+| Deck · summary | Same but for the count (confirm 11) |
+| Deck · slide page | Same after the title label was removed: the slide, its notes with **z** in bold, "7 of 60", the strip with the slide ringed |
+| Deck · scrubbing the strip | Same: the preview above the finger and the count under it |
+| Area map · clusters | Same: bubbles of 10 and 4 over a real map, the sheet title, count and first group |
+| Area map · place | Same card: name, neighbourhood, note, the time chip, the save chip, "Open in Maps", "Remind me" |
+| Places · world | The header, chips and sheet are the same. The map shows Japan only (confirm 1), so the bubbles read 10 and 4 where the board reads 14 and 2 |
+| Places · near me | Same distances and order for the first four. The count reads "16 places" where the board reads 10 (confirm 2) |
+| Places · empty | Same: "Places you save will show up here." with "Near me" and the "All" chip alone |
+
+### Found by the screen tests (Maestro, Release build)
+
+Eight new flows, 71 to 78: the workout and the recipe (tag `saves`), the deck (`saves`), a slide PDF captured in the app becomes a deck (`capture`), the push-day link pasted in the app becomes a follow-along (`links`), the Area map, Places with "Near me", and Places with nothing saved (`areas`). The whole suite on three simulators: 77 of 78 on the first run, in 21 min 10 s; the one that failed (53) passed on the rerun.
+
+- **A drag on the sheet's header did nothing once its list had been scrolled.** Flow 77 scrolls "All places" to Cambridge and then pulls the sheet down by its header; the sheet stayed up, over the Area chips. At full height a drag was given to the list whenever the list had moved, wherever the finger came down. The header is the sheet's handle: a drag that starts on it now always moves the sheet (`dragIsTheLists` in `src/lib/map-logic.ts`, with a test). The save's own map has had this since M5 and is fixed with it. Checked by hand afterwards on the development build.
+- **Flow 53 looked for the video player on the workout's first page.** The workout now opens as its follow-along, so the flow goes to the article first. Flow 20 had the same change made before the run.
+- **Flow 76 scrolled past the save it was looking for**; the groups are in the order of the saves, and the flow now reads them in that order.
+- **The third row of "Nearest first" is under the tab bar while the sheet is at its lowest height**, where flow 77's own pull had left it. The flow opens the sheet before it reads the distances.
+- **The deck's slide titles are asserted by the picture's label** ("Slide 2 of 60, Why islands?") since the visible label under the slide was removed.
+- **The rest timer and the step timer cannot be watched to zero in a flow** without waiting a minute; the flows check that they start, pause and skip. Both were watched to zero by hand.
+
+### Run on the hosted project with the real models (29 Dec 2026)
+
+As agreed: `supabase db push --remote --dry-run` listed only `m8_heavy_views`, which was then pushed; `capture` and `chat` were deployed (their shared code changed); the workers were deployed with SAM (`sam validate --lint` clean; no new AWS resource, and the ingest function stays at 1024 MB). The first `sam deploy` was refused with the stale-session error of M1 and M5; Perce signed in again with `aws login` and the second went through. Then `node scripts/acceptance-m8.mjs` ran against the hosted project with the real models: two public YouTube shorts that Claude picked (a dumbbell push workout and a recipe), the 60-slide lecture (`fixtures/m8/`), a portrait PDF and a note that names places in three cities, sent the way the app sends them, and removed afterwards.
+
+| Check | Result |
+| --- | --- |
+| A workout video | A follow-along of kind workout: 6 movements in 2 sections, sets and reps on all 6, each with the moment the video shows it, and its article kept for Ask and "Show as…" |
+| A recipe video | A follow-along of kind recipe: 10 ingredients, 7 steps, one of them timed, servings named. A rewrite around a new note kept it a follow-along and kept the one ticked ingredient ticked |
+| The 60-page lecture | A deck with 60 of 60 pages in order, each with its 1600 px picture, its small picture and its notes; 120 JPEGs in storage; a title on every page; 5 key points and 2 actionables; page 1 as the save's thumbnail; no fallback in the log; a rewrite kept the deck and its pages |
+| How long the deck took | 97 s, 95 s and 90 s from the upload to ready, of the 900 s the durable function is given |
+| Whether the notes are about their slides | 53 or 54 of 60 name the lecture's own subjects; 32 pages define a term, each a word from its own note |
+| A PDF that is not slides | Stays an article; no deck stage ran |
+| Places | 5 places, each with its city (Tokyo, Kyoto, Cambridge), readable with their save as Places lists them; a rewrite kept them, and kept the coordinates of the one that had been found |
+| `npm run roundtrip` | Passed against the new workers (3.3 s), dead-letter queue empty |
+| `supabase db advisors --remote` | One warning, not from M8: leaked-password protection is off in Auth (a dashboard setting) |
+
+The script ran three times in a row and passed each time: 42 checks, in 137 s, 129 s and 123 s. Nothing had to be changed after the first hosted run.
+
+Two things the real videos showed that the stand-in does not: **the workout video names no rest**, so its steps have sets and reps and no rest timer (the app then counts the sets and shows no "Rest" card), and **the recipe has one timed step**. Both are what the videos say; the rest timer was exercised on the stand-in reel, whose movements name 60 s.
+
+Not run on hosted: a real Instagram reel (none was named in `SCRIBE_M8_REEL_URL`), the checks that need a second signed-in person (they pass on the local stack and in pgTAP), and anything on a phone. The Release test build and the hand walk used the local stack; I do not type the acceptance account's password into a build that talks to the hosted project.
+
+### Only Perce can check
+
+On his iPhone (this milestone adds native code, `expo-keep-awake`, so it needs a new development build):
+
+1. **A real workout.** Save a push-day video and do it with the phone on the floor: are the sets, reps and rests what the video says, is the rest timer loud enough in the hand (it is a haptic, there is no sound), and does the screen stay on?
+2. **A real recipe**, with wet hands: are the timers on the right steps, and is the one control big enough?
+3. **A real lecture PDF.** Are the notes on each slide what you would have written, and do they define the terms the slide uses? How long does a 60-page deck take to arrive?
+4. **Scrubbing the strip** with a thumb: does it land on the slide you meant?
+5. **"Near me" where you are.** Are the distances right, and does the order match what you know of the neighbourhood? Does the first view of Places show the places you expect (confirm 1)?
+6. **A place's time chip on a YouTube video** should start at the moment; on an Instagram reel it starts at the beginning (known limit).
+7. **VoiceOver** in the player: the set dots, the rest countdown and the timer.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
