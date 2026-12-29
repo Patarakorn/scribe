@@ -1,0 +1,46 @@
+appId: com.percemato.scribe
+name: 102-save-menu-delete-undo
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_BROTH}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_BROTH}
+
+# The "…" menu: what this save offers on the view that is on screen.
+- tapOn:
+    id: more-button
+- assertVisible:
+    id: save-menu
+- assertVisible: 'Open original'
+- assertVisible: 'Add context'
+- assertVisible: 'Edit'
+- assertVisible: 'Delete'
+# Nothing was edited, so there is nothing to rewrite from.
+- assertNotVisible: 'Rewrite from the original'
+- tapOn:
+    id: save-menu-close
+- assertNotVisible:
+    id: save-menu
+
+# Delete takes the save away and goes back to the Area; Undo brings it back.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-delete
+- assertVisible: 'Deleted'
+- assertNotVisible:
+    id: save-${ID_ITEM_BROTH}
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: save-${ID_ITEM_BROTH}
+    timeout: 10000

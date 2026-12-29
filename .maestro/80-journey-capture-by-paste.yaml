@@ -47,7 +47,7 @@ tags:
 - assertVisible: 'Summary'
 # The line written on the review card is on its article, as "Your context".
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - scrollUntilVisible:
     element:
       id: context-card

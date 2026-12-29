@@ -1,0 +1,56 @@
+appId: com.percemato.scribe
+name: 105-edit-mode-transcript
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_HARNESS}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_HARNESS}
+- assertVisible:
+    id: transcript-view
+
+# In edit mode a line of the transcript is a field. Its time stays as it is.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-edit
+- scrollUntilVisible:
+    element:
+      id: edit-line-0
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: edit-line-0
+- tapOn:
+    id: edit-input-line-0
+- inputText: ' Zanzibar.'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Changes saved'
+
+# The corrected line is what the search finds.
+- tapOn:
+    id: transcript-search-input
+- inputText: 'Zanzibar'
+- assertVisible:
+    id: transcript-search-count
+    text: '1 of 1'
+- tapOn:
+    id: transcript-search-clear
+
+# A corrected line is not an edit of Scribe's words, so there is nothing to rewrite from.
+- tapOn:
+    id: more-button
+- assertNotVisible: 'Rewrite from the original'

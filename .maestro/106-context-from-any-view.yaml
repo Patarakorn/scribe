@@ -1,0 +1,68 @@
+appId: com.percemato.scribe
+name: 106-context-from-any-view
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-${ID_ITEM_FILMS}
+- assertVisible:
+    id: list-view
+
+# A save with no note, shown as a list: "…" › Add context opens the note.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-context
+- assertVisible:
+    id: context-note-sheet
+- assertVisible: 'Your context'
+- tapOn:
+    id: context-note-cancel
+- assertNotVisible:
+    id: context-note-sheet
+
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-context
+- tapOn:
+    id: context-note-input
+- inputText: 'For the flight to Tokyo.'
+- tapOn:
+    id: context-note-save
+- extendedWaitUntil:
+    notVisible:
+      id: rewriting
+    timeout: 30000
+
+# The menu now offers to edit the note, and the sheet opens with it.
+- tapOn:
+    id: more-button
+- assertVisible: 'Edit context'
+- tapOn:
+    id: save-menu-context
+- assertVisible:
+    id: context-note-input
+    text: 'For the flight to Tokyo.'
+- tapOn:
+    id: context-note-cancel
+- tapOn:
+    id: save-back
+
+# A photo kept as it is offers a note too.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_SUNSET}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_SUNSET}
+- tapOn:
+    id: more-button
+- assertVisible: 'Add context'
+- tapOn:
+    id: save-menu-close

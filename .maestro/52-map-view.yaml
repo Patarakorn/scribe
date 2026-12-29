@@ -55,13 +55,13 @@ tags:
 - assertVisible: 'A standing soba stall.*'
 - assertVisible: 'Find .* in Maps'
 
-# The article is one tap away, and the map one tap back.
+# The article is its tab on the bar, and the map the tab beside it.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
-    id: headline
+    id: article-view
 - assertVisible: 'Six counters worth the wait in Tokyo'
 - tapOn:
-    id: other-view
+    id: view-tab-map
 - assertVisible:
     id: map-view

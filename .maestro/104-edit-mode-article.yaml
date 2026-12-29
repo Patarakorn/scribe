@@ -1,0 +1,67 @@
+appId: com.percemato.scribe
+name: 104-edit-mode-article
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-${ID_ITEM_TOKYO2}
+- assertVisible:
+    id: article-view
+
+# "…" › Edit turns the summary line and the paragraphs into fields; the bar holds only Done.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-edit
+- assertVisible:
+    id: headline-done
+- assertNotVisible:
+    id: more-button
+- assertVisible:
+    id: edit-dek
+- tapOn:
+    id: edit-block-0
+- tapOn:
+    id: edit-input-block-0
+- inputText: ' Zanzibar counter.'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Changes saved'
+- assertVisible: '.*The reel covers the three things first-timers get wrong. Zanzibar counter.'
+
+# The edit is kept when the article is written again around a changed context note.
+- tapOn:
+    id: context-card
+- tapOn:
+    id: context-input
+- inputText: ' Ana is vegetarian.'
+- tapOn:
+    id: context-save
+- extendedWaitUntil:
+    visible:
+      id: rewriting
+    timeout: 10000
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: rewriting
+    timeout: 30000
+- assertVisible: '.*Zanzibar counter.'
+- assertNotVisible: 'With your note in mind.*'
+
+# "Rewrite from the original" puts Scribe's words back.
+- tapOn:
+    id: more-button
+- assertVisible: 'Rewrite from the original'
+- tapOn:
+    id: save-menu-rewrite
+- extendedWaitUntil:
+    visible: 'With your note in mind: For the January trip. We land at Haneda on the 3rd. Ana is vegetarian.'
+    timeout: 30000
+- assertNotVisible: '.*Zanzibar counter.'
+- tapOn:
+    id: more-button
+- assertNotVisible: 'Rewrite from the original'

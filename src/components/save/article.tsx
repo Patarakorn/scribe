@@ -110,7 +110,7 @@ export function Article({ detail, areas, onOpenOriginal, onOpenSource, onJump, o
   const top = item.type === 'screenshot' || item.type === 'document';
 
   return (
-    <View>
+    <View testID="article-view">
       <Kicker detail={detail} areas={areas} />
       <Headline title={item.title} textStyle={HEADLINE} style={{ marginTop: 10, marginBottom: 12 }} />
       {item.dek ? (

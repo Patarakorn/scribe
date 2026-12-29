@@ -1,0 +1,33 @@
+appId: com.percemato.scribe
+name: 107-fact-in-full-and-emoji
+tags:
+  - profile
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- assertVisible: 'What Scribe knows about you'
+
+# A long fact is shown in full, over as many lines as it needs.
+- tapOn:
+    id: fact-add-input
+- inputText: 'Prefers window seats on long flights and an aisle seat on anything under two hours'
+- tapOn:
+    id: fact-add
+- assertVisible: 'Prefers window seats on long flights and an aisle seat on anything under two hours'
+
+# It is edited where it is, in a field that grows; Return finishes.
+- tapOn:
+    id: fact-input-${ID_FACT_NEIGHBORHOOD}
+- inputText: ', and then by how far each one is to walk from the station'
+- pressKey: Enter
+- assertVisible: 'Wants places grouped by neighborhood, and then by how far each one is to walk from the station'
+
+# A tap on a fact's emoji opens the emoji keyboard, and the emoji that is picked replaces it.
+- tapOn:
+    id: fact-emoji-${ID_FACT_LIFTS}
+# The emoji keyboard is the system's, on a field that is not drawn: the emoji is typed into it.
+- inputText: '🌙'
+- assertVisible:
+    id: fact-emoji-${ID_FACT_LIFTS}
+    text: 'Emoji 🌙'

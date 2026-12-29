@@ -1,0 +1,103 @@
+appId: com.percemato.scribe
+name: 103-headline-in-every-view
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+
+# The list: the headline is pressed, changed, and Done on the bar saves it.
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-${ID_ITEM_FILMS}
+- assertVisible:
+    id: list-view
+- tapOn:
+    id: headline
+- tapOn:
+    id: headline-input
+- inputText: ', ranked'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Headline saved'
+- assertVisible: 'Films Ana recommended, ranked'
+- tapOn:
+    id: save-back
+
+# The event card is headed by the save's own title, and it is changed the same way.
+- tapOn:
+    id: save-${ID_ITEM_CONCERT}
+- assertVisible:
+    id: event-card
+- tapOn:
+    id: event-title
+- tapOn:
+    id: headline-input
+- inputText: ', balcony'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Headline saved'
+- assertVisible: 'Winter concert at Sanders Theatre, balcony'
+- tapOn:
+    id: save-back
+
+# A photo kept as it is.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_SUNSET}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_SUNSET}
+- scrollUntilVisible:
+    element:
+      id: headline
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: headline
+- tapOn:
+    id: headline-input
+- inputText: ', December'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Headline saved'
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# The transcript.
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_HARNESS}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_HARNESS}
+- assertVisible:
+    id: transcript-view
+- tapOn:
+    id: transcript-headline
+- tapOn:
+    id: headline-input
+- inputText: ', in short'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Headline saved'
+- assertVisible: 'What an agent harness actually does, in short'
+# The same title is on the article, and in the Area's list.
+- tapOn:
+    id: view-tab-article
+- assertVisible: 'What an agent harness actually does, in short'
+- tapOn:
+    id: save-back
+- assertVisible: 'What an agent harness actually does, in short.*'

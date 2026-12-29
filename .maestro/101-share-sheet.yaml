@@ -1,0 +1,28 @@
+appId: com.percemato.scribe
+name: 101-share-sheet
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- tapOn:
+    id: save-${ID_ITEM_FILMS}
+
+# Share opens the system share sheet at once, with no menu of Scribe's in between.
+- tapOn:
+    id: share-button
+- assertNotVisible:
+    id: save-menu
+- extendedWaitUntil:
+    visible: 'Copy'
+    timeout: 10000
+# The sheet is the system's: it is closed the way the system offers.
+- tapOn:
+    text: 'Close'
+    optional: true
+- swipe:
+    direction: DOWN
+    optional: true
+- assertVisible:
+    id: list-view

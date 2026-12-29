@@ -1,0 +1,46 @@
+appId: com.percemato.scribe
+name: 109-suggestion-changed-before-add
+tags:
+  - reminders
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- extendedWaitUntil:
+    visible:
+      text: 'Dismiss'
+      index: 0
+    timeout: 15000
+
+# A tap on the suggestion's words opens the reminder sheet filled in with what Scribe suggested.
+# (Which card is first depends on the day, so its words are read from the screen.)
+- tapOn:
+    text: '.* from your .*'
+    index: 0
+- assertVisible: 'Reminder details'
+- assertVisible:
+    id: reminder-save
+    text: 'Add reminder'
+
+# The title is changed, and Add from the sheet makes the suggestion itself the reminder.
+- tapOn:
+    id: reminder-title
+- inputText: ' with Ana'
+- tapOn:
+    id: reminder-save
+- assertVisible: 'Added.*'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+- scrollUntilVisible:
+    element: '.* with Ana.*'
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: reminders-back
+
+# Add and Dismiss on the card are as they were (flow 44).
+- assertVisible:
+    text: 'Add'
+    index: 0

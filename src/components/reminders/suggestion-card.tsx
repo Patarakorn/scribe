@@ -35,9 +35,10 @@ export function SuggestionCard({ card, item, onAdd, onDismiss, onEdit, more, onM
             <Icon name="bell" size={20} color={colors.t2} />
           </View>
         )}
-        <Press onPress={onEdit} disabled={!onEdit} accessibilityRole="button" accessibilityLabel={card.meta ? `${card.text}, ${card.meta}` : card.text} accessibilityHint="Change it before adding" testID={`suggestion-edit-${card.id}`} style={{ flex: 1, minWidth: 0 }}>
+        {/* The words open the reminder sheet (M12). The block takes the touch; the first line is the button a screen reader finds, so both lines are still read as they were. */}
+        <Press onPress={onEdit} disabled={!onEdit} accessible={false} style={{ flex: 1, minWidth: 0 }}>
           {/* Two lines at most, so the card is one height and the lists under it do not move. */}
-          <Text numberOfLines={2} style={{ fontSize: 16, lineHeight: 20.8, fontWeight: '600', color: colors.t1 }}>
+          <Text numberOfLines={2} onPress={onEdit} suppressHighlighting accessibilityRole={onEdit ? 'button' : undefined} accessibilityHint={onEdit ? 'Change it before adding' : undefined} testID={`suggestion-edit-${card.id}`} style={{ fontSize: 16, lineHeight: 20.8, fontWeight: '600', color: colors.t1 }}>
             {card.text}
           </Text>
           {card.meta ? (
