@@ -447,12 +447,18 @@
     },
 
     // OAuth server configuration
+    // On for the `mcp` function (M16): another app signs a person in through Auth's OAuth server
+    // and gets a token that carries `client_id`. The database lets such a token read eight tables
+    // and change nothing (migration m16_mcp).
     "oauth_server": {
       // Enable OAuth server functionality
-      "enabled": false,
-      // Path for OAuth consent flow UI
+      "enabled": true,
+      // Path for OAuth consent flow UI. Auth sends the person to site_url + this path; the page
+      // is the static one in `connect/`, hosted outside the app.
       "authorization_url_path": "/oauth/consent",
       // Allow dynamic client registration
+      // Off: only the apps Perce registers exist. Anyone could otherwise register an app under
+      // any name with their own return address and ask a person to approve it.
       "allow_dynamic_registration": false
     }
   },

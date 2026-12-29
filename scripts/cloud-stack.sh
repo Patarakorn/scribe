@@ -104,6 +104,16 @@ start_servers() {
   grep -q 'local worker: watching' "$STATE/worker.log" || { say 'the local worker did not start:'; tail -20 "$STATE/worker.log" >&2; return 1; }
 }
 
+# Auth reads its settings when its container starts, from the checkout the stack was started in. A checkout that
+# turns on Auth's OAuth server (the MCP function signs people in through it) therefore needs the stack started
+# again from its own config, once; a checkout that leaves it off works with either. Called with the lock held.
+ensure_auth_settings() {
+  awk '/"oauth_server"/{found=1} found && /"enabled"/{print; exit}' "$ROOT/supabase/config.jsonc" | grep -q true || return 0
+  docker inspect supabase_auth_scribe --format '{{json .Config.Env}}' 2>/dev/null | grep -q 'GOTRUE_OAUTH_SERVER_ENABLED=true' && return 0
+  say "starting the stack again from $ROOT: its config turns on Auth's OAuth server"
+  (cd "$ROOT" && supabase stop --no-backup >"$STATE/restart.log" 2>&1 && supabase start -x "$EXCLUDE" >>"$STATE/restart.log" 2>&1) || { tail -20 "$STATE/restart.log" >&2; exit 1; }
+}
+
 with_stack() {
   local mode="$1"
   shift
@@ -113,6 +123,7 @@ with_stack() {
   flock -n 9 || { say 'another checkout has the stack; waiting for it'; flock 9; }
   setup
   stop_servers
+  ensure_auth_settings
   say "database reset to the migrations of $ROOT"
   (cd "$ROOT" && supabase db reset >"$STATE/reset.log" 2>&1) || { say 'the migrations did not apply:'; tail -30 "$STATE/reset.log" >&2; exit 1; }
   if [ "$mode" = run ]; then start_servers || { stop_servers; exit 1; }; fi
