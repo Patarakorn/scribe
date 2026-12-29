@@ -6,6 +6,7 @@ import { shortDate } from './dates.ts';
 import type { ItemType } from './items.ts';
 import { clockLabel } from './links.ts';
 import type { InputPart } from './openai.ts';
+import { knownPlaceLines, type KnownPlace } from './places.ts';
 import { LINKED_CHAT_HEADING, RELATE_EXCERPT_CHARS, type RelateSave } from './relate.ts';
 import type { AreaRef } from './triage.ts';
 
@@ -133,6 +134,8 @@ export type UnderstandInput = {
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. A deck is offered only then. */
   deckPages?: number | null;
+  /** The places the person already has, in the order they are keyed p1, p2 (M11). */
+  places?: readonly Pick<KnownPlace, 'name' | 'neighborhood' | 'city'>[];
 };
 
 const combinedRules = (count: number) => `This save combines ${count} saves the person made about the same thing. The source is each of them in turn, under a line "Source 1 of ${count}." that says what it was. Write one guide from all of them: merge what overlaps, keep every fact, step, name and number that appears in any source, and order it so it reads as one piece and not source by source. Its view is "article". The title names the subject, not the sources. Actionables come from every source, each once.
@@ -219,6 +222,8 @@ blocks: the article, written from the source only. Use "h" for a short section h
 actionables: concrete things the person can do or tick off, each a short phrase. detail: an optional clarifying line. url: only a link that appears in the source. reminder_title: what a reminder for it should say, or null. Empty when there is nothing to do.
 
 places: named real-world places in the source (name, neighborhood, city: the city or town it is in when the source makes that plain, address, note, and at: the time the video names it, copied from that line's [m:ss], or null). Empty when there are none.
+- about: true when the save is about this place or recommends it: somewhere to go, eat, stay or see. false when the place is only named in passing: where the person happened to be, a brand or office in an article about something else, or a place name that shows inside a screenshot of an app, a list or a message that is about something else.
+- same_as: when "Places the person already saved" is given and this is certainly one of those real places (the same business or sight at the same location, even if spelled, shortened or written in another script), its key such as "p3". Otherwise null. A branch elsewhere, or a different place with a similar name, is not the same place.
 
 Times: the source of a video has lines that start with a time in square brackets. Every time you give (in ts, ex, places, chapters, follow_along steps) must be one of those times, written m:ss or h:mm:ss. A source without such lines has no times: give null.
 
@@ -262,6 +267,7 @@ ${input.type === 'recording' ? RECORDING_RULES : ''}${input.digest ? DIGEST_RULE
   }
   if (input.durationSeconds) lines.push(`Length: ${Math.max(1, Math.round(input.durationSeconds / 60))} minutes`);
   if (input.contextNote) lines.push(`The person added this note about the save. Let it steer the title, the emphasis and the Area:\n"""\n${input.contextNote.slice(0, 2000)}\n"""`);
+  if (input.places?.length) lines.push(`Places the person already saved:\n${knownPlaceLines(input.places)}`);
   lines.push(`Source text:\n"""\n${input.rawText.slice(0, 120_000)}\n"""`);
   for (const chat of (input.linkedChats ?? []).slice(0, 3)) {
     const head = `Linked AI chat${chat.date ? `, saved ${chat.date}` : ''}${chat.title ? `: ${chat.title.slice(0, 200)}` : ''}`;

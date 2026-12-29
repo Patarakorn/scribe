@@ -8,6 +8,7 @@ import { FAKE_LECTURE, fakeSlide } from './fake-deck';
 import { FAKE_HARNESS, FAKE_MOBILITY, FAKE_PAGE, FAKE_PUSH_DAY, FAKE_SALMON, FAKE_TOKYO, fakeLinkAreas } from './fake-links';
 import { isLinkType, type ItemType } from './items';
 import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links';
+import { samePlace, type KnownPlace } from './places';
 import { isMarkerLine, lengthLabel } from './recording';
 import { LINKED_CHAT_HEADING, type RelateSave } from './relate';
 import type { AreaRef } from './triage';
@@ -50,6 +51,18 @@ const FIXTURES: Record<string, Fixture> = {
     failsOnce: true,
   },
 };
+/**
+ * M11: a restaurant the stand-in knows by name, in a note or in a picture, so the same place can be
+ * saved twice. The pictures are fixtures/m11/steak-1.jpg, steak-2.jpg and scribe-screenshot.png.
+ */
+export const FAKE_STEAK = { name: 'Ember & Oak Steakhouse', neighborhood: 'Thonglor', city: 'Bangkok', address: null, note: 'Dry-aged ribeye. Book ahead.' };
+const STEAK = /\bember\s*(?:&|and)\s*oak\b/i;
+/** A picture of Scribe itself (a friction log): the restaurant on it is named in passing. */
+const OF_SCRIBE = /^\s*Scribe\b/;
+FIXTURES['1200x1500'] = { area: { ...FUN, confidence: 0.84 }, text: 'Ember & Oak Steakhouse\nThonglor, Bangkok\nDry-aged ribeye for two\nBook a week ahead', title: 'Ember & Oak Steakhouse in Thonglor', dek: 'Dry-aged ribeye for two. Book a week ahead.', kicker: 'Restaurant' };
+FIXTURES['1200x1600'] = { area: { ...FUN, confidence: 0.84 }, text: 'Back at Ember and Oak\nSukhumvit 55, Thonglor\nThe ribeye again, and the creamed spinach', title: 'Back at Ember and Oak', dek: 'The ribeye again, and the creamed spinach.', kicker: 'Restaurant' };
+FIXTURES['1200x2600'] = { area: { ...FUN, confidence: 0.8 }, text: 'Scribe\nApp Notes\nEmber & Oak Steakhouse\nThonglor\nThe pin for this place shows twice on the map.', title: 'The steakhouse pin shows twice', dek: 'A note about Scribe’s map.', kicker: 'App note' };
+
 /** The concert flyer: fixtures/m2/flyer.jpg. */
 const FLYER: Fixture = {
   area: { ...FUN, confidence: 0.85 },
@@ -166,20 +179,38 @@ export type FakeUnderstandInput = {
   combined?: number;
   /** A PDF whose pages are slides: how many. */
   deckPages?: number | null;
+  /** The places the person already has, in the order the model is shown them (p1, p2). */
+  places?: readonly Pick<KnownPlace, 'name' | 'neighborhood' | 'city'>[];
 };
 
 const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: null, thread: null, event: null, transcript: null, follow_along: null, deck: null, kicker: null, dek: null };
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = withGoals(understandAnswer(input) as Answer, input);
+  const answer = withPlaces(withGoals(understandAnswer(input) as Answer, input), input);
   if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
   const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
   return { ...answer, blocks: [...(note ? [block('p', `With your note in mind: ${note}`)] : []), ...answer.blocks, ...chats] };
 }
 
-type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown };
+type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown; places?: unknown[] };
+
+/**
+ * Places, as the real model answers them (M11): the restaurant is read wherever its name is, every
+ * place says whether the save is about it (not when the picture is of Scribe itself), and a place
+ * the person already has is named by its key.
+ */
+function withPlaces(answer: Answer, input: FakeUnderstandInput): Answer {
+  const found = (answer.places ?? []) as { name: string; neighborhood: string | null; city?: string | null }[];
+  const steak = STEAK.test(input.rawText) && !found.some((place) => STEAK.test(place.name)) ? [{ ...FAKE_STEAK, at: null }] : [];
+  const passing = OF_SCRIBE.test(input.rawText);
+  const places = [...found, ...steak].map((place) => {
+    const twin = (input.places ?? []).findIndex((known) => samePlace(known, place));
+    return { ...place, about: !(passing && STEAK.test(place.name)), same_as: twin >= 0 ? `p${twin + 1}` : null };
+  });
+  return { ...answer, places };
+}
 
 /** What a linked chat adds: the first thing the assistant said, or the chat's first line. */
 function chatSettled(text: string): string {

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FAKE_STEAK, fakeExtract, fakeTriageRaw, fakeUnderstandRaw } from '../src/fake-ai';
-import { knownPlaceForKey, knownPlaceLines, knownPlaces, MAX_KNOWN_PLACES, mergePlan, placeLocation, placeNameKey, placeWhereKey, samePlace, type PlaceRow } from '../src/places';
+import { knownPlaceForKey, knownPlaceLines, knownPlaces, MAX_KNOWN_PLACES, mergePlan, placeLocation, placeNameKey, placeWhereKey, samePlace, type StoredPlace } from '../src/places';
 import { understandPrompt } from '../src/prompts';
 import { normalizeUnderstand, UNDERSTAND_JSON_SCHEMA, type UnderstandContext } from '../src/understand';
 
@@ -37,7 +37,7 @@ const answer = (places: unknown[]) => ({
   follow_along: null,
   deck: null,
 });
-const row = (n: number, over: Partial<PlaceRow> = {}): PlaceRow => ({
+const row = (n: number, over: Partial<StoredPlace> = {}): StoredPlace => ({
   id: id(n),
   item_id: id(1),
   merge_id: id(n),
@@ -98,7 +98,7 @@ describe('two rows are the same place', () => {
 describe('the places the model is told about', () => {
   it('are one line each, keyed p1, p2, with the neighbourhood and the city', () => {
     expect(knownPlaceLines(known)).toBe('p1: Ember & Oak Steakhouse · Thonglor · Bangkok\np2: Sushi Nami · Yurakucho, under the tracks · Tokyo');
-    expect(knownPlaceLines([{ merge_id: id(1), name: 'Sanders Theatre', neighborhood: null, city: null }])).toBe('p1: Sanders Theatre');
+    expect(knownPlaceLines([{ name: 'Sanders Theatre', neighborhood: null, city: null }])).toBe('p1: Sanders Theatre');
   });
 
   it('are found again by their key, whatever its case', () => {
@@ -180,8 +180,9 @@ describe('the answer’s places', () => {
   });
 
   it('never store the model’s own words about and same_as', () => {
-    const [kept] = normalizeUnderstand(answer([place()]), context())!.places;
-    expect(Object.keys(kept).sort()).toEqual(['address', 'city', 'merge_id', 'name', 'neighborhood', 'note', 't_seconds']);
+    const [own, joined] = normalizeUnderstand(answer([place({ name: 'Gyukatsu Ichi' }), place({ same_as: 'p1' })]), context())!.places;
+    expect(Object.keys(own).sort()).toEqual(['address', 'city', 'name', 'neighborhood', 'note', 't_seconds']);
+    expect(Object.keys(joined).sort()).toEqual(['address', 'city', 'merge_id', 'name', 'neighborhood', 'note', 't_seconds']);
   });
 
   it('keep a place that does not say whether the save is about it', () => {
@@ -191,23 +192,23 @@ describe('the answer’s places', () => {
 
   it('name the place the person already has, by its key', () => {
     const result = normalizeUnderstand(answer([place({ same_as: 'p1' }), place({ name: 'Gyukatsu Ichi', neighborhood: 'Shibuya', city: 'Tokyo' })]), context());
-    expect(result?.places.map((entry) => entry.merge_id)).toEqual([id(7), null]);
+    expect(result?.places.map((entry) => entry.merge_id ?? null)).toEqual([id(7), null]);
   });
 
   it('ignore a key that names no place, and any key when the person has no places', () => {
-    expect(normalizeUnderstand(answer([place({ same_as: 'p9' })]), context())?.places[0].merge_id).toBeNull();
-    expect(normalizeUnderstand(answer([place({ same_as: 'p1' })]), context({ places: undefined }))?.places[0].merge_id).toBeNull();
+    expect(normalizeUnderstand(answer([place({ same_as: 'p9' })]), context())?.places[0].merge_id ?? null).toBeNull();
+    expect(normalizeUnderstand(answer([place({ same_as: 'p1' })]), context({ places: undefined }))?.places[0].merge_id ?? null).toBeNull();
   });
 
   it('do not join a place to one in another city', () => {
-    expect(normalizeUnderstand(answer([place({ same_as: 'p2' })]), context())?.places[0].merge_id).toBeNull();
+    expect(normalizeUnderstand(answer([place({ same_as: 'p2' })]), context())?.places[0].merge_id ?? null).toBeNull();
     // A city only one of them names is no reason to keep them apart.
     expect(normalizeUnderstand(answer([place({ same_as: 'p1', city: null })]), context())?.places[0].merge_id).toBe(id(7));
   });
 
   it('join only the first of two places that claim the same one', () => {
     const result = normalizeUnderstand(answer([place({ same_as: 'p1' }), place({ name: 'Ember & Oak Rooftop', same_as: 'p1' })]), context());
-    expect(result?.places.map((entry) => entry.merge_id)).toEqual([id(7), null]);
+    expect(result?.places.map((entry) => entry.merge_id ?? null)).toEqual([id(7), null]);
   });
 
   it('do not count a passing mention towards a map', () => {
@@ -321,6 +322,6 @@ describe('the clean-up of places saved before M11', () => {
   it('is done after one run', () => {
     const rows = [row(1, { lat: 13.73, lng: 100.58, geocode_status: 'found' }), row(2), row(3)];
     const after = rows.map((entry) => ({ ...entry, ...(mergePlan(rows)[0].changes.find((change) => change.id === entry.id)?.patch ?? {}) }));
-    expect(mergePlan(after as PlaceRow[])).toEqual([]);
+    expect(mergePlan(after as StoredPlace[])).toEqual([]);
   });
 });

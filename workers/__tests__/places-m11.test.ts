@@ -257,7 +257,7 @@ describe('understand again: places the person edited', () => {
   });
 
   it('do not stop another save’s places being written', async () => {
-    const t = setup({ places: [place('p-steak', { merge_id: MERGE, name: 'The steak place', user_edited: true })] });
+    const t = setup({ places: [place('p-steak', { merge_id: MERGE, lat: 13.74, lng: 100.59, geocode_status: 'found', user_edited: true })] });
     await understand(job, t.deps);
     expect(t.mine()).toHaveLength(1);
     expect(t.mine()[0].merge_id).toBe(MERGE);
