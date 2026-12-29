@@ -4,6 +4,7 @@
     "jsr:@std/assert@1.0.19": "1.0.19",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "npm:@ai-sdk/openai@4.0.144": "4.0.144_zod@4.6.7",
+    "npm:@modelcontextprotocol/server@2.6.0": "2.6.0",
     "npm:ai@7.1.20": "7.1.20_zod@4.6.7",
     "npm:aws4fetch@1.0.20": "1.0.20",
     "npm:zod@4.6.7": "4.6.7"
@@ -52,6 +53,23 @@
       "dependencies": [
         "json-schema"
       ]
+    },
+    "@modelcontextprotocol/core@2.6.0": {
+      "integrity": "sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==",
+      "dependencies": [
+        "zod"
+      ]
+    },
+    "@modelcontextprotocol/server@2.6.0": {
+      "integrity": "sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==",
+      "dependencies": [
+        "@modelcontextprotocol/core",
+        "@opentelemetry/api",
+        "zod"
+      ]
+    },
+    "@opentelemetry/api@1.9.1": {
+      "integrity": "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="
     },
     "@standard-schema/spec@1.1.0": {
       "integrity": "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="
@@ -197,6 +215,7 @@
     "dependencies": [
       "jsr:@std/assert@1.0.19",
       "npm:@ai-sdk/openai@4.0.144",
+      "npm:@modelcontextprotocol/server@2.6.0",
       "npm:ai@7.1.20",
       "npm:zod@4.6.7"
     ]

@@ -100,7 +100,15 @@ Deno.test('mcp: the local stack answers with the address it is reached at, and o
   assertEquals((await reached.json()).resource, LOCAL_RESOURCE);
   const other = await handleMcp(request('/.well-known/oauth-protected-resource', { method: 'GET', headers: { ...FORWARDED, 'x-forwarded-host': 'localhost', 'x-forwarded-port': '8000' } }), b.deps);
   assertEquals((await other.json()).authorization_servers, ['http://localhost:8000/auth/v1']);
-  for (const forged of [{ 'x-forwarded-host': 'evil.example' }, { 'x-forwarded-host': '127.0.0.1', 'x-forwarded-port': '54321/evil' }, { 'x-forwarded-host': '127.0.0.1@evil.example' }, {}]) {
+  const forgeries: Record<string, string>[] = [
+    { 'x-forwarded-proto': 'http', 'x-forwarded-host': 'evil.example' },
+    { 'x-forwarded-proto': 'http', 'x-forwarded-host': '127.0.0.1', 'x-forwarded-port': '54321/evil' },
+    { 'x-forwarded-proto': 'http', 'x-forwarded-host': '127.0.0.1@evil.example' },
+    { 'x-forwarded-proto': 'javascript', 'x-forwarded-host': '127.0.0.1' },
+    { 'x-forwarded-proto': 'http', 'x-forwarded-host': 'kong', 'x-forwarded-port': '8000' },
+    {},
+  ];
+  for (const forged of forgeries) {
     const response = await handleMcp(request('/.well-known/oauth-protected-resource', { method: 'GET', headers: forged }), b.deps);
     assertEquals((await response.json()).resource, LOCAL_RESOURCE);
   }
@@ -518,11 +526,16 @@ Deno.test('mcp: no result holds a file, a path to one, coordinates, or anything 
 
 Deno.test('mcp: the server key is used for the counter and for nothing else', async () => {
   const b = backend({ env: HOSTED_ENV });
-  const hosted = (method: string, params?: Record<string, unknown>) => handleMcp(rpc(method, params, b.tokens.a, '2025', { base: HOSTED_URL }), b.deps);
+  // An answer is a stream: the work is done when it has been read to the end.
+  const hosted = async (method: string, params?: Record<string, unknown>) => {
+    const response = await handleMcp(rpc(method, params, b.tokens.a, '2025', { base: HOSTED_URL }), b.deps);
+    await response.text();
+    return response.status;
+  };
   await hosted('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
   await hosted('tools/list');
   for (const [name, args] of [['search_saves', { query: 'where to eat in Tokyo' }], ['get_item', { ids: [TOKYO1, SECRET] }], ['list_areas', {}], ['list_reminders', {}]] as const) {
-    assertEquals((await hosted('tools/call', { name, arguments: args })).status, 200);
+    assertEquals(await hosted('tools/call', { name, arguments: args }), 200);
   }
   const withServerKey = b.calls.filter((entry) => [...entry.request.headers.values()].some((value) => value.includes(SECRET_KEY)));
   assertEquals(withServerKey.length, 4);
@@ -615,7 +628,7 @@ Deno.test('mcp: a log line holds who asked, which tool and how it went; never a 
   const save = b.tables.items.find((item) => item.id === TOKYO1)!;
   Object.assign(save, { title: 'SAVE-MARKER title', dek: 'SAVE-MARKER dek', about: 'eat Tokyo QUESTION-MARKER', raw_text: 'SAVE-MARKER body' });
   b.tables.areas.find((area) => area.id === TRAVEL)!.name = 'SAVE-MARKER Area';
-  const hosted = (method: string, params?: Record<string, unknown>, token = b.tokens.a) => handleMcp(rpc(method, params, token, '2025', { base: HOSTED_URL }), b.deps);
+  const hosted = async (method: string, params?: Record<string, unknown>, token = b.tokens.a) => void (await (await handleMcp(rpc(method, params, token, '2025', { base: HOSTED_URL }), b.deps)).text());
 
   const { output } = await withConsole(async () => {
     await hosted('tools/list');
@@ -626,7 +639,7 @@ Deno.test('mcp: a log line holds who asked, which tool and how it went; never a 
     await hosted('tools/call', { name: 'get_item', arguments: { ids: ['QUESTION-MARKER'] } });
     await hosted('tools/call', { name: 'QUESTION-MARKER', arguments: {} });
     await hosted('tools/list', undefined, oauthToken(USER_A, { exp: 1 }, `${HOSTED_URL}/auth/v1`));
-    await handleMcp(request('', { token: b.tokens.a, base: HOSTED_URL, raw: '{"jsonrpc": QUESTION-MARKER' }), b.deps);
+    await (await handleMcp(request('', { token: b.tokens.a, base: HOSTED_URL, raw: '{"jsonrpc": QUESTION-MARKER' }), b.deps)).text();
     b.state.failing = () => true;
     await hosted('tools/call', { name: 'search_saves', arguments: { query: 'eat Tokyo QUESTION-MARKER' } });
   });

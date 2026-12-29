@@ -467,10 +467,13 @@
   // platform's JWT check is turned off for it. It rejects every other caller.
   // capture keeps the platform's JWT check on, and then asks Auth who the caller is: the check
   // alone also lets a project key through, and a key is not a person.
+  // mcp has the platform's check off because an app that has no token yet must be able to read
+  // where to sign in (the 401 and the metadata it points to). It asks Auth about every token.
   "functions": {
     "pipeline-ping": { "verify_jwt": false },
     "capture": { "verify_jwt": true },
-    "account": { "verify_jwt": true }
+    "account": { "verify_jwt": true },
+    "mcp": { "verify_jwt": false }
   },
 
   "edge_runtime": {

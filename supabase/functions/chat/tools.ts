@@ -8,6 +8,7 @@
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 
+import { type Area, number, openRemindersPath, readSaves, type Save, text, UUID } from '../_shared/library.ts';
 import type { Rest, Row } from '../_shared/rest.ts';
 import {
   type AreaTag,
@@ -36,7 +37,9 @@ import { type FakeToolResult, fakeWebSources } from '../_shared/shared/fake-ai.t
 import { type ItemType, typeLabel } from '../_shared/shared/items.ts';
 import { buildRule, weekdayOf } from '../_shared/shared/reminders.ts';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The reading itself is shared with the `mcp` function: ../_shared/library.ts.
+export type { Area, Save };
+
 const Uuid = z.string().regex(UUID);
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -65,7 +68,6 @@ function repeatFrom(repeat: z.infer<typeof RepeatInput>, day: string): { rule: s
 
 const SEARCH_HITS = 8;
 const READ_AT_ONCE = 6;
-const READ_CHARS = 6000;
 const NEARBY_RADIUS_M = 50_000;
 const NEARBY_ROWS = 10;
 /** With nothing saved within reach, this many of the closest places are named instead. */
@@ -92,30 +94,6 @@ export type Outcome = {
   /** What follows is general knowledge. */
   beyond?: boolean;
   web?: WebSource[];
-};
-
-export type Area = { id: string; name: string; emoji: string };
-
-/** `lost`: looked for and not found, so it has no pin. */
-type Place = { id: string; name: string; neighborhood: string | null; note: string | null; lat: number | null; lng: number | null; lost: boolean };
-export type Save = {
-  id: string;
-  type: string;
-  title: string;
-  dek: string | null;
-  view: string | null;
-  captured_at: string;
-  source_url: string | null;
-  thumb_path: string | null;
-  duration_seconds: number | null;
-  area_ids: string[];
-  areas: string[];
-  /** The same Areas as their chips read: emoji and name. */
-  area_tags: { name: string; emoji: string }[];
-  places: Place[];
-  list: { id: string; text: string; done: boolean }[];
-  /** Only read when the model asks for the save's content. */
-  body?: { text: string; marks: { time: number; label: string }[]; note: string | null };
 };
 
 export type ToolContext = {
@@ -150,38 +128,6 @@ export type ToolRun = {
 
 export const newRun = (): ToolRun => ({ outcomes: new Map(), results: [], read: new Map(), nearby: [], saves: new Map(), library: null });
 
-const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
-const number = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-const list = (ids: readonly string[]) => `in.(${ids.join(',')})`;
-
-/** An article as plain reading text: paragraphs, numbered places, timestamps and exercises in order. */
-function articleText(article: unknown, raw: string | null): string {
-  const blocks = Array.isArray((article as { blocks?: unknown } | null)?.blocks) ? ((article as { blocks: Row[] }).blocks) : [];
-  const lines = blocks
-    .map((block) => {
-      switch (block.type) {
-        case 'p':
-        case 'h':
-          return text(block.text);
-        case 'q':
-          return text(block.text) ? `“${block.text}”${text(block.attribution) ? ` (${block.attribution})` : ''}` : null;
-        case 'place':
-          return `${block.number}. ${block.name}${text(block.neighborhood) ? ` (${block.neighborhood})` : ''}${text(block.text) ? `: ${block.text}` : ''}`;
-        case 'ts':
-          return `[${block.at}] ${block.title}${text(block.text) ? `: ${block.text}` : ''}`;
-        case 'ex':
-          return [text(block.name), text(block.sets), text(block.cue), text(block.at) ? `[${block.at}]` : null].filter(Boolean).join(', ');
-        case 'img':
-          return text(block.caption);
-        default:
-          return null;
-      }
-    })
-    .filter(Boolean);
-  const body = lines.length > 0 ? lines.join('\n') : (raw ?? '');
-  return body.length > READ_CHARS ? `${body.slice(0, READ_CHARS)}…` : body;
-}
-
 export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
   const { user } = context;
   const areaById = new Map(context.areas.map((area) => [area.id, area]));
@@ -191,44 +137,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     const wanted = [...new Set(ids.filter((id) => UUID.test(id)))].map((id) => id.toLowerCase());
     const missing = wanted.filter((id) => !run.saves.has(id) || (withBody && !run.saves.get(id)!.body));
     if (missing.length > 0) {
-      const columns = `id,type,title,dek,view,captured_at,source_url,thumb_path,duration_seconds${withBody ? ',article,raw_text,context_note' : ''}`;
-      const [items, links, places, actionables] = await Promise.all([
-        user.select(`items?id=${list(missing)}&status=eq.ready&deleted_at=is.null&select=${columns}`),
-        user.select(`item_areas?item_id=${list(missing)}&select=item_id,area_id`),
-        user.select(`places?item_id=${list(missing)}&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
-        user.select(`actionables?item_id=${list(missing)}&select=id,item_id,ord,text,done&order=ord.asc`),
-      ]);
-      for (const item of items.rows) {
-        const id = String(item.id);
-        const areaIds = links.rows.filter((link) => link.item_id === id && areaById.has(String(link.area_id))).map((link) => String(link.area_id));
-        const save: Save = {
-          id,
-          type: String(item.type),
-          title: text(item.title) ?? 'Untitled',
-          dek: text(item.dek),
-          view: text(item.view),
-          captured_at: String(item.captured_at),
-          source_url: text(item.source_url),
-          thumb_path: text(item.thumb_path),
-          duration_seconds: number(item.duration_seconds),
-          area_ids: areaIds,
-          areas: areaIds.map((areaId) => areaById.get(areaId)!.name),
-          area_tags: areaIds.map((areaId) => ({ name: areaById.get(areaId)!.name, emoji: areaById.get(areaId)!.emoji })),
-          places: places.rows
-            .filter((place) => place.item_id === id)
-            .map((place) => ({ id: String(place.id), name: String(place.name), neighborhood: text(place.neighborhood), note: text(place.note), lat: number(place.lat), lng: number(place.lng), lost: place.geocode_status === 'not_found' })),
-          list: actionables.rows.filter((row) => row.item_id === id).map((row) => ({ id: String(row.id), text: String(row.text), done: row.done === true })),
-        };
-        if (withBody) {
-          const marks = (item.article as { marks?: unknown } | null)?.marks;
-          save.body = {
-            text: articleText(item.article, text(item.raw_text)),
-            marks: Array.isArray(marks) ? (marks as { time: number; label: string }[]).filter((mark) => typeof mark?.time === 'number') : [],
-            note: text(item.context_note),
-          };
-        }
-        run.saves.set(id, save);
-      }
+      for (const save of await readSaves(user, missing, areaById, withBody)) run.saves.set(save.id, save);
     }
     return wanted.map((id) => run.saves.get(id)).filter((save): save is Save => save !== undefined && matchesFilters(save, context.filters));
   }
@@ -407,7 +316,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     ),
 
     list_reminders: define('list_reminders', 'The reminders the person has open, soonest first.', z.object({}), async (input) => {
-      const found = await user.select('reminders?status=eq.open&deleted_at=is.null&select=id,title,due_date,due_time,repeat_rule,source_item_id&order=due_date.asc&limit=20');
+      const found = await user.select(openRemindersPath());
       const output = { reminders: found.rows.map((row) => ({ id: row.id, title: row.title, due_date: row.due_date, due_time: text(row.due_time)?.slice(0, 5) ?? null, repeat_rule: text(row.repeat_rule) ?? null })) };
       return { output, outcome: { steps: stepsFor('list_reminders', input, output), found: found.rows.length > 0 } };
     }),
