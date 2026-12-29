@@ -5,10 +5,12 @@ import { Text, TextInput, View } from 'react-native';
 import { Press } from '@/components/press';
 import { Actionables } from '@/components/save/actionables';
 import { Blocks } from '@/components/save/blocks';
+import { Headline, Words } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Original } from '@/components/save/original';
 import { focusPosition, Label, Picture } from '@/components/save/parts';
 import { serif } from '@/lib/fonts';
+import { draftKey } from '@/lib/edit-logic';
 import type { AreaRow } from '@/lib/library-logic';
 import { rewriteContext } from '@/lib/save';
 import { kickerLine, type SaveDetail } from '@/lib/save-logic';
@@ -17,7 +19,7 @@ import { useToast } from '@/providers/toast';
 
 export const ARTICLE_SIDE = 24;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const HEADLINE = { fontFamily: serif.medium, fontSize: 35, lineHeight: 37.8, letterSpacing: -0.42 } as const;
+const HEADLINE = { fontSize: 35, lineHeight: 37.8, letterSpacing: -0.42 } as const;
 
 /** The small line over every opened save: its Areas, what it is, and when it was saved. */
 export function Kicker({ detail, areas }: { detail: SaveDetail; areas: readonly AreaRow[] }) {
@@ -86,9 +88,6 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
 type ArticleProps = {
   detail: SaveDetail;
   areas: readonly AreaRow[];
-  /** The headline as it is being typed, or null when it is not being edited. */
-  headlineDraft: string | null;
-  onHeadline: (draft: string) => void;
   onOpenOriginal: () => void;
   /** One source of a combined guide was tapped in the pager. */
   onOpenSource?: (itemId: string) => void;
@@ -102,7 +101,7 @@ type ArticleProps = {
  * A save as an article (PRD 6.5): kicker, headline, dek, the person's context, the picture, the
  * body, then what was saved, what to do about it, what sits beside it and where it is filed.
  */
-export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOriginal, onOpenSource, onJump, onOriginalLayout }: ArticleProps) {
+export function Article({ detail, areas, onOpenOriginal, onOpenSource, onJump, onOriginalLayout }: ArticleProps) {
   const { colors } = useTheme();
   const [editingList, setEditingList] = useState(false);
   const { item } = detail;
@@ -113,29 +112,11 @@ export function Article({ detail, areas, headlineDraft, onHeadline, onOpenOrigin
   return (
     <View>
       <Kicker detail={detail} areas={areas} />
-      {headlineDraft === null ? (
-        <Press onPress={() => onHeadline(item.title ?? '')} accessibilityRole="header" accessibilityLabel={item.title ?? ''} accessibilityHint="Edit the headline" testID="headline" style={{ marginTop: 10, marginBottom: 12 }}>
-          <Text style={[HEADLINE, { color: colors.t1 }]}>{item.title}</Text>
-        </Press>
-      ) : (
-        <TextInput
-          value={headlineDraft}
-          onChangeText={(text) => onHeadline(text.replace(/\n/g, ' '))}
-          multiline
-          autoFocus
-          submitBehavior="blurAndSubmit"
-          returnKeyType="done"
-          selectionColor={colors.accent}
-          keyboardAppearance="dark"
-          accessibilityLabel="Headline"
-          testID="headline-input"
-          style={[HEADLINE, { color: colors.t1, backgroundColor: colors.s1, borderRadius: 12, borderCurve: 'continuous', padding: 8, marginTop: 2, marginBottom: 4, marginHorizontal: -8, minHeight: 37.8 * 3 + 16, textAlignVertical: 'top' }]}
-        />
-      )}
+      <Headline title={item.title} textStyle={HEADLINE} style={{ marginTop: 10, marginBottom: 12 }} />
       {item.dek ? (
-        <Text selectable style={{ fontFamily: serif.regular, fontSize: 20, lineHeight: 27.6, color: colors.t2, marginBottom: 14 }}>
-          {item.dek}
-        </Text>
+        <View style={{ marginBottom: 14 }}>
+          <Words part={draftKey('dek', 0)} text={item.dek} name="Summary line" style={{ fontFamily: serif.regular, fontSize: 20, lineHeight: 27.6, color: colors.t2 }} />
+        </View>
       ) : null}
       <Text style={{ fontSize: 13, color: colors.t3, marginBottom: 22 }}>{saveSourceLine(detail)}</Text>
       {item.context_note ? <ContextCard detail={detail} /> : null}

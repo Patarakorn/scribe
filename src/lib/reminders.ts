@@ -9,7 +9,7 @@ import { callCapture } from '@/lib/capture-api';
 import { saveKey } from '@/lib/library';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
-import type { ReminderPayload } from '@/lib/reminder-sheet-logic';
+import { reminderFields, type ReminderPayload } from '@/lib/reminder-sheet-logic';
 import { completeRow, createRow, patchRow, removeRow, reopenRow, undoComplete } from '@/lib/reminders-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -105,13 +105,7 @@ async function attempt(userId: string, next: (rows: ReminderRow[]) => ReminderRo
   return ok;
 }
 
-const fields = (payload: ReminderPayload) => ({
-  title: payload.title,
-  due_date: payload.due_date,
-  due_time: payload.due_time,
-  repeat_rule: payload.repeat_rule,
-  flagged: payload.flagged,
-});
+const fields = reminderFields;
 
 /** Puts the reminder in exactly these Areas. */
 async function fileReminder(userId: string, id: string, areaIds: readonly string[]): Promise<boolean> {

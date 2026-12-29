@@ -1,0 +1,78 @@
+// The bar on an opened save (M12): its view tabs, what choosing one does, what the "…" menu
+// offers, what Share hands over, and when a headline is saved. Pure, so it is tested without a phone.
+import type { IconName } from '@/components/icon';
+import { canEdit } from '@/lib/edit-logic';
+import { asksContext } from '@/lib/review-logic';
+import { availableViews, openView, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
+
+export const VIEW_ICONS: Record<SaveView, IconName> = { article: 'doc', list: 'list', thread: 'chat', event: 'calendar', media_only: 'photo', transcript: 'note', map: 'map', follow_along: 'steps', deck: 'slides' };
+
+/** This many tabs sit beside the three buttons on the narrowest phone. More than that scroll sideways. */
+export const TABS_THAT_FIT = 3;
+
+export type BarTab = { view: SaveView; label: string; icon: IconName; selected: boolean };
+
+/** One tab for each view the save has, in the order `availableViews` lists them. A save with one view has none. */
+export function barTabs(views: readonly SaveView[], shown: SaveView): { tabs: BarTab[]; scrolls: boolean } {
+  if (views.length < 2) return { tabs: [], scrolls: false };
+  return { tabs: views.map((view) => ({ view, label: viewLabel(view), icon: VIEW_ICONS[view], selected: view === shown })), scrolls: views.length > TABS_THAT_FIT };
+}
+
+/** The view on screen: the tab chosen on this visit when the save can show it, else the view it opens in. */
+export function shownView(detail: SaveDetail, override: SaveView | null): SaveView {
+  return override && availableViews(detail).includes(override) ? override : openView(detail);
+}
+
+/** What a change of view does: `override` is the view for this visit, `write` the view to store (with its correction), or null to store nothing. */
+export type ViewChange = { override: SaveView | null; write: SaveView | null };
+
+/** A tab is for this visit only. Nothing is stored and nothing is learned from it. */
+export const chooseTab = (view: SaveView): ViewChange => ({ override: view, write: null });
+
+/** "Make this the default": the one thing that stores the view the save opens in. */
+export function makeDefault(detail: SaveDetail, shown: SaveView): ViewChange {
+  const stores = availableViews(detail).includes(shown) && shown !== openView(detail);
+  return { override: null, write: stores ? shown : null };
+}
+
+// ---------------------------------------------------------------- the "…" menu
+
+export type MenuId = 'original' | 'context' | 'edit' | 'default' | 'rewrite' | 'delete';
+export type MenuEntry = { id: MenuId; label: string; icon: IconName; destructive?: boolean };
+
+type MenuRule = { id: MenuId; icon: IconName; destructive?: boolean; label: (detail: SaveDetail) => string; offered: (detail: SaveDetail, shown: SaveView) => boolean };
+
+/** A save whose words can be changed now: read, and not being written again. */
+const settled = (detail: SaveDetail) => detail.item.status === 'ready' && !detail.item.rewriting;
+
+/**
+ * Every entry of the "…" menu, in the order it is shown. To add one, add a line here and its
+ * action in `SaveMenu`'s caller (`save-screen.tsx`).
+ */
+export const MENU: readonly MenuRule[] = [
+  { id: 'original', icon: 'out', label: () => 'Open original', offered: () => true },
+  // A typed note, a chat and a recording are already the person's own words, so no note is asked for; one that is there can still be changed.
+  { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail) => settled(detail) && (asksContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
+  { id: 'edit', icon: 'pencil', label: () => 'Edit', offered: (detail, shown) => canEdit(detail, shown) },
+  { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null },
+  { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail) => settled(detail) && detail.item.text_edited },
+  { id: 'delete', icon: 'trash', destructive: true, label: () => 'Delete', offered: () => true },
+];
+
+/** The entries this save offers on the view that is on screen. */
+export function menuEntries(detail: SaveDetail, shown: SaveView): MenuEntry[] {
+  return MENU.filter((rule) => rule.offered(detail, shown)).map((rule) => ({ id: rule.id, label: rule.label(detail), icon: rule.icon, ...(rule.destructive ? { destructive: true } : {}) }));
+}
+
+// ---------------------------------------------------------------- share and the headline
+
+/** What Share hands to the system: the headline, the summary line and the link, a blank line between. */
+export function shareMessage(item: { title: string | null; dek: string | null; source_url: string | null }): string {
+  return [item.title, item.dek, item.source_url].filter(Boolean).join('\n\n');
+}
+
+/** The headline to save, as one line, or null when it was emptied or not changed. */
+export function headlineChange(current: string | null, draft: string): string | null {
+  const clean = draft.replace(/\s+/g, ' ').trim();
+  return clean && clean !== (current ?? '').replace(/\s+/g, ' ').trim() ? clean : null;
+}

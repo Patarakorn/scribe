@@ -125,7 +125,8 @@ describe('the save on the phone after Done', () => {
   it('holds the new line where the transcript is read from', () => {
     const after = withEdits(video(), { lines: [{ index: 2, text: 'Today is Kruskal’s algorithm.' }] });
     expect(transcriptLines(after.item.raw_text).map((line) => line.text)).toEqual(['Welcome to the lecture.', gapLine(75), 'Today is Kruskal’s algorithm.']);
-    expect(after.item.text_edited).toBe(true);
+    // The mark is for the summary line and the article: a rewrite never writes the transcript, so a corrected line needs none.
+    expect(after.item.text_edited).toBe(false);
   });
 
   it('is the same save when the edit changes nothing', () => {

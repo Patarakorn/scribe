@@ -1,10 +1,12 @@
-import type { RewriteResponse } from '@scribe/shared/capture';
+import type { EditResponse, RewriteResponse } from '@scribe/shared/capture';
+import type { TextEdits } from '@scribe/shared/edits';
 import { dayBefore } from '@scribe/shared/reminder-labels';
 import type { EventData } from '@scribe/shared/understand';
 import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
+import { withEdits } from '@/lib/edit-logic';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
@@ -33,7 +35,7 @@ import { supabase } from '@/lib/supabase';
 // A change shows at once and goes back if the server refuses it.
 
 const SAVE_COLUMNS =
-  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
+  'id,type,status,title,title_edited,text_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
 const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
 const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds';
@@ -204,6 +206,30 @@ export async function rewriteContext(itemId: string, note: string): Promise<bool
     if (sent.data.status === 'saved') change(itemId, withItem({ rewriting: false }));
     return true;
   });
+}
+
+/**
+ * Edit mode's Done (M12): the words the person changed are stored and chunked again, so Ask
+ * finds them. The server applies the edit with the same code that shows it here at once. A
+ * changed summary line or article is the person's from then on, through later rewrites.
+ */
+export async function saveEdits(userId: string, itemId: string, edits: TextEdits): Promise<boolean> {
+  const before = read(itemId);
+  if (!before) return false;
+  const after = withEdits(before, edits);
+  if (after === before) return true;
+  // The summary line is also under the save's title in its Areas.
+  const dek = after.item.dek !== before.item.dek;
+  const row = dek ? readLibrary(userId).items.find((item) => item.id === itemId) : undefined;
+  if (row) changeLibrary(userId, (now) => putItem(now, { ...row, dek: after.item.dek }));
+  const ok = await attempt(itemId, (detail) => withEdits(detail, edits), async () => (await callCapture<EditResponse>({ action: 'edit', id: itemId, edits })).ok);
+  if (!ok && row) changeLibrary(userId, (now) => putItem(now, row));
+  return ok;
+}
+
+/** "Rewrite from the original" (M12): the person's edits to the summary line and the article go, and Scribe writes them again. */
+export async function rewriteFromOriginal(itemId: string): Promise<boolean> {
+  return attempt(itemId, withItem({ rewriting: true, text_edited: false }), async () => (await callCapture<RewriteResponse>({ action: 'rewrite_original', id: itemId })).ok);
 }
 
 /**

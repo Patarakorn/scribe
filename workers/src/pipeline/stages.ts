@@ -409,7 +409,7 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
         : null;
     const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
     // Words the person edited are not in what was read, so they are chunked beside it (M12).
-    if (item.text_edited) chunks.push(...chunkText(articleWords(item)).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
+    if (item.text_edited) chunks.push(...chunkText(articleWords({ dek: item.dek, article: item.article })).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
     const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];

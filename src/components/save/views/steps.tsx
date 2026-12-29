@@ -5,6 +5,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Kicker } from '@/components/save/article';
+import { Headline } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Label, tabular } from '@/components/save/parts';
 import { firstPage, flatSteps, overviewChips, rowMeta, startLabel, type FlatStep } from '@/lib/follow-logic';
@@ -81,9 +82,7 @@ export function StepsView({ detail, data, areas, onStart }: StepsViewProps) {
   return (
     <View testID="steps-view">
       <Kicker detail={detail} areas={areas} />
-      <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 10 }}>
-        {detail.item.title}
-      </Text>
+      <Headline title={detail.item.title} style={{ marginTop: 10, marginBottom: 10 }} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
         {facts.total ? <Fact label={facts.total} icon="clock" /> : null}
         <Fact label={facts.count} />
