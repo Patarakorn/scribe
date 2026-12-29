@@ -53,14 +53,14 @@ const FIXTURES: Record<string, Fixture> = {
 };
 /**
  * M11: a restaurant the stand-in knows by name, in a note or in a picture, so the same place can be
- * saved twice. The pictures are fixtures/m11/steak-1.jpg, steak-2.jpg and scribe-screenshot.png.
+ * saved twice. The pictures are fixtures/m11/steak-1.jpg, steak-2.jpg and scribe-screenshot.jpg, known by their size.
  */
 export const FAKE_STEAK = { name: 'Ember & Oak Steakhouse', neighborhood: 'Thonglor', city: 'Bangkok', address: null, note: 'Dry-aged ribeye. Book ahead.' };
 const STEAK = /\bember\s*(?:&|and)\s*oak\b/i;
 /** A picture of Scribe itself (a friction log): the restaurant on it is named in passing. */
 const OF_SCRIBE = /^\s*Scribe\b/;
 FIXTURES['1200x1500'] = { area: { ...FUN, confidence: 0.84 }, text: 'Ember & Oak Steakhouse\nThonglor, Bangkok\nDry-aged ribeye for two\nBook a week ahead', title: 'Ember & Oak Steakhouse in Thonglor', dek: 'Dry-aged ribeye for two. Book a week ahead.', kicker: 'Restaurant' };
-FIXTURES['1200x1600'] = { area: { ...FUN, confidence: 0.84 }, text: 'Back at Ember and Oak\nSukhumvit 55, Thonglor\nThe ribeye again, and the creamed spinach', title: 'Back at Ember and Oak', dek: 'The ribeye again, and the creamed spinach.', kicker: 'Restaurant' };
+FIXTURES['1200x1700'] = { area: { ...FUN, confidence: 0.84 }, text: 'Back at Ember and Oak\nSukhumvit 55, Thonglor\nThe ribeye again, and the creamed spinach', title: 'Back at Ember and Oak', dek: 'The ribeye again, and the creamed spinach.', kicker: 'Restaurant' };
 FIXTURES['1200x2600'] = { area: { ...FUN, confidence: 0.8 }, text: 'Scribe\nApp Notes\nEmber & Oak Steakhouse\nThonglor\nThe pin for this place shows twice on the map.', title: 'The steakhouse pin shows twice', dek: 'A note about Scribe’s map.', kicker: 'App note' };
 
 /** The concert flyer: fixtures/m2/flyer.jpg. */

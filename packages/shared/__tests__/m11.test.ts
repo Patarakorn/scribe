@@ -238,7 +238,7 @@ describe('the stand-in model and places', () => {
   it('reads the two restaurant pictures as that place, and the screenshot of Scribe as a passing mention', () => {
     for (const [width, height] of [
       [1200, 1500],
-      [1200, 1600],
+      [1200, 1700],
     ]) {
       const rawText = fakeExtract({ type: 'screenshot', text: null, width, height, attempt: 1 }).text;
       const raw = fakeUnderstandRaw({ type: 'screenshot', rawText, width, height, areas, today, places: known }) as { places: Record<string, unknown>[] };
