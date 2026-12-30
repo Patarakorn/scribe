@@ -137,7 +137,7 @@ describe('Areas named after the medium', () => {
   });
 
   it('saves left by a deleted Area go to the person’s own Area of that name, and to no new Area named after a medium', () => {
-    const saves = [{ id: id(50), title: 'A screenshot', dek: null }];
+    const saves = [{ id: id(50), type: 'screenshot', title: 'A screenshot', dek: null }];
     const own = { id: id(40), name: 'Screenshots', emoji: '🗂️' };
     expect(planRefile({ moves: [], new_area: { name: 'Screenshots', emoji: '📁' } }, saves, [...AREAS, own], 'Old').home).toEqual({ existing: own });
     const fallback = planRefile({ moves: [], new_area: { name: 'Screenshots', emoji: '📁' } }, saves, AREAS, 'Old').home;
