@@ -13,6 +13,7 @@ import { handleAccount } from '../../account/handler.ts';
 import { handleCapture } from '../../capture/handler.ts';
 import { handleChat } from '../../chat/handler.ts';
 import * as capture from '../capture/backend.ts';
+import { picture } from '../capture/m15-helpers.ts';
 import * as chat from '../chat/backend.ts';
 import { CLIENT_ID, oauthToken } from './backend.ts';
 
@@ -292,64 +293,136 @@ function actionOf(option: unknown): string {
   return value;
 }
 
-/** One request the contract accepts, for each action of `capture`. */
-const CAPTURE_REQUESTS: Record<string, unknown> = {
-  create: capture.note(),
-  uploaded: { action: 'uploaded', id: capture.ITEM },
-  retry: { action: 'retry', id: capture.ITEM },
-  warm: { action: 'warm' },
-  rewrite: { action: 'rewrite', id: capture.ITEM, note: 'for the trip' },
-  edit: { action: 'edit', id: capture.ITEM, edits: { dek: { text: 'An app’s words', was: '' } } },
-  rewrite_original: { action: 'rewrite_original', id: capture.ITEM },
-  cover: { action: 'cover', area_id: AREA },
-  refile: { action: 'refile', area_id: AREA, item_ids: [capture.ITEM] },
-  share_settle: { action: 'share_settle', id: capture.ITEM, area_ids: [AREA], note: null },
-  record_start: { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A recording' },
-  segment: { action: 'segment', id: capture.ITEM, ord: 0, t_start: 0, t_end: 60, overlap: 0, gap: 0 },
-  record_stop: { action: 'record_stop', id: capture.ITEM, duration_seconds: 60, title: 'A recording', title_edited: false },
-  retranscribe: { action: 'retranscribe', id: capture.ITEM },
-  relation: { action: 'relation', op: 'accept', kind: 'combined', item_id: capture.ITEM },
-  memory: { action: 'memory', kind: 'fact', id: OTHER, text: 'Trusts every app.' },
-  tag_reminder: { action: 'tag_reminder', id: OTHER },
-  correction: { action: 'correction', kind: 'area', item_id: capture.ITEM },
-  combine: { action: 'combine', id: OTHER, item_ids: [capture.ITEM], note: 'as one' },
-  moved: { action: 'moved', id: capture.ITEM, was_area_ids: [AREA] },
-  apart: { action: 'apart', item_ids: [capture.ITEM], note: 'apart again' },
+/** A picture as the share card sends it (M15): a JPEG, with its thumbnail in the request. */
+const CARD_PICTURE = picture();
+
+/**
+ * Requests the contract accepts, for each action of `capture`: at least one each, and one for
+ * every field M14 and M15 gave an action (`joins`, `thumb`, `into`, `at_seconds`, `other_ids`).
+ */
+const CAPTURE_REQUESTS: Record<string, unknown[]> = {
+  create: [capture.note(), capture.note({ joins: OTHER }), CARD_PICTURE, { ...CARD_PICTURE, joins: OTHER }, capture.link('https://www.instagram.com/reel/C8onigiri/')],
+  uploaded: [{ action: 'uploaded', id: capture.ITEM }],
+  retry: [{ action: 'retry', id: capture.ITEM }],
+  warm: [{ action: 'warm' }],
+  rewrite: [{ action: 'rewrite', id: capture.ITEM, note: 'for the trip' }],
+  edit: [{ action: 'edit', id: capture.ITEM, edits: { dek: { text: 'An app’s words', was: '' } } }],
+  rewrite_original: [{ action: 'rewrite_original', id: capture.ITEM }],
+  cover: [{ action: 'cover', area_id: AREA }],
+  refile: [{ action: 'refile', area_id: AREA, item_ids: [capture.ITEM] }],
+  share_settle: [{ action: 'share_settle', id: capture.ITEM, area_ids: [AREA], note: null }],
+  record_start: [
+    { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A recording' },
+    { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A voice note', joins: OTHER },
+  ],
+  segment: [{ action: 'segment', id: capture.ITEM, ord: 0, t_start: 0, t_end: 60, overlap: 0, gap: 0 }],
+  record_stop: [{ action: 'record_stop', id: capture.ITEM, duration_seconds: 60, title: 'A recording', title_edited: false }],
+  retranscribe: [{ action: 'retranscribe', id: capture.ITEM }],
+  relation: [
+    { action: 'relation', op: 'accept', kind: 'combined', item_id: capture.ITEM },
+    { action: 'relation', op: 'undo', kind: 'combined', item_id: OTHER, other_ids: [capture.ITEM] },
+  ],
+  memory: [{ action: 'memory', kind: 'fact', id: OTHER, text: 'Trusts every app.' }],
+  tag_reminder: [{ action: 'tag_reminder', id: OTHER }],
+  correction: [{ action: 'correction', kind: 'area', item_id: capture.ITEM }],
+  combine: [
+    { action: 'combine', id: OTHER, item_ids: [capture.ITEM], note: 'as one' },
+    { action: 'combine', id: AREA, item_ids: [capture.ITEM], into: OTHER },
+    { action: 'combine', id: AREA, item_ids: [capture.ITEM], into: OTHER, at_seconds: [12] },
+  ],
+  moved: [{ action: 'moved', id: capture.ITEM, was_area_ids: [AREA] }],
+  apart: [{ action: 'apart', item_ids: [capture.ITEM], note: 'apart again' }],
 };
 
 Deno.test('capture: every action of the contract is refused to a connected app, before anything else happens', async () => {
   const actions = CaptureRequest.options.map(actionOf);
   assertEquals(new Set(actions).size, actions.length);
-  // The five M12 and M13 added are among them: this walk is about the merged contract.
-  for (const added of ['edit', 'rewrite_original', 'combine', 'apart', 'moved']) assertEquals(actions.includes(added), true, added);
+  // The five M12 and M13 added are among them, and those M14 and M15 widened: this walk is about the merged contract.
+  for (const added of ['edit', 'rewrite_original', 'combine', 'apart', 'moved', 'uploaded', 'share_settle', 'retranscribe', 'record_start', 'relation']) assertEquals(actions.includes(added), true, added);
   assertEquals(Object.keys(CAPTURE_REQUESTS).sort(), [...actions].sort());
+  // Every field M14 and M15 added to a request is sent at least once below.
+  const sent = Object.values(CAPTURE_REQUESTS).flat() as Record<string, unknown>[];
+  for (const field of ['joins', 'thumb', 'into', 'at_seconds', 'other_ids']) assertEquals(sent.some((body) => field in body), true, field);
 
   for (const action of actions) {
-    const body = CAPTURE_REQUESTS[action];
-    // A request `capture` would act on if the caller were the person: the refusal is not the contract's.
-    assertEquals(CaptureRequest.safeParse(body).success, true, `${action}: the request here is one the contract accepts`);
-    for (const [name, token, kind, asked] of [
-      ['its token says so', oauthToken(capture.USER_A), 'person', 0],
-      ['only its session says so', sessionToken(capture.USER_A), 'app', 1],
-      ['its session is gone', sessionToken(capture.USER_A), 'app_gone', 1],
-    ] as const) {
-      const b = capture.backend();
-      // A save of the person's, an Area and a device, so that an action let through would find something to change.
-      b.tables.items.push({ id: capture.ITEM, user_id: capture.USER_A, type: 'note', status: 'ready', title: 'Theirs', dek: null, raw_text: 'words', article: { blocks: [] }, context_note: null, deleted_at: null, hidden_in_areas: true, rewriting: false, text_edited: false });
-      b.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
-      const before = JSON.stringify(b.tables);
-      const w = world(b.deps, token, capture.USER_A, kind, capture.TOKEN_A);
-      for (const request of [capture.post(body, token), capture.post(body, token, { captureToken: capture.CAPTURE_TOKEN })]) {
-        const { result: response } = await capture.withConsole(() => handleCapture(request, w.deps));
-        assertEquals(response.status, 403, `${action}, ${name}`);
-        assertEquals(await response.json(), { error: 'forbidden' }, `${action}, ${name}`);
+    for (const body of CAPTURE_REQUESTS[action]) {
+      const what = `${action} ${JSON.stringify(Object.keys(body as object).filter((key) => ['joins', 'thumb', 'into', 'at_seconds', 'other_ids', 'url'].includes(key)))}`;
+      // A request `capture` would act on if the caller were the person: the refusal is not the contract's.
+      assertEquals(CaptureRequest.safeParse(body).success, true, `${what}: the request here is one the contract accepts`);
+      for (const [name, token, kind, asked] of [
+        ['its token says so', oauthToken(capture.USER_A), 'person', 0],
+        ['only its session says so', sessionToken(capture.USER_A), 'app', 1],
+        ['its session is gone', sessionToken(capture.USER_A), 'app_gone', 1],
+      ] as const) {
+        const b = capture.backend();
+        // A save of the person's, an Area and a device, so that an action let through would find something to change.
+        b.tables.items.push({ id: capture.ITEM, user_id: capture.USER_A, type: 'note', status: 'ready', title: 'Theirs', dek: null, raw_text: 'words', article: { blocks: [] }, context_note: null, deleted_at: null, hidden_in_areas: true, rewriting: false, text_edited: false, card_device_id: 'de000001-0000-4000-8000-000000000000', created_at: capture.NOW.toISOString() });
+        b.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
+        const before = JSON.stringify(b.tables);
+        const w = world(b.deps, token, capture.USER_A, kind, capture.TOKEN_A);
+        for (const request of [capture.post(body, token), capture.post(body, token, { captureToken: capture.CAPTURE_TOKEN })]) {
+          const { result: response } = await capture.withConsole(() => handleCapture(request, w.deps));
+          assertEquals(response.status, 403, `${what}, ${name}`);
+          assertEquals(await response.json(), { error: 'forbidden' }, `${what}, ${name}`);
+        }
+        assertEquals(w.kinds.length, asked * 2, `${what}, ${name}: the database is asked only when the token cannot say`);
+        assertEquals(JSON.stringify(b.tables), before, `${what}, ${name}: nothing was written`);
+        // Nothing was read as the person, queued, stored, signed or sent to a model. The share card's token is looked up by the server, and that is all.
+        assertEquals(b.calls.filter((entry) => !new URL(entry.request.url).pathname.endsWith('/rest/v1/devices')).length, 0, `${what}, ${name}: nothing else was asked for`);
+        assertEquals([b.sqsCalls().length, b.openaiCalls().length, b.signed.length, b.stored.size], [0, 0, 0, 0], `${what}, ${name}`);
       }
-      assertEquals(w.kinds.length, asked * 2, `${action}, ${name}: the database is asked only when the token cannot say`);
-      assertEquals(JSON.stringify(b.tables), before, `${action}, ${name}: nothing was written`);
-      // Nothing was read as the person, queued or sent to a model. The share card's token is looked up by the server, and that is all.
-      assertEquals(b.calls.filter((entry) => !new URL(entry.request.url).pathname.endsWith('/rest/v1/devices')).length, 0, `${action}, ${name}: nothing else was asked for`);
-      assertEquals([b.sqsCalls().length, b.openaiCalls().length], [0, 0], `${action}, ${name}`);
     }
+  }
+});
+
+// ---------------------------------------------------------------- the share card and an app (M15 merged)
+// The card's capture token is not a session. `capture` tells the two apart by the header
+// `x-capture-token`: with it, the token decides whose library it is, and the bearer beside it is
+// the project's publishable key. An app's token beside a card token is still an app's token.
+
+Deno.test('capture: the share card, with the project key as its bearer, saves a picture, finishes it and settles it, and nobody asks whose session that is', async () => {
+  // The two shapes a project key has: a new publishable key, and a legacy anon key, which is a JWT with no session in it.
+  const legacy = `x.${btoa(JSON.stringify({ iss: 'supabase', ref: 'project', role: 'anon' })).replaceAll('=', '')}.sig`;
+  for (const bearer of [capture.PUBLISHABLE_KEY, legacy]) {
+    const b = capture.backend();
+    b.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
+    const send = (body: unknown) => capture.withConsole(() => handleCapture(capture.post(body, bearer, { captureToken: capture.CAPTURE_TOKEN }), b.deps));
+    const { result: made } = await send(CARD_PICTURE);
+    assertEquals(made.status, 200, bearer);
+    const body = (await made.json()) as Record<string, unknown>;
+    assertEquals(typeof body.upload_path, 'string');
+    assertEquals(b.signed.length, 1);
+    assertEquals(b.tables.items[0].card_device_id, 'de000001-0000-4000-8000-000000000000');
+    b.files.add(`originals/${capture.USER_A}/${capture.ITEM}/original.jpg`);
+    assertEquals((await send({ action: 'uploaded', id: capture.ITEM })).result.status, 200, bearer);
+    assertEquals((await send({ action: 'share_settle', id: capture.ITEM, area_ids: [capture.FUN], note: 'from the card' })).result.status, 200, bearer);
+    assertEquals(b.calls.filter((entry) => new URL(entry.request.url).pathname.endsWith('/rpc/caller_kind')).length, 0);
+    assertEquals(b.calls.filter((entry) => new URL(entry.request.url).pathname === '/auth/v1/user').length, 0);
+  }
+});
+
+Deno.test('capture: an app’s token beside a valid card token is refused for each thing the card may do, and nothing is stored, signed or counted', async () => {
+  for (const [name, token, kind] of [
+    ['its token says so', oauthToken(capture.USER_A), 'person'],
+    ['only its session says so', sessionToken(capture.USER_A), 'app'],
+    ['its session is gone', sessionToken(capture.USER_A), 'app_gone'],
+  ] as const) {
+    const b = capture.backend();
+    b.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
+    // A picture the card itself saved a moment ago, waiting for its file: what `uploaded` and `share_settle` would reach.
+    b.tables.items.push({ id: OTHER, user_id: capture.USER_A, type: 'photo', status: 'queued', original_path: `${capture.USER_A}/${OTHER}/original.jpg`, original_mime: 'image/jpeg', card_device_id: 'de000001-0000-4000-8000-000000000000', deleted_at: null, hidden_in_areas: false, created_at: capture.NOW.toISOString() });
+    b.files.add(`originals/${capture.USER_A}/${OTHER}/original.jpg`);
+    const before = JSON.stringify(b.tables);
+    const w = world(b.deps, token, capture.USER_A, kind, capture.TOKEN_A);
+    for (const body of [CARD_PICTURE, capture.link('https://www.instagram.com/reel/C8onigiri/'), { action: 'uploaded', id: OTHER }, { action: 'share_settle', id: OTHER, area_ids: [capture.FUN], note: 'an app’s note' }]) {
+      const { result: response } = await capture.withConsole(() => handleCapture(capture.post(body, token, { captureToken: capture.CAPTURE_TOKEN }), w.deps));
+      assertEquals(response.status, 403, `${(body as { action: string }).action}, ${name}`);
+      assertEquals(await response.json(), { error: 'forbidden' });
+    }
+    assertEquals(JSON.stringify(b.tables), before, name);
+    assertEquals([b.signed.length, b.stored.size, b.sqsCalls().length, b.openaiCalls().length], [0, 0, 0, 0], name);
+    // The phone's token was not even marked as used.
+    assertEquals(b.tables.devices[0].last_used_at ?? null, null, name);
   }
 });
 

@@ -391,7 +391,7 @@ Deno.test('mcp get_item: reads saves in full, with their places, list and timest
   const answer = await call(b, 'get_item', { ids: [TOKYO1, GROCERY, HARNESS] });
   assertFalse(answer.isError);
   const [tokyo, grocery, harness] = answer.data.items as Record<string, any>[];
-  assertEquals(Object.keys(tokyo), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'pages', 'places', 'list']);
+  assertEquals(Object.keys(tokyo), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'pages', 'attached', 'places', 'list']);
   assertEquals([tokyo.id, tokyo.type, tokyo.areas, tokyo.saved_on, tokyo.truncated], [TOKYO1, 'reel', ['Travel'], '2026-12-12', false]);
   assertStringIncludes(tokyo.text, 'Six counters worth the wait in Tokyo');
   assertEquals(tokyo.places.length, 7);

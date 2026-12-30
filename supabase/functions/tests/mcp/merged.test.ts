@@ -75,7 +75,7 @@ Deno.test('mcp get_item: a save made of photos is read as one save, with its pag
   const answer = await call(b, 'get_item', { ids: [GUIDE] });
   assertFalse(answer.isError);
   const [guide] = answer.data.items as Record<string, any>[];
-  assertEquals(Object.keys(guide), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'pages', 'places', 'list']);
+  assertEquals(Object.keys(guide), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'pages', 'attached', 'places', 'list']);
   assertEquals(guide.title, 'Dinner at Ember & Oak');
   assertEquals(guide.their_note, 'The night we went for Dana’s birthday');
   assertEquals(guide.text, 'Ribeye for two, and the bill came to 2,400.');
