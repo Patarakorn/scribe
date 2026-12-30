@@ -259,6 +259,16 @@ export function removedWithPages(text: string, released: number): { text: string
 }
 
 /**
+ * What follows "Removed" once the removal has been answered. A removal is not queued: with no
+ * connection it fails and the save comes back where it was, so the toast that said "Removed"
+ * is taken back. Nothing more is said when it went and nothing was given back.
+ */
+export function afterRemoval(text: string, ok: boolean, released: number): { text: string; sub?: string } | null {
+  if (!ok) return { text: 'Couldn’t remove that. Try again.' };
+  return released > 0 ? removedWithPages(text, released) : null;
+}
+
+/**
  * What "Transcribe again" was answered. `busy`: the recording is being written for another
  * reason right now (something was added to it), so nothing was started; it can be asked again.
  */

@@ -22,7 +22,7 @@ import {
 import { fileRows, pageParent, type ItemRow, type Library, type RelationRow } from '@/lib/library-logic';
 import { ATTACH_ENDED, attachTarget } from '@/lib/recorder/recorder-logic';
 import { RETRANSCRIBE_BUSY } from '@/lib/replay-logic';
-import { pagesLeft, removedWithPages, retranscribeOutcome } from '@/lib/save-logic';
+import { afterRemoval, pagesLeft, removedWithPages, retranscribeOutcome } from '@/lib/save-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
 const NOW = '2026-12-30T16:00:00.000Z';
@@ -161,6 +161,12 @@ describe('a save removed with things still listed as its pages', () => {
     expect(removedWithPages('Removed', 0)).toEqual({ text: 'Removed' });
     expect(removedWithPages('Removed', 1)).toEqual({ text: 'Removed', sub: 'What you attached is its own save' });
     expect(removedWithPages('Removed', 3)).toEqual({ text: 'Removed', sub: 'Each thing you attached is its own save' });
+  });
+
+  it('takes back "Removed" when the save could not be removed (no connection), and says nothing more when nothing was given back', () => {
+    expect(afterRemoval('Removed', false, 0)).toEqual({ text: 'Couldn’t remove that. Try again.' });
+    expect(afterRemoval('Removed', true, 0)).toBeNull();
+    expect(afterRemoval('Removed', true, 2)).toEqual({ text: 'Removed', sub: 'Each thing you attached is its own save' });
   });
 });
 

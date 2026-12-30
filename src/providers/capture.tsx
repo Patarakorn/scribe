@@ -40,7 +40,7 @@ import {
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { pages } from '@/lib/pages';
-import { removedWithPages } from '@/lib/save-logic';
+import { afterRemoval } from '@/lib/save-logic';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { quickCapture, sheetsAbove } from '@/lib/quick-capture';
@@ -1042,12 +1042,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // to undo the recording, and each photo or PDF is theirs. Once the recording is gone the
     // server makes each a save of its own, and the toast then says so.
     void removeSaves(userId, known).then(async (ok) => {
-      if (!ok) return;
-      const released = await pages.release(known);
-      if (released > 0) {
-        toastRef.current.show(removedWithPages(message, released));
-        void refetchLibrary(userId);
-      }
+      const released = ok ? await pages.release(known) : 0;
+      const after = afterRemoval(message, ok, released);
+      if (after) toastRef.current.show(after);
+      if (released > 0) void refetchLibrary(userId);
     });
   };
 
