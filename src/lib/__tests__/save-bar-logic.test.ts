@@ -143,7 +143,7 @@ describe('the "…" menu', () => {
   it('offers a read screenshot its original, a context note, Edit and Delete', () => {
     const entries = menuEntries(detail(), 'article');
     expect(ids(entries)).toEqual(['original', 'context', 'add', 'edit', 'delete']);
-    expect(entries.map((entry) => entry.label)).toEqual(['Open original', 'Add context', 'Edit', 'Delete']);
+    expect(entries.map((entry) => entry.label)).toEqual(['Open original', 'Add context', 'Add to this save', 'Edit', 'Delete']);
     expect(entries.find((entry) => entry.id === 'delete')?.destructive).toBe(true);
     expect(entries.filter((entry) => entry.destructive).length).toBe(1);
   });

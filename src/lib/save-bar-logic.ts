@@ -49,10 +49,12 @@ export function tabFade({ x, content, width }: { x: number; content: number; wid
 
 // ---------------------------------------------------------------- the "…" menu
 
-export type MenuId = 'original' | 'context' | 'edit' | 'default' | 'rewrite' | 'delete';
+export type MenuId = 'original' | 'context' | 'add' | 'edit' | 'default' | 'rewrite' | 'delete';
 export type MenuEntry = { id: MenuId; label: string; icon: IconName; destructive?: boolean };
 
-type MenuRule = { id: MenuId; icon: IconName; destructive?: boolean; label: (detail: SaveDetail) => string; offered: (detail: SaveDetail, shown: SaveView) => boolean };
+/** `page`: the save is itself a page of another save (it was combined, or added to one). */
+export type MenuOptions = { page?: boolean };
+type MenuRule = { id: MenuId; icon: IconName; destructive?: boolean; label: (detail: SaveDetail) => string; offered: (detail: SaveDetail, shown: SaveView, options: MenuOptions) => boolean };
 
 /**
  * What Scribe reads rather than what the person wrote: a picture, a link, a document. A line about
@@ -73,6 +75,8 @@ export const MENU: readonly MenuRule[] = [
   { id: 'original', icon: 'out', label: () => 'Open original', offered: () => true },
   // A typed note, a chat and a recording are already the person's own words, so no note is asked for; one that is there can still be changed.
   { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail) => settled(detail) && (takesContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
+  // Anything read can be added to (M14): a photo, a PDF, a note or a voice note joins it. Not a save that is a page of another: the save it is in is the one to add to.
+  { id: 'add', icon: 'plus', label: () => 'Add to this save', offered: (detail, _shown, options) => settled(detail) && !options.page },
   { id: 'edit', icon: 'pencil', label: () => 'Edit', offered: (detail, shown) => canEdit(detail, shown) },
   { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null },
   { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail) => settled(detail) && detail.item.text_edited },
@@ -80,8 +84,8 @@ export const MENU: readonly MenuRule[] = [
 ];
 
 /** The entries this save offers on the view that is on screen. */
-export function menuEntries(detail: SaveDetail, shown: SaveView): MenuEntry[] {
-  return MENU.filter((rule) => rule.offered(detail, shown)).map((rule) => ({ id: rule.id, label: rule.label(detail), icon: rule.icon, ...(rule.destructive ? { destructive: true } : {}) }));
+export function menuEntries(detail: SaveDetail, shown: SaveView, options: MenuOptions = {}): MenuEntry[] {
+  return MENU.filter((rule) => rule.offered(detail, shown, options)).map((rule) => ({ id: rule.id, label: rule.label(detail), icon: rule.icon, ...(rule.destructive ? { destructive: true } : {}) }));
 }
 
 // ---------------------------------------------------------------- share and the headline

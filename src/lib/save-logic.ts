@@ -225,3 +225,13 @@ export function placeReminder(detail: SaveDetail, placeName: string, today: stri
   const time = suggested(detail);
   return { set: false, reminderId: null, label: 'Remind me', title, due_date: time?.due_date ?? null, due_time: time?.due_time ?? null };
 }
+
+// ---------------------------------------------------------------- delete (M14)
+
+/**
+ * What Delete removes with a save: the save, and the things it is made of (the pages of a save
+ * that was combined, what was added to a recording). Each once, the save first.
+ */
+export function withPages(id: string, rows: readonly { child_item_id: string }[]): string[] {
+  return [...new Set([id, ...rows.map((row) => row.child_item_id)])];
+}
