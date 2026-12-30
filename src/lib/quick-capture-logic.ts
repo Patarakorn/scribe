@@ -100,6 +100,11 @@ export type QuickState = {
   /** The compose sheet (a save being written) or the New Area sheet is open. */
   composeOpen: boolean;
   formOpen: boolean;
+  /**
+   * A sheet that is drawn above the capture sheet is open: the reminder sheet, or a question
+   * before a system permission. Whatever a link opened now would open underneath it.
+   */
+  sheetAbove: boolean;
   /** A recording or a voice note is running. */
   recording: boolean;
   /** Pictures "Save to Scribe" left, waiting to be written about. */
@@ -117,20 +122,41 @@ export type QuickAction =
   | { kind: 'recorder' };
 
 /**
+ * True while a handed-over picture has to wait: opening the compose sheet now would put away
+ * something that is being written, or would open under what is on screen.
+ *
+ *   - Signed out.
+ *   - The compose sheet or the New Area sheet is open.
+ *   - A sheet drawn above the capture sheet is open (a reminder being written).
+ *   - The capture sheet is inside one of its steps: a note half typed, a link pasted, the camera,
+ *     the recorder. Opening compose closes that sheet, and its words would be gone.
+ *
+ * The picture is not lost by waiting. It stays in the shared folder and is taken as soon as none
+ * of these holds any more, and whenever Scribe next comes forward.
+ */
+export function holdsHandover(state: QuickState): boolean {
+  if (!state.signedIn) return true;
+  if (state.composeOpen || state.formOpen || state.sheetAbove) return true;
+  return state.sheetOpen && state.step !== 'home';
+}
+
+/**
  * What a capture link does, given what is on screen.
  *
  *   - Signed out: nothing. The sign-in screen stays, and nothing opens after signing in.
- *   - Something being written (compose, New Area): nothing. The link never puts typed words away.
+ *   - Something being written (compose, New Area, a reminder): nothing. The link never puts
+ *     typed words away, and never opens a sheet under the one on screen.
+ *   - The capture sheet is inside a step: nothing, also when a picture was handed over. The
+ *     picture waits (see `holdsHandover`).
  *   - A picture was handed over: the compose sheet, whatever the mode.
- *   - The capture sheet is open: on its sources, go on to the named one; inside a step, nothing.
+ *   - The capture sheet is open on its sources: go on to the named one.
  *   - A recording is running: `record` and `voice` show it. A link never starts a second one,
  *     and never stops the first. `note` and `camera` still open, as they do from the + button.
  */
 export function quickAction(request: QuickRequest, state: QuickState): QuickAction {
-  if (!state.signedIn) return { kind: 'none' };
-  if (state.composeOpen || state.formOpen) return { kind: 'none' };
+  if (holdsHandover(state)) return { kind: 'none' };
   if (state.handovers > 0) return { kind: 'compose' };
-  if (state.sheetOpen && (request.mode === null || state.step !== 'home')) return { kind: 'none' };
+  if (state.sheetOpen && request.mode === null) return { kind: 'none' };
   if (state.recording && (request.mode === 'record' || request.mode === 'voice')) return { kind: 'recorder' };
   return { kind: 'sheet', source: request.mode };
 }

@@ -26,6 +26,7 @@ import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
+import { sheetsAbove } from '@/lib/quick-capture';
 import { MIC_OFF, MIC_REASON } from '@/lib/recorder/recorder-logic';
 import { keepSharedLinkForTest, keepSharedPictureForTest, leaveHandoverForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
@@ -79,7 +80,7 @@ const E2E_SHARED_PICTURE_NOTE = 'Flyer from the gym wall';
 
 function TestStrip({ onClipboard }: { onClipboard: () => void }) {
   const { colors } = useTheme();
-  const { openCompose, closeSheet } = useCapture();
+  const { openCompose, closeSheet, setStep } = useCapture();
   const { session } = useAuth();
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
@@ -112,11 +113,13 @@ function TestStrip({ onClipboard }: { onClipboard: () => void }) {
         closeSheet();
       })}
       {button('e2e-handover', 'Test: hand over', () => {
-        // As "Save to Scribe" leaves a picture: the compose sheet opens on it when Scribe next comes forward.
+        // As "Save to Scribe" leaves a picture while a note is being written. It goes on to the note
+        // first, so the picture is held from the moment it lands: nothing opens until the note is
+        // left or Scribe is started again, and flow 133 does not depend on when the provider looks.
+        setStep('note');
         void fixtureFiles('grocery').then(([file]) => {
           if (session && file) void leaveHandoverForTest(session.user.id, file.uri, file.name, E2E_HANDOVER_CONTEXT);
         });
-        closeSheet();
       })}
       {button('e2e-share-photo', 'Test: share photo', () => {
         // As the share card leaves a picture it could not send: Scribe sends it when it next comes forward.
@@ -175,6 +178,12 @@ export function CaptureSheet() {
   const recordingId = useRecordingId();
   /** Which recorder the microphone question is for, while it shows. */
   const [micFor, setMicFor] = useState<'voice' | 'record' | null>(null);
+  // Both questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
+  const questioning = asking || micFor !== null;
+  useEffect(() => {
+    sheetsAbove.set('capture-question', questioning);
+    return () => sheetsAbove.set('capture-question', false);
+  }, [questioning]);
   // What has been typed survives Back, and is cleared each time the sheet opens.
   const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.

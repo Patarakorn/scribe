@@ -2,6 +2,11 @@
 # picture and its context in the shared folder exactly as the action does (the stand-in of flow 56,
 # for a picture); the action itself is checked on a phone (docs/verify/m15.md). From there on
 # everything is the real thing.
+#
+# The stand-in leaves its picture while a note is open. A picture that arrives then waits: it never
+# puts typed words away. So nothing here depends on the moment Scribe happens to look for one
+# (it looks when it starts and when it comes forward, and for three seconds after each).
+#
 # Counts on: no earlier flow leaving a grocery list in `owner`'s Building (09, 45 and 115 leave one
 # in Fun, 112 in Career, 113 in Travel). Leaves: one grocery list in Building with the context
 # "Friction log for the building group".
@@ -14,19 +19,36 @@ tags:
 ---
 - runFlow: common/sign-in.yaml
 
-# The action leaves a picture. Nothing happens until Scribe next comes forward.
+# A note is being written when the action leaves a picture. The note stays, and no sheet opens over it.
 - tapOn:
     id: capture-button
 - tapOn:
     id: e2e-handover
+- assertVisible: 'Write a note'
+- tapOn:
+    id: note-input
+- inputText: 'Half a thought'
 - assertNotVisible:
     id: compose-sheet
 
-# Scribe comes forward, as the action brings it: the compose sheet opens on the picture, with the
-# words the Shortcut passed already written.
+# The Shortcut's last step is a capture link. Inside a step it opens nothing, picture or not.
+- openLink: 'scribe://capture?mode=camera'
+- assertVisible: 'Half a thought'
+- assertNotVisible:
+    id: compose-sheet
+
+# Nor does coming forward again: the words are still there.
 - pressKey: Home
 - launchApp:
     stopApp: false
+- assertVisible: 'Half a thought'
+- assertNotVisible:
+    id: compose-sheet
+
+# The note is left. Now the compose sheet opens on the picture, with the words the Shortcut passed
+# already written.
+- tapOn:
+    id: sheet-back
 - extendedWaitUntil:
     visible:
       id: compose-sheet
@@ -34,6 +56,8 @@ tags:
 - assertVisible:
     id: compose-preview
 - assertVisible: 'Friction log for the building group'
+- assertNotVisible:
+    id: capture-sheet
 
 # Cancel throws the picture away: it does not come back the next time Scribe comes forward.
 - tapOn:
@@ -50,22 +74,19 @@ tags:
 - assertNotVisible:
     id: review-card
 
-# With Scribe already in front, the Shortcut's last step is a capture link. A link that finds a
-# picture waiting opens the compose sheet, whatever mode it names.
+# A picture left while Scribe is not running: the compose sheet opens on it when Scribe starts.
+# (It is left under an open note again, so it is still waiting when Scribe is stopped.)
 - tapOn:
     id: capture-button
 - tapOn:
     id: e2e-handover
-# (The stand-in closes the sheet and writes its two files; the link comes after both.)
-- assertNotVisible:
-    id: capture-sheet
-- assertVisible:
-    id: capture-button
-- openLink: 'scribe://capture?mode=note'
+- assertVisible: 'Write a note'
+- stopApp
+- launchApp
 - extendedWaitUntil:
     visible:
       id: compose-sheet
-    timeout: 15000
+    timeout: 20000
 - assertNotVisible: 'Write a note'
 - assertVisible: 'Friction log for the building group'
 

@@ -8,6 +8,7 @@ import { E2E } from '@/lib/env';
 import { haptic } from '@/lib/haptics';
 import { itemAreaIds } from '@/lib/library-logic';
 import { useProfile } from '@/lib/profile';
+import { sheetsAbove } from '@/lib/quick-capture';
 import type { ParsedReminder } from '@/lib/reminder-parse';
 import { acceptFailure, editSheet, newSheet, suggestionSheet, toPayload, type SheetState } from '@/lib/reminder-sheet-logic';
 import {
@@ -122,6 +123,19 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       asked.answer(granted);
     });
   };
+  // Both are drawn above the capture sheet. A capture link opens nothing underneath them, and a
+  // picture handed over waits until they are gone (quick-capture-logic).
+  const reminderOpen = sheet !== null;
+  const asking = question !== null;
+  useEffect(() => {
+    sheetsAbove.set('reminder', reminderOpen);
+    sheetsAbove.set('alerts-question', asking);
+    return () => {
+      sheetsAbove.set('reminder', false);
+      sheetsAbove.set('alerts-question', false);
+    };
+  }, [reminderOpen, asking]);
+
   /**
    * The first reminder with a day is when alerts start to matter: that is when the app asks, once.
    * Screen tests start from a fresh install every time, so there the question is only asked from Profile.

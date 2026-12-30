@@ -37,8 +37,8 @@ import {
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
-import { quickCapture } from '@/lib/quick-capture';
-import { composeFromHandovers, HANDOVER_CHECKS_MS, quickAction, type QuickState } from '@/lib/quick-capture-logic';
+import { quickCapture, sheetsAbove } from '@/lib/quick-capture';
+import { composeFromHandovers, HANDOVER_CHECKS_MS, holdsHandover, quickAction, type QuickState } from '@/lib/quick-capture-logic';
 import { recorder } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { shouldDiscard } from '@/lib/recorder/recorder-logic';
@@ -670,25 +670,57 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setSheet({ open: true, step: 'record' });
   };
 
+  // A sheet drawn above the capture sheet (a reminder being written, a question before a
+  // permission) is open. Those are not this provider's, so they say so in `sheetsAbove`.
+  const sheetAbove = useSyncExternalStore(sheetsAbove.subscribe, sheetsAbove.any);
+  /** The compose sheet was asked to open and has not been drawn yet: it counts as open already. */
+  const composeAsked = useRef(false);
+  /** Pictures taken out of the shared folder that the compose sheet has not opened on yet. */
+  const takenHandovers = useRef<ReturnType<typeof composeFromHandovers> | null>(null);
+  const takingHandovers = useRef(false);
+
   /** What is on screen now, for deciding what a capture link or a handed-over picture opens. */
   const quickState = (handovers: number): QuickState => ({
     signedIn: Boolean(userId),
     sheetOpen: sheet.open,
     step: sheet.step,
-    composeOpen: compose !== null,
+    composeOpen: compose !== null || composeAsked.current,
     formOpen: areaForm !== null,
+    // Read from the store as well: a sheet that opened since this was last drawn counts already.
+    sheetAbove: sheetAbove || sheetsAbove.any(),
     recording: recorder.activeId() !== null,
     handovers,
   });
 
+  /**
+   * Opens the compose sheet on the pictures that were taken, unless something is being written
+   * by now (the copy took a moment). Then they wait here and open when that is over.
+   */
+  const presentHandovers = () => {
+    const waiting = takenHandovers.current;
+    if (!waiting || holdsHandover(quickState(0))) return;
+    takenHandovers.current = null;
+    // From here until the sheet is drawn, a look that a timer starts must not open a second one
+    // over it: with more than twenty pictures handed over, that would replace the first twenty.
+    composeAsked.current = true;
+    setTimeout(() => (composeAsked.current = false), 2000);
+    openCompose(waiting.inputs, waiting.context ? { context: waiting.context } : undefined);
+  };
+
   /** The pictures "Save to Scribe" left become the attachments of a compose sheet. */
   const openHandovers = async () => {
-    if (!userId) return;
-    const taken = await takeHandovers(userId);
-    if (taken.length === 0) return;
-    const { inputs, context } = composeFromHandovers(taken);
-    // Through the ref: the copy took a moment, and the card on screen may have changed meanwhile.
-    quick.current.compose(inputs, context ? { context } : undefined);
+    if (!userId || takingHandovers.current) return;
+    if (!takenHandovers.current) {
+      takingHandovers.current = true;
+      try {
+        const taken = await takeHandovers(userId);
+        if (taken.length > 0) takenHandovers.current = composeFromHandovers(taken);
+      } finally {
+        takingHandovers.current = false;
+      }
+    }
+    // Through the ref: the copy took a moment, and what is on screen may have changed meanwhile.
+    quick.current.present();
   };
 
   /** `scribe://capture`, with or without a mode. What it opens is decided in quick-capture-logic. */
@@ -708,15 +740,16 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  /** Scribe came forward: a picture may have been handed over, with no link to say so. */
+  /** Scribe came forward, or what was being written is done: a picture may be waiting, with no link to say so. */
   const lookForHandover = () => {
     if (!userId) return;
+    if (takenHandovers.current) return presentHandovers();
     if (quickAction({ mode: null }, quickState(pendingHandovers(userId))).kind === 'compose') void openHandovers();
   };
 
-  const quick = useRef({ link: onCaptureLink, look: lookForHandover, compose: openCompose });
+  const quick = useRef({ link: onCaptureLink, look: lookForHandover, present: presentHandovers });
   useEffect(() => {
-    quick.current = { link: onCaptureLink, look: lookForHandover, compose: openCompose };
+    quick.current = { link: onCaptureLink, look: lookForHandover, present: presentHandovers };
   });
 
   useEffect(() => {
@@ -741,11 +774,21 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     };
   }, [userId]);
 
-  // More pictures than one save holds were handed over: the rest follow once this sheet is done.
+  // A handed-over picture waits while something is being written (a note in the capture sheet, a
+  // save in the compose sheet, a reminder) and is taken when that is over. The same covers more
+  // pictures than one save holds: the rest follow once the compose sheet is done.
   const composing = compose !== null;
   useEffect(() => {
-    if (!composing) quick.current.look();
+    if (composing) composeAsked.current = false;
   }, [composing]);
+  const holding = holdsHandover({ signedIn: Boolean(userId), sheetOpen: sheet.open, step: sheet.step, composeOpen: composing, formOpen: areaForm !== null, sheetAbove, recording: false, handovers: 0 });
+  useEffect(() => {
+    if (!holding) quick.current.look();
+  }, [holding]);
+  // Another person signed in, or nobody: pictures taken for the one before are not theirs.
+  useEffect(() => {
+    takenHandovers.current = null;
+  }, [userId]);
 
   // ------------------------------------------------------------ the review card's controls
 

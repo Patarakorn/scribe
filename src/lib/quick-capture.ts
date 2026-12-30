@@ -35,3 +35,36 @@ export const quickCapture = {
     };
   },
 };
+
+// ------------------------------------------------------------------ sheets drawn above the capture sheet
+//
+// The capture sheet is not the front-most thing in the tabs: the reminder sheet, the question
+// before the system asks about notifications, and the capture sheet's own questions about the
+// camera and the microphone are drawn above it. A capture link that opened the sheet then would
+// open it underneath, and `mode=record` would start a recording nobody sees. The capture
+// provider cannot read those sheets' state (the reminders provider is nested inside it), so
+// each of them says here while it is open. (The compose sheet and the New Area sheet are the
+// capture provider's own, and it knows them without this.)
+
+const above = new Set<string>();
+const aboveListeners = new Set<() => void>();
+
+export const sheetsAbove = {
+  /** A sheet drawn above the capture sheet opened or closed. `name` is the sheet's own. */
+  set(name: string, open: boolean) {
+    if (above.has(name) === open) return;
+    if (open) above.add(name);
+    else above.delete(name);
+    for (const listener of [...aboveListeners]) listener();
+  },
+
+  /** True while any of them is open. */
+  any: (): boolean => above.size > 0,
+
+  subscribe(listener: () => void): () => void {
+    aboveListeners.add(listener);
+    return () => {
+      aboveListeners.delete(listener);
+    };
+  },
+};

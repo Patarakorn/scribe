@@ -5,6 +5,7 @@
 // save the card made whose picture never arrived is taken away again after a few hours.
 import { describe, expect, it, vi } from 'vitest';
 
+import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
 import { runPipeline } from '../src/pipeline/run';
 import type { PipelineDeps, Row } from '../src/pipeline/types';
@@ -60,7 +61,7 @@ describe('a picture from the share card, before it is read', () => {
     );
     const ai = createFakeAi();
     const read = vi.spyOn(ai, 'read');
-    const deps: PipelineDeps = { db: store.db, ai, now: () => NOW };
+    const deps: PipelineDeps = { db: store.db, ai, links: createFakeResolver(), now: () => NOW };
     const runner = { step: <T>(_name: string, fn: () => Promise<T>) => fn(), wait: async () => {} };
     const run = () => runPipeline({ job_id: JOB, item_id: ITEM, user_id: USER }, async () => deps, runner);
     return { ...store, run, read, saved: () => store.table('items').find((row) => row.id === ITEM)! };
