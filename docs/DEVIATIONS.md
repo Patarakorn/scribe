@@ -1726,7 +1726,96 @@ Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this secti
 
 ## M15 Quick capture from outside the app
 
-Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m15.md`.
+Perce's logs of 29 Dec 2026 say most of what he saves starts outside Scribe: a thought while doing something else, and above all screenshots of the app he is building, Scribe itself, which he then has to find again and bring in. M15 makes the way in shorter: a link that opens the capture sheet from a Shortcut, an action that hands Scribe a screenshot, and a share card that takes photos as well as links.
+
+Built in a Claude Code cloud session on 30 Dec 2026 from `docs/PLAN-M10-M16.md`, on top of M13 (with M12 and M11): no simulator, no phone, no Xcode, no hosted project, no real model. The server half is tested and ran against the local stack. The app half is tested logic under a thin layer that has never run on a device. **The Swift has never been compiled.** What is still to check on the Mac is in `docs/verify/m15.md`, and its first three items are about whether the native part builds at all. No board draws these states.
+
+### Decisions taken without Perce (the cloud session could not ask)
+
+1. **"Save to Scribe" is part of the app, not a target of its own.** The plan says "an App Intents target (as `targets/share` is built)". An action that opens the app when it runs has to be compiled into the app, and the `app-intent` target type of `@bacons/apple-targets` is marked untested and sets iOS 17 as its minimum, where the project's is 16.4. So the action is one Swift file in `targets/share/_shared/`, a folder the plugin adds to the app target as well as to the share extension (its README describes this for exactly such an action). No config key was added anywhere for it. Whether this builds, and whether the action then shows once in Shortcuts, is the first thing to check (`docs/verify/m15.md`, V1 and V2).
+2. **How a picture gets from the action to the compose sheet.** The action runs outside the app's JavaScript, so it cannot open a sheet. It writes the picture and a small JSON file beside it into `share/inbox` in the App Group's folder, where the share card's files already live, and opens Scribe. Scribe looks there when it comes forward (at once, and three more times over three seconds, since the file can land a moment after the app is in front), when a capture link arrives, and when a compose sheet closes. Nothing is saved until Save is tapped; Cancel throws the picture away. The picture goes through the same sheet and the same path as one picked in the app (M13's `openCompose`), so everything M13 built applies to it.
+3. **With Scribe already on screen, the action cannot wake it.** Perce's main case is a screenshot of Scribe taken inside Scribe. There the action's "open the app" changes nothing the app can see, so it would not look for the picture until it was left and returned to. The Shortcut in `docs/back-tap.md` therefore ends with a third step, "Open URLs" with `scribe://capture`: a capture link that finds a picture waiting opens the compose sheet instead of the capture sheet, whatever mode it names. The alternatives, not built: Scribe looking every few seconds while it is on screen, or a small native module through which the action tells the running app.
+4. **What a capture link does, by what is on screen** (`quickAction`, the one function that decides):
+   - Signed out: nothing. The link is dropped, so nothing opens by itself after signing in.
+   - The compose sheet or the New Area sheet is open: nothing. A link never puts typed words away.
+   - A picture is waiting from "Save to Scribe": the compose sheet.
+   - The capture sheet is open on its sources: a link that names a source goes on to it; the plain link does nothing. Inside a step: nothing.
+   - A recording or voice note is running: `mode=record` and `mode=voice` show it. A link never starts a second one and never stops the first. `mode=note` and `mode=camera` open as they do from the + button.
+   - Otherwise the capture sheet opens over the screen that is showing, with no navigation, and goes on to the named source as a tap on its tile would, so the camera and the microphone are asked for in the app's own words the first time.
+5. **`mode=voice` as well.** The plan names `note`, `record` and `camera`. The sheet has a voice note beside Record and a link for it cost nothing. A mode Scribe does not know opens the plain sheet, so a Shortcut written for a later version still opens something.
+6. **A link that starts the app waits for the session, 30 seconds at most.** After that it is dropped: a sheet must not appear by itself long after the tap.
+7. **Pictures that wait.** Several handed over before Scribe is opened become the attachments of one compose sheet, oldest first, twenty at most (the photo picker's own limit), the rest in a sheet after it. What the Shortcut passed as context is written once. A picture nobody opened is removed after a day; one that is damaged or belongs to another account is removed when found; signing out removes them all.
+8. **The capture token is widened by one thing.** Until M15 the phone's capture token could save a link and settle it. Now it can also create one picture: a photo or a screenshot, as a JPEG, with its thumbnail in the same request, and with no shared context (so never a page of photos saved as one). For such a picture it may say "the file is there" and settle Areas and a note, both only within ten minutes of the save, the window a link already had. A PDF, a picture without its thumbnail, a note and every other action are refused as before. The token cannot `combine`.
+9. **How the card uploads with no session.** Storage's policies are for a signed-in person, and the card has none. So the card sends the thumbnail inside the create request and the server stores it, and the server signs one upload address for the original: that picture's own path under its owner's folder, good once, never over a file that is there, for two hours. The card puts the file there and says so; the server then checks the file is there with its own key before it queues the read. The day's capture limit is counted before anything is stored or signed. The two other ways were worse: a Storage policy cannot know a capture token, and passing a 2 MB picture through the Edge Function as base64 doubles the upload and holds the function open.
+10. **Photos from the share card are one save each.** Up to ten at a time. Shared together they carry one batch id, as photos picked together in the app do, so they sit together in Files. The card's chips and note go to every one of them, and the chips shown are Scribe's suggestion for the first. They are not made one save: the card has one line for a note and two chips, no room to say "these belong together", and the token may not combine. To make one save of several, share them and combine in Scribe, or pick them in Scribe.
+11. **Kept first, then sent.** Each picture is made small on the phone (2048 on the long side, JPEG, with the thumbnail and the small copy for triage) and written to the shared folder before any request, so closing the card or losing the connection loses nothing. The card sends them one after another and, when its two-second bar runs out, waits up to eight seconds more for the sending to finish. Then it says where the picture went, or "Saved on this iPhone", and the app sends what is left from its outbox the next time it comes forward. A picture the server already has is not saved twice: the id is the same.
+12. **The day's limit, at the card.** A picture refused by the day's limit while the card is up is not kept, and the card says "That’s today’s limit for captures.", as it does for a link. One the card had already promised ("Saved on this iPhone") waits for tomorrow in the app's outbox, as M9 decided for promised saves.
+13. **Stand-ins for the screen tests.** Maestro can run neither a Shortcut nor another app's share sheet, so test builds have two more buttons under the sources: one leaves a picture exactly as the action does, one keeps a photo exactly as the card does. From there on the flows run the real thing. The action and the card themselves are checked on a phone.
+
+### What it set out to do, and where each stands
+
+| # | The plan | Now |
+| --- | --- | --- |
+| 1 | `scribe://capture` opens the capture sheet, with `?mode=note\|record\|camera`. Works from a Shortcut bound to Back Tap | `src/app/+native-intent.tsx` reads the link, `quickAction` decides, the capture provider opens. `mode=voice` too (decision 5). Logic tested (48 unit tests across rows 1 to 3); flows 130 to 132 written; never run on a device, and never from a real Shortcut |
+| 2 | An App Intents target: "Save to Scribe" takes an image, so a Shortcut can take a screenshot and open the compose sheet with it for context | The action is compiled into the app (decision 1), takes a picture and optional context, and hands it over through the shared folder (decisions 2, 3, 7). The reading side is tested; flow 133 written; **the Swift has never been compiled** |
+| 3 | The share extension accepts images, with the capture token widened to image creates | Decisions 8 to 12. The server: 17 function tests, 24 database tests, and `scripts/acceptance-m15.mjs --local`, 70 checks, three times in a row. The card: **Swift never compiled**. The app's half (sending what the card kept): tested logic, flow 134 written |
+| 4 | `docs/` gets the two-minute Back Tap set-up | `docs/back-tap.md`: both Shortcuts, Back Tap, the Action Button. Written from what iOS 18 calls things; never followed on a phone |
+
+### What a stolen capture token could do now
+
+The token lives in the App Group's folder on the phone and nowhere else; the server keeps its hash. Someone who had it (which takes the unlocked phone or a backup of it) could, until the person signs out on that phone:
+
+- **Before M15:** save links to the person's library, up to the day's limit, and change the Areas and note of a link saved in the last ten minutes.
+- **New with M15:** add pictures to the library, up to the day's limit of 100 captures: each one JPEG of at most 25 MB (the bucket's own limit), at a path the server chooses under the person's folder. They are read by the model like any save, so this spends the person's quota and puts unwanted saves in their Areas. And change the Areas and note of a picture saved in the last ten minutes, as for a link.
+- **One narrow thing:** with the id of a picture the app itself created in the last ten minutes and has not finished uploading, get an upload address for it and put a different picture there first. Ids are random and never shown, so this takes more than the token.
+- **Still not:** read, list or download anything, from the database or from storage (checked against the real local Storage by the acceptance script, with the token, with the public key and with both); delete or replace a file; save a PDF, a note or a recording; combine, take apart, rewrite, retry or move a save; touch a save older than ten minutes; reach another person's rows or folder.
+
+Storage checks only the type the upload declares, so a file that is not a JPEG but says it is would be stored; the worker then fails to read it and the save says so. That is the same for the app's own uploads.
+
+Signing out on the phone removes the device row, and the token stops working at once (acceptance section 6). There is still no way to end a phone's token from another device; that was so before M15.
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | No migration, no table, no column, no database function, no Storage policy. `supabase/tests/19_m15_quick_capture_test.sql` adds nothing to the schema; it pins what the widening leans on (what the two buckets take, that storage has no policy for a caller without a session, that a token is one hash read only by the server, that the day's limit is counted by the server alone). | The brief asked for no new table if one could be avoided. Everything needed was there: `devices.capture_token_hash`, the two buckets, the usage counter |
+| 2 | An existing test was changed on purpose. `supabase/functions/tests/capture/m5.test.ts` listed `uploaded` among the actions a capture token is refused. That line was taken out and the test renamed "can save a link, and nothing the card does not send". | M15 reverses that one line: the card must say when its picture is in storage. What `uploaded` is still refused for (a save that is not a card's picture, an older one, another person's) is in `tests/capture/m15.test.ts` |
+| 3 | `packages/shared/src/capture.ts`: `create` may carry `thumb` (base64, at most 120,000 characters, only with a JPEG original), and the answer may carry `upload_path` or `uploaded`. The app never sends `thumb` and never gets either. | The card has no session to upload a thumbnail with |
+| 4 | The server uses its own key for three Storage calls on the card's path: storing the thumbnail, signing the address, and asking whether the original is there. The app's path still asks Storage as the person. | With no session there is nobody to ask as. The paths are computed by the server from the owner and the save's id, never taken from the request |
+| 5 | `share_settle` answers a picture as it answers a link. Its error for anything else is still named `not_a_link`. | Shipped cards read that name |
+| 6 | The shared folder has two boxes now: `share/outbox` (what the card kept: links as before, and pictures as a JSON file with a JPEG beside it) and `share/inbox` (what "Save to Scribe" left). A JSON file with no `kind` is a link, as before M15. A JPEG with no JSON, left by a card that was killed between the two writes, is removed after an hour. | An older card and a newer app, or the other way round, read each other's files |
+| 7 | A handed-over picture is copied out of the shared folder into the app's cache when the compose sheet takes it, and the copy is removed after an hour. | The compose sheet holds a file address for as long as it is open; the shared folder is emptied as soon as the picture is taken, so it cannot be taken twice |
+| 8 | For a running app the router is told "no navigation" (`redirectSystemPath` returns null); for an app the link started it is told to open Ask. | The capture sheet is an overlay, not a screen. `src/app/(tabs)/capture.tsx` stays the plain redirect it was: the tab bar may draw that route without anyone asking for it |
+| 9 | The capture sheet goes on to the camera or the recorder a tick after it opens, and for the camera only once the permission state is known. | The same code as a tap on the tile; the wait keeps the camera question from being skipped on a cold start |
+| 10 | The card's upload sends the project's public key in two headers with the signed address. | The local Storage takes the file with or without them (the acceptance script does one of each); the hosted one sits behind a gateway that may want the key. Not checked on hosted |
+| 11 | Flows 130 to 134 have a tag of their own, `quick`, beside `capture`. | To run the five alone |
+
+### For Perce to confirm (visible choices made in M15)
+
+1. **The screenshot Shortcut has three steps**, and the third is a link (decision 3). If that is one too many, say so: the fix is for Scribe to notice by itself.
+2. **Words nobody chose.** The action: "Save to Scribe", its parameter "Picture" and its field "Context", the summary "Save Picture to Scribe", and its description "Opens Scribe with a picture attached, so you can say what it is before it is saved." Its refusals: "Open Scribe and sign in first.", "Scribe can take a photo or a screenshot here.", "That picture is too large for Scribe.", "Scribe couldn’t keep that picture. Try again." The card: "Photo" and "3 photos" where a link's card names the site, "Couldn’t read this photo", "Couldn’t save this photo", "Scribe saves links and photos from here". The app: "Couldn’t read a picture you shared."
+3. **`mode=voice` exists** (decision 5).
+4. **A link while signed out is dropped**, not kept until after sign-in.
+5. **A screenshot handed over is not saved until Save is tapped**, and Cancel throws it away. It is never put in Photos. One nobody opened is gone after a day.
+6. **Several screenshots handed over open in one compose sheet.** With M13's rule that means: write a shared context and they become one save; leave it empty and each is its own.
+7. **Photos from the share card are one save each** (decision 10), and the card's note goes on every one.
+8. **Ten photos at most from the share sheet.** With more selected, Scribe is not offered. The number is `NSExtensionActivationSupportsImageWithMaxCount`.
+9. **A photo shared as a PNG is typed "Screenshot"**, anything else "Photo", as the app's picker guesses.
+10. **The card waits up to eight seconds** after its bar for photos to finish sending before it says "Saved on this iPhone".
+11. **The Back Tap guide puts Quick capture on Double Tap** and the screenshot on Triple Tap, because a Double Tap fires by accident more often.
+
+### Known limits
+
+- **Nothing native was built.** Every line of Swift in this milestone is unchecked by a compiler: `targets/share/_shared/SaveToScribe.swift`, `targets/share/SharePicture.swift`, and the picture paths added to `ShareModel.swift`, `ShareAPI.swift` and `ShareStore.swift`. Expect compile errors; `docs/verify/m15.md` V1 lists where they are likeliest.
+- **Not confirmed about the action:** that a file in `_shared` is compiled into the app; that the action then shows once in Shortcuts and not twice (the extension has the same file); that `openAppWhenRun` is accepted in the extension's copy; that opening the app works from Back Tap with the phone unlocked and Scribe closed.
+- **Scribe on screen needs the link** (decision 3). Without the Shortcut's last step, a picture handed over while Scribe is in front waits until Scribe is left and returned to.
+- **A reminder's sheet is not known to the link.** With one open, the capture sheet opens anyway. Whether it lands over or under, and what happens to typed words, was not seen (V6).
+- **The flows have never run**, and flow 133 and 134 use stand-ins for the action and the card.
+- **A transparent PNG is flattened** when the card makes it a JPEG; its background may come out black (V10).
+- **The signed upload was only tried on local Storage.** The hosted project's gateway may differ (technical difference 10; V11).
+- **A card newer than the server** gets 403 for a picture and keeps it for the app to send, by design; not seen (V12).
+- **One flaky check.** The first `npm run check` after merging M13 reported one failing unit test in a run that took 88 seconds on a loaded machine. Its name was not captured, and no run since has failed.
+- **Back Tap itself**, the Action Button and the Shortcuts app's own permission questions are described from knowledge of iOS, not from a phone.
 
 ## M16 MCP server
 

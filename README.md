@@ -11,12 +11,13 @@ Built with Expo (React Native) and Supabase, with AWS for background work. See `
 | `src/app` | Screens (Expo Router). `sign-in`, and the four tabs under `(tabs)` |
 | `src/components`, `src/providers`, `src/lib` | Glass, tab bar, toast and other shared pieces; sign-in, theme and toast state; tokens and helpers |
 | `packages/shared` | Code shared by the app, the Edge Functions and the workers: model IDs, queue message shapes, what a link is and how a save is read |
-| `targets/share` | The iOS share extension: the card that saves a link from another app (Swift, added to the build by `@bacons/apple-targets`) |
+| `targets/share` | The iOS share extension: the card that saves a link or photos from another app (Swift, added to the build by `@bacons/apple-targets`). `targets/share/_shared` is compiled into the app as well: it holds "Save to Scribe", the action a Shortcut uses to hand Scribe a screenshot |
 | `modules` | Small native modules of our own: the emoji keyboard, place search through MapKit, and whether the clipboard holds a link |
 | `supabase/migrations`, `supabase/tests` | The database, its access rules, and the tests that prove one person cannot reach another's data |
 | `supabase/functions` | Edge Functions. `capture` takes a save in (from the app, or from the share card with its capture token), `chat` answers a question in Ask (search, tools, a streamed answer), `pipeline-ping` proves the Supabase → AWS → Supabase round trip |
 | `workers` | AWS Lambda functions and their SAM template (queue, dead-letter queue, dispatcher, durable worker). `workers/src/links` reads links: the guarded fetch, the page reader and the Supadata client. `workers/src/pdf` draws a PDF's pages as pictures with PDFium (WebAssembly, inside the bundle), for the deck |
 | `docs/DEVIATIONS.md` | Where the build differs from the PRD or the design, and why |
+| `docs/back-tap.md` | How to open Scribe's capture sheet, or send it a screenshot, with a tap on the back of the phone: two Shortcuts and where to bind them |
 
 ## Run the app
 
@@ -56,6 +57,7 @@ Only the publishable key belongs in `.env.local`. Secret keys never go in the ap
 | `node scripts/merge-places.mjs` | The one-off clean-up after M11: says which saved places on the local stack are the same real place (same name and neighbourhood, never two cities) and would become one, with every row, its pin and its save listed under the place, and the names it keeps apart. Read that before `--write`: a merge cannot be undone in the app. `--write` merges them; `--user <id>` keeps to one person; `--hosted --user <id>` does it on the hosted project, and without `--hosted` it refuses anything but this machine |
 | `node scripts/acceptance-m12.mjs --local` | Saves a note on the local stack (with `npm run functions:local` and `npm run worker:local` running), edits a paragraph of what Scribe wrote and checks that the edit is stored and marked, that an edit typed over words that have since changed is refused, that Ask brings the save back for a question only the new words answer, that a rewrite around a new context note keeps the edit, and that "Rewrite from the original" takes it away again, from the save and from Ask. It also checks that goals keep the order they are put in, and that a second person can edit, rewrite, reorder and change nothing. It makes two accounts of its own and removes them. Without `--local` it runs against the hosted project and the real models |
 | `node scripts/acceptance-m13.mjs --local` | Saves the grocery screenshot on the local stack with and without the note "friction log for my app Scribe" and checks that the note files it in App Notes with no reminder; that a note changed on a read save writes it again and moves it only if Scribe had filed it; that two photos with a shared context become one save with a page and a note for each, that two without one stay two saves, and that a photo can be added to a save that exists; that an added reminder follows a moved save and a suggested one is made again or dropped, before and after the save is read; that an Area gets a line about what it holds, never over one the person wrote, which reaches filing and which nobody else can read; and that no Area named after the medium is made. Without `--local` it sends the two friction-log screenshots in `fixtures/m13/` (made by `scripts/make-fixtures-m13.py`) to the hosted project with the real models, and removes what it made. Run the hosted one three times in a row |
+| `node scripts/acceptance-m15.mjs --local` | Saves two pictures on the local stack the way the share card does, with the phone's capture token and no session (with `npm run functions:local` and `npm run worker:local` running): the server keeps the thumbnail and signs one upload address, the picture is put there, confirmed, settled with the card's Area and note, and read. Checks that the address takes that one picture once and nothing else, that the token still cannot save a PDF or a note, use any other action, reach an older save or read anything back, that a second person can reach none of it, that the day's limit refuses a picture before anything is stored, and that the token is dead after sign-out. Without `--local` it runs the same against the hosted project and removes what it made |
 | `npm run seed:edge` | Makes the three local accounts for the M9 edges again: `capped` (at the day's 100 captures), `longday` (at the day's 8 hours of recording) and `leaver` (the one that is deleted). The screen tests reset them before the flows that use them |
 | `node scripts/make-m8-fixtures.mjs` | Writes `fixtures/m8/lecture-14-island-biogeography.pdf` again: sixty slides from the list in `packages/shared/src/fake-deck.ts` |
 
@@ -81,7 +83,7 @@ They run on simulators of their own, named `Scribe E2E 1` to `3`, which `npm run
 | `npm run e2e` | Every flow, on one simulator. About 30 minutes |
 | `npm run e2e -- --lanes 3` | Every flow, side by side on three simulators. About 11 minutes. `npm run e2e:build -- 3` installs the test app on all three |
 | `npm run e2e -- --smoke` | The ten flows tagged `smoke`, one per part of the app. About 5 minutes on one simulator, 2 on three |
-| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`. `journey` picks the five walks from one end of the app to the other (flows 79 to 83) |
+| `npm run e2e -- --tags ask,reminders` | The flows of those parts. Each flow's `tags:` names its part: `auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`. `journey` picks the five walks from one end of the app to the other (flows 79 to 83). `quick` picks the five flows of capture from outside the app (130 to 134) |
 | `npm run e2e -- 37 38` | Flows by number, or by file name |
 | `npm run e2e -- --failed` | Only the flows that failed last time |
 | `npm run e2e -- --list` | Shows what would run, and runs nothing |
@@ -96,7 +98,9 @@ Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-de
 
 ### The share card
 
-The share card is its own target, so a change to `targets/share` needs a native build (`npx expo run:ios`), not a reload. It talks to the `capture` function with a capture token that Scribe makes at sign-in and removes at sign-out; the server keeps only the token's hash. To try it on a simulator, sign in to Scribe, open a page in Safari, choose Share, then Scribe.
+The share card is its own target, so a change to `targets/share` needs a native build (`npx expo run:ios`), not a reload. It talks to the `capture` function with a capture token that Scribe makes at sign-in and removes at sign-out; the server keeps only the token's hash. To try it on a simulator, sign in to Scribe, open a page in Safari, choose Share, then Scribe. It takes photos too, up to ten at a time: share them from Photos. The token can save a link or one picture and settle it, and nothing else; `docs/DEVIATIONS.md` (M15) says what a stolen one could do.
+
+`scribe://capture` opens the capture sheet from outside the app, and `?mode=note`, `camera`, `record` or `voice` goes straight to that source. On a simulator: `xcrun simctl openurl booted 'scribe://capture?mode=note'`. `docs/back-tap.md` binds it to Back Tap.
 
 The Supadata key that reads videos and reels lives in Parameter Store. Store it with `node workers/scripts/wire-secrets.mjs supadata`. The local worker uses a stand-in reader unless `SUPADATA_API_KEY` is set.
 
