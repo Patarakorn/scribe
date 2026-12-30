@@ -241,7 +241,7 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
 
 // ------------------------------------------------------------------ understand
 
-export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean } = {}): Promise<StageResult<Understood>> {
+export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean; original?: boolean } = {}): Promise<StageResult<Understood>> {
   return guarded<Understood>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
@@ -331,8 +331,10 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
     const title = item.title_edited && item.title ? item.title : result.title;
     // So do the words they edited (M12): the summary line, and the article's blocks with their marks.
-    const dek = item.text_edited ? item.dek : result.dek;
-    const keptWords = item.text_edited && item.article?.blocks ? { blocks: item.article.blocks, marks: item.article.marks ?? [] } : {};
+    // "Rewrite from the original" is the one rewrite that lets them go.
+    const edited = item.text_edited === true && !options.original;
+    const dek = edited ? item.dek : result.dek;
+    const keptWords = edited && item.article?.blocks ? { blocks: item.article.blocks, marks: item.article.marks ?? [] } : {};
     const platform = item.source_platform && isLinkPlatform(item.source_platform) ? item.source_platform : 'web';
     const source =
       guide && item.source_line
@@ -348,6 +350,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek) : viewData,
       article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
+      ...(options.original ? { text_edited: false } : {}),
     });
 
     const mine = { item_id: job.item_id, user_id: job.user_id };

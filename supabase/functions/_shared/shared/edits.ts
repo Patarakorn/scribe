@@ -11,14 +11,20 @@ import { isMarkerLine } from './recording.ts';
 export const MAX_EDIT_CHARS = 4000;
 const MAX_EDITED_PARTS = 2000;
 
-const Part = z.object({ index: z.number().int().min(0).max(100_000), text: z.string().max(MAX_EDIT_CHARS) });
+/** The longest stretch of stored words an edit may name as what it was typed over. */
+const MAX_WAS_CHARS = 20_000;
+const Was = z.string().max(MAX_WAS_CHARS);
+
+const Part = z.object({ index: z.number().int().min(0).max(100_000), text: z.string().max(MAX_EDIT_CHARS), was: Was });
 
 /**
  * The parts that changed. `blocks` counts the article's blocks as they are stored, and `lines`
- * the timed lines of the transcript as they are read, both before this edit.
+ * the timed lines of the transcript as they are read, both before this edit. Every part says
+ * what it was typed over (`was`; for a summary line the save did not have, the empty string):
+ * a place is only a number, and the save may have been written again since the person began.
  */
 export const TextEdits = z.object({
-  dek: z.string().max(MAX_EDIT_CHARS).optional(),
+  dek: z.object({ text: z.string().max(MAX_EDIT_CHARS), was: Was }).optional(),
   blocks: z.array(Part).max(MAX_EDITED_PARTS).optional(),
   lines: z.array(Part).max(MAX_EDITED_PARTS).optional(),
 });
@@ -55,7 +61,7 @@ export function applyTextEdits(stored: EditableText, edits: TextEdits): TextPatc
   let nextArticle = article;
 
   if (edits.dek !== undefined) {
-    const dek = oneLine(edits.dek) || null;
+    const dek = oneLine(edits.dek.text) || null;
     if (dek !== (stored.dek ?? null)) {
       patch.dek = dek;
       if (article) nextArticle = { ...article, dek };
@@ -89,6 +95,39 @@ export function applyTextEdits(stored: EditableText, edits: TextEdits): TextPatc
   }
 
   return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** The timed lines of a stored text, or null when it has no transcript. */
+function timedLines(rawText: string | null): { text: string }[] | null {
+  if (!rawText) return null;
+  const at = rawText.indexOf(`${TRANSCRIPT_HEADING}\n`);
+  return at < 0 ? null : parseTimedText(rawText.slice(at + TRANSCRIPT_HEADING.length + 1));
+}
+
+/**
+ * True when every part of an edit is still what the person typed over: the summary line, each
+ * block and each line holds the words the edit names, give or take the space around them. When
+ * it is false the save changed underneath (it was written again, or edited elsewhere) and the
+ * edit must not be applied: its places would point at other words.
+ */
+export function editsFit(stored: EditableText, edits: TextEdits): boolean {
+  if (edits.dek !== undefined && oneLine(edits.dek.was) !== oneLine(stored.dek ?? '')) return false;
+  if (edits.blocks?.length) {
+    const blocks = isRecord(stored.article) && Array.isArray(stored.article.blocks) ? stored.article.blocks : [];
+    for (const edit of edits.blocks) {
+      const now = blockWords(blocks[edit.index]);
+      if (now === null || oneLine(now) !== oneLine(edit.was)) return false;
+    }
+  }
+  if (edits.lines?.length) {
+    const lines = timedLines(stored.raw_text);
+    if (!lines) return false;
+    for (const edit of edits.lines) {
+      const line = lines[edit.index];
+      if (!line || isMarkerLine(line.text) || oneLine(line.text) !== oneLine(edit.was)) return false;
+    }
+  }
+  return true;
 }
 
 /** The stored text with some of its timed lines changed, or null when none would change. What comes before the transcript is left as it is. */
