@@ -10,7 +10,6 @@
 //     function the return value is checkpointed, and nothing a person saved belongs there.
 //   * A failure the person should be told about is returned as { failed: message }; anything
 //     else is thrown, and the caller decides whether to try again.
-import { findSimilarArea } from '@scribe/shared/areas';
 import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
@@ -18,16 +17,18 @@ import { localDate, shortDate } from '@scribe/shared/dates';
 import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
-import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
+import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
+import { fileShown, fileUnplaced } from './filing';
 import { filedWhere, followReminders } from './follow';
 import { loadKnownPlaces, storePlaces } from './places';
 import { attachedView, attachedWords, chapterLong, loadAttached, loadNotes, LONG_TRANSCRIPT_CHARS, matchSlides, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
+export { fileShown };
 
 /** The review card stays up for 10 seconds. The pipeline files an unplaced save only after that. */
 export const SETTLE_AFTER_SECONDS = 15;
@@ -36,7 +37,6 @@ export const LINK_UNREADABLE = 'Couldn’t read this link.';
 /** Ends the text kept for a link while its reader is still working: what is there is only part of it. */
 export const READING_MARK = '\n\n[[reading]]';
 const LINK_READER = 'link-reader';
-const FALLBACK_AREA: ProposedArea = { name: 'Unsorted', emoji: '📁' };
 
 /** `deck_pages` is how many pages the deck stages have to draw: 0 for anything that is not a deck. */
 export type Understood = {
@@ -91,12 +91,27 @@ const ITEM_COLUMNS =
   'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
-export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
+export async function loadItem(job: Pick<Job, 'item_id' | 'user_id'>, deps: Pick<PipelineDeps, 'db'>): Promise<Item | null> {
   const rows = await deps.db.select<Item>('items', { id: job.item_id, user_id: job.user_id, deleted_at: null }, { columns: ITEM_COLUMNS, limit: 1 });
   return rows[0] ?? null;
 }
 
 const owned = (job: Job) => ({ id: job.item_id, user_id: job.user_id });
+
+export const DELETED_MEANWHILE = 'deleted while it was being read';
+
+/**
+ * A job found its save deleted. A deleted save can still come back (Undo, for an hour), so it is
+ * not left as the job found it: one that was being written again is not any more, and one that
+ * was never read says it could not be read, which is what offers "Try again". Nothing is written
+ * to a save that is there, or to one that is gone for good.
+ */
+export async function leaveDeleted(job: Pick<Job, 'item_id' | 'user_id'>, deps: Pick<PipelineDeps, 'db'>): Promise<void> {
+  const [row] = await deps.db.select<{ status: string; rewriting: boolean | null; deleted_at: string | null }>('items', owned(job as Job), { columns: 'status,rewriting,deleted_at', limit: 1 });
+  if (!row || row.deleted_at === null) return;
+  if (row.rewriting === true) await deps.db.update('items', owned(job as Job), { rewriting: false });
+  else if (row.status !== 'ready' && row.status !== 'failed' && row.status !== 'recording') await deps.db.update('items', owned(job as Job), { status: 'failed', error: DELETED_MEANWHILE });
+}
 
 export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null, credits: number | null = null): Promise<void> {
   const finished = deps.now();
@@ -547,53 +562,6 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
   await followReminders(job, deps, [current.id], targets.map((area) => area.id));
   await deps.db.update('areas', { id: current.id, user_id: job.user_id }, { deleted_at: deps.now() });
   return done;
-}
-
-/**
- * A page that is a save of its own again (its guide was given up, or it was left out of it): if
- * it was never filed, it is filed now. `prefer` is where the guide was. A page still being read
- * is left to its own `settle`, which no longer finds it hidden; one that failed is not filed.
- */
-export async function fileShown(job: Job, deps: PipelineDeps, prefer: readonly string[] = []): Promise<void> {
-  const item = await loadItem(job, deps);
-  if (!item || item.status !== 'ready' || item.hidden_in_areas === true) return;
-  const links = await deps.db.select('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id', limit: 1 });
-  if (links.length > 0) return;
-  await fileUnplaced(job, deps, item, { area_ids: [...prefer], new_area: null });
-}
-
-async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Pick<Understood, 'area_ids' | 'new_area'>): Promise<void> {
-  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,sort' });
-  let live = await liveAreas();
-  let targets = understood.area_ids.filter((id) => live.some((area) => area.id === id));
-
-  if (targets.length === 0) {
-    const guess = item.triage?.areas?.[0]?.area_id;
-    const proposal = understood.new_area ?? normalizeNewArea(item.triage?.new_area, live) ?? (guess && live.some((area) => area.id === guess) ? null : FALLBACK_AREA);
-    if (!proposal) {
-      targets = [guess!];
-    } else {
-      // Never an Area whose name repeats or nearly repeats one the person already has.
-      let home = findSimilarArea(proposal.name, live);
-      if (!home) {
-        const id = crypto.randomUUID();
-        try {
-          // After the Areas the person already has, not among them.
-          const sort = live.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0) + 1;
-          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort });
-          home = { id, ...proposal };
-        } catch (error) {
-          // The app created the same Area a moment ago (the unique index refused ours): use theirs.
-          if (!/failed with 409$/.test((error as Error).message)) throw error;
-          live = await liveAreas();
-          home = findSimilarArea(proposal.name, live);
-          if (!home) throw error;
-        }
-      }
-      targets = [home.id];
-    }
-  }
-  await deps.db.insert('item_areas', targets.map((area_id) => ({ item_id: job.item_id, area_id, user_id: job.user_id, assigned_by: 'ai' })), { onConflict: 'item_id,area_id' });
 }
 
 export type { Row };

@@ -5,11 +5,13 @@
 import { alert } from './alert';
 import { areaSummaries } from './area-summary';
 import { attachLate, releaseAttached, runAttach } from './attach';
+import { runCombine } from './combine';
 import { firstCovers } from './cover';
 import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
+import { leavePages, named, pageLate } from './pages';
 import { relate } from './relate';
 import { refileByNote } from './rewrite';
-import { embed, extract, extractPoll, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
+import { embed, extract, extractPoll, fail, FAILED, finish, type Job, leaveDeleted, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
 import type { PipelineDeps } from './types';
 
 export { SETTLE_AFTER_SECONDS };
@@ -117,19 +119,34 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
     } catch (error) {
       if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     }
+    // A save that was added to another before it had been read (M14): that save was written
+    // without it, and is written again now that this one can be read.
+    try {
+      const late = await stage('page-late', (deps) => pageLate(job, deps));
+      if (late) await runCombine({ ...job, item_id: late }, getDeps, named(runner, 'page-'), { log: false });
+    } catch (error) {
+      if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    }
     return { item_id: job.item_id, status: 'ready' };
   } catch (error) {
     if (error instanceof Stop) {
-      if ('skipped' in error.outcome) return { item_id: job.item_id, status: 'skipped' };
+      if ('skipped' in error.outcome) {
+        // Deleted before or while it was read. If it comes back (Undo), it says it could not be read.
+        await stage('deleted', (deps) => leaveDeleted(job, deps));
+        return { item_id: job.item_id, status: 'skipped' };
+      }
       const { failed } = error.outcome;
       await stage('fail', (deps) => fail(job, deps, failed, failed));
       await stage('fail-attached', (deps) => releaseAttached(job, deps));
+      // One that could not be read is no page of anything: it is a save of its own, where it can be tried again.
+      await stage('fail-page', (deps) => leavePages(job, deps));
       return { item_id: job.item_id, status: 'failed' };
     }
     if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     const detail = error instanceof Error ? error.message : 'unknown error';
     await stage('fail', (deps) => fail(job, deps, FAILED, detail));
     await stage('fail-attached', (deps) => releaseAttached(job, deps));
+    await stage('fail-page', (deps) => leavePages(job, deps));
     return { item_id: job.item_id, status: 'failed' };
   }
 }

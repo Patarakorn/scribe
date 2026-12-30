@@ -16,10 +16,11 @@ export type Row = Record<string, unknown>;
 
 export type { PushSender };
 /** Every condition must hold. A list means "any of these"; null means "is null"; { lt } means "before" (a row with no value never matches). */
-export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string }>;
+export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string } | { gt: string }>;
 
 export type Db = {
-  select<T = Row>(table: string, filter: Filter, options?: { columns?: string; limit?: number }): Promise<T[]>;
+  /** `order`: one column, ascending. Without it the order is the store's own, which is no order to page by. */
+  select<T = Row>(table: string, filter: Filter, options?: { columns?: string; limit?: number; order?: string }): Promise<T[]>;
   /** With onConflict (the columns that identify a row), rows that already exist are skipped. */
   insert(table: string, rows: Row | Row[], options?: { onConflict?: string }): Promise<void>;
   /** Returns how many rows changed. */

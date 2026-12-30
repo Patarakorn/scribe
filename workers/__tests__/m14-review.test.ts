@@ -211,6 +211,16 @@ describe('a page that is still being read when the wait is over', () => {
     expect([t.row(NOTE).hidden_in_areas, t.row(GUIDE).rewriting]).toEqual([true, false]);
   });
 
+  it('counts a save whose read is queued as being read, and one whose file never arrived as not: that one is given back', async () => {
+    const waiting = setup({ items: [lecture({ rewriting: true }), note({ status: 'queued' })], relations: [page(LECTURE, NOTE)], job, extra: { job_log: [job, { id: 'read-note', user_id: USER, item_id: NOTE, stage: 'ingest', status: 'queued' }] } });
+    await runCombine(lectureJob, async () => waiting.deps, noWait);
+    expect([waiting.pages(LECTURE), waiting.row(NOTE).hidden_in_areas]).toEqual([[NOTE], true]);
+
+    const never = setup({ items: [lecture({ rewriting: true }), note({ status: 'queued' })], relations: [page(LECTURE, NOTE)], job });
+    await runCombine(lectureJob, async () => never.deps, noWait);
+    expect([never.pages(LECTURE), never.row(NOTE).hidden_in_areas]).toEqual([[], false]);
+  });
+
   it('has the recording written again with it when its own read ends', async () => {
     const t = setup({ items: [lecture(), note({ status: 'queued' })], relations: [page(LECTURE, NOTE)], job: { id: JOB, user_id: USER, item_id: NOTE, stage: 'ingest', status: 'queued' }, extra: { item_areas: [filed(LECTURE, SCHOOL)] } });
     expect(await runPipeline(noteJob, async () => t.deps, noWait)).toEqual({ item_id: NOTE, status: 'ready' });
@@ -309,9 +319,23 @@ describe('the sweeper, for a save that is out of the Areas behind nothing', () =
   });
 
   it('gives back the page of a save that was removed, where that save was if the page was never filed', async () => {
-    const t = setup({ items: [lecture({ deleted_at: GONE }), note({ created_at: old })], relations: [page(LECTURE, NOTE)], extra: { item_areas: [filed(LECTURE, SCHOOL)] } });
-    expect((await run(t)).shown).toBe(1);
+    const t = setup({ items: [lecture({ deleted_at: old }), note({ created_at: old })], relations: [page(LECTURE, NOTE)], extra: { item_areas: [filed(LECTURE, SCHOOL)] } });
+    const result = await run(t);
+    // The same pass then removes the save for good: the page was given back first, while the save still said where it was.
+    expect([result.shown, result.purged]).toEqual([1, 1]);
     expect([t.row(NOTE).hidden_in_areas, t.pages(LECTURE), t.areasOf(NOTE)]).toEqual([false, [], [SCHOOL]]);
+  });
+
+  it('leaves the page of a save deleted a moment ago: Undo can still bring both back together', async () => {
+    const t = setup({ items: [lecture({ deleted_at: GONE }), note({ created_at: old })], relations: [page(LECTURE, NOTE)] });
+    expect((await run(t)).shown).toBe(0);
+    expect([t.row(NOTE).hidden_in_areas, t.pages(LECTURE)]).toEqual([true, [NOTE]]);
+  });
+
+  it('gives back a page that could not be read, though the save it was added to is there', async () => {
+    const t = setup({ items: [lecture(), note({ status: 'failed', created_at: old })], relations: [page(LECTURE, NOTE)] });
+    expect((await run(t)).shown).toBe(1);
+    expect([t.row(NOTE).hidden_in_areas, t.pages(LECTURE)]).toEqual([false, []]);
   });
 
   it('is not misled by an accepted offer’s own rows: a page whose guide is gone is given back though the offer still names it', async () => {
