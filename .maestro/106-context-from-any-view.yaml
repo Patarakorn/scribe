@@ -1,3 +1,5 @@
+# The demo library is shared by every flow of a lane, in number order. No earlier flow gives the
+# film list or the sunset a note; flow 103 changes their titles, which this flow does not read.
 appId: com.percemato.scribe
 name: 106-context-from-any-view
 tags:
@@ -8,6 +10,8 @@ tags:
     id: area-fun
 - tapOn:
     id: save-${ID_ITEM_FILMS}
+- tapOn:
+    id: view-tab-list
 - assertVisible:
     id: list-view
 
@@ -28,7 +32,8 @@ tags:
     id: more-button
 - tapOn:
     id: save-menu-context
-- tapOn:
+# The field has the keyboard as the sheet opens.
+- assertVisible:
     id: context-note-input
 - inputText: 'For the flight to Tokyo.'
 - tapOn:

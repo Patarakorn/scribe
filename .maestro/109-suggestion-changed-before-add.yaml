@@ -1,3 +1,6 @@
+# The demo library is shared by every flow of a lane, in number order. It is seeded with seven
+# suggestions and flows 17, 19, 44 and 88 use six of them, so this flow needs only that one is
+# left, and says nothing about what is left after it.
 appId: com.percemato.scribe
 name: 109-suggestion-changed-before-add
 tags:
@@ -39,8 +42,5 @@ tags:
     speed: 80
 - tapOn:
     id: reminders-back
-
-# Add and Dismiss on the card are as they were (flow 44).
 - assertVisible:
-    text: 'Add'
-    index: 0
+    id: tile-all

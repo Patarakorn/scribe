@@ -1,3 +1,6 @@
+# The demo library is shared by every flow of a lane, in number order. So this flow asserts only
+# what it typed: an earlier flow may have changed a title, or the view a save opens in (flow 70
+# leaves the concert opening as an article). It leaves four titles longer than it found them.
 appId: com.percemato.scribe
 name: 103-headline-in-every-view
 tags:
@@ -5,39 +8,69 @@ tags:
 ---
 - runFlow: common/sign-in-demo.yaml
 
+# The map: the headline is in a chip under the bar. Pressed, it is a field and the bar holds Done.
+# (Nothing is typed here: other flows read this title.)
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-${ID_ITEM_TOKYO1}
+- assertVisible:
+    id: map-view
+- assertVisible:
+    id: map-headline
+- tapOn:
+    id: map-headline
+- assertVisible:
+    id: headline-input
+- tapOn:
+    id: headline-done
+- assertNotVisible:
+    id: headline-input
+- assertVisible:
+    id: map-headline
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
 # The list: the headline is pressed, changed, and Done on the bar saves it.
+# (The field has the keyboard as it opens, with the caret at the end; a tap on it would move the caret.)
 - tapOn:
     id: area-fun
 - tapOn:
     id: save-${ID_ITEM_FILMS}
+- tapOn:
+    id: view-tab-list
 - assertVisible:
     id: list-view
 - tapOn:
     id: headline
-- tapOn:
+- assertVisible:
     id: headline-input
 - inputText: ', ranked'
 - tapOn:
     id: headline-done
 - assertVisible: 'Headline saved'
-- assertVisible: 'Films Ana recommended, ranked'
+- assertVisible: '.*, ranked'
 - tapOn:
     id: save-back
 
 # The event card is headed by the save's own title, and it is changed the same way.
 - tapOn:
     id: save-${ID_ITEM_CONCERT}
+- tapOn:
+    id: view-tab-event
 - assertVisible:
     id: event-card
 - tapOn:
     id: event-title
-- tapOn:
+- assertVisible:
     id: headline-input
 - inputText: ', balcony'
 - tapOn:
     id: headline-done
 - assertVisible: 'Headline saved'
-- assertVisible: 'Winter concert at Sanders Theatre, balcony'
+- assertVisible: '.*, balcony'
 - tapOn:
     id: save-back
 
@@ -58,12 +91,13 @@ tags:
     speed: 40
 - tapOn:
     id: headline
-- tapOn:
+- assertVisible:
     id: headline-input
 - inputText: ', December'
 - tapOn:
     id: headline-done
 - assertVisible: 'Headline saved'
+- assertVisible: '.*, December'
 - tapOn:
     id: save-back
 - tapOn:
@@ -83,21 +117,23 @@ tags:
     speed: 40
 - tapOn:
     id: save-${ID_ITEM_HARNESS}
+- tapOn:
+    id: view-tab-transcript
 - assertVisible:
     id: transcript-view
 - tapOn:
     id: transcript-headline
-- tapOn:
+- assertVisible:
     id: headline-input
 - inputText: ', in short'
 - tapOn:
     id: headline-done
 - assertVisible: 'Headline saved'
-- assertVisible: 'What an agent harness actually does, in short'
+- assertVisible: '.*, in short'
 # The same title is on the article, and in the Area's list.
 - tapOn:
     id: view-tab-article
-- assertVisible: 'What an agent harness actually does, in short'
+- assertVisible: '.*, in short'
 - tapOn:
     id: save-back
-- assertVisible: 'What an agent harness actually does, in short.*'
+- assertVisible: '.*, in short.*'

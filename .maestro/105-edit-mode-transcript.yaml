@@ -1,3 +1,5 @@
+# The demo library is shared by every flow of a lane, in number order. No earlier flow changes
+# a line of this transcript (flow 103 changes its title only), and "Zanzibar" is in no seeded save.
 appId: com.percemato.scribe
 name: 105-edit-mode-transcript
 tags:
@@ -17,6 +19,8 @@ tags:
     speed: 40
 - tapOn:
     id: save-${ID_ITEM_HARNESS}
+- tapOn:
+    id: view-tab-transcript
 - assertVisible:
     id: transcript-view
 
@@ -31,9 +35,10 @@ tags:
     direction: DOWN
     centerElement: true
     speed: 40
+# The field has the keyboard as it opens, with the caret at the end; a tap on it would move the caret.
 - tapOn:
     id: edit-line-0
-- tapOn:
+- assertVisible:
     id: edit-input-line-0
 - inputText: ' Zanzibar.'
 - tapOn:

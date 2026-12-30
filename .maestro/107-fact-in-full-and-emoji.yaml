@@ -1,3 +1,6 @@
+# The demo library is shared by every flow of a lane, in number order, and flow 64 comes first:
+# it adds ", then by price" to the fact this flow adds to. So the fact is matched by how it
+# starts and by what this flow typed, not by its whole text.
 appId: com.percemato.scribe
 name: 107-fact-in-full-and-emoji
 tags:
@@ -9,6 +12,12 @@ tags:
 - assertVisible: 'What Scribe knows about you'
 
 # A long fact is shown in full, over as many lines as it needs.
+# (Earlier flows add facts, so the line to add one may be further down than it starts.)
+- scrollUntilVisible:
+    element:
+      id: fact-add-input
+    direction: DOWN
+    speed: 40
 - tapOn:
     id: fact-add-input
 - inputText: 'Prefers window seats on long flights and an aisle seat on anything under two hours'
@@ -17,13 +26,23 @@ tags:
 - assertVisible: 'Prefers window seats on long flights and an aisle seat on anything under two hours'
 
 # It is edited where it is, in a field that grows; Return finishes.
+- scrollUntilVisible:
+    element:
+      id: fact-input-${ID_FACT_NEIGHBORHOOD}
+    direction: UP
+    speed: 40
 - tapOn:
     id: fact-input-${ID_FACT_NEIGHBORHOOD}
 - inputText: ', and then by how far each one is to walk from the station'
 - pressKey: Enter
-- assertVisible: 'Wants places grouped by neighborhood, and then by how far each one is to walk from the station'
+- assertVisible: 'Wants places grouped by neighborhood.*, and then by how far each one is to walk from the station'
 
 # A tap on a fact's emoji opens the emoji keyboard, and the emoji that is picked replaces it.
+- scrollUntilVisible:
+    element:
+      id: fact-emoji-${ID_FACT_LIFTS}
+    direction: DOWN
+    speed: 40
 - tapOn:
     id: fact-emoji-${ID_FACT_LIFTS}
 # The emoji keyboard is the system's, on a field that is not drawn: the emoji is typed into it.
