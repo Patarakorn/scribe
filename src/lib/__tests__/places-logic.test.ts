@@ -516,7 +516,7 @@ describe('live changes', () => {
   const row = { id: 'p1', item_id: 'tokyo1', ord: 2, name: 'Kissa Lune', neighborhood: 'Jimbocho', address: null, note: null, lat: null, lng: null, geocode_status: 'pending', t_seconds: 35, city: 'Tokyo', user_id: 'u1', created_at: '2026-12-29T00:00:00Z' };
 
   it('reads a row from the feed, keeping only what the maps show', () => {
-    expect(toSavedPlace(row)).toEqual({ id: 'p1', item_id: 'tokyo1', ord: 2, name: 'Kissa Lune', neighborhood: 'Jimbocho', address: null, note: null, lat: null, lng: null, geocode_status: 'pending', t_seconds: 35, city: 'Tokyo' });
+    expect(toSavedPlace(row)).toEqual({ id: 'p1', item_id: 'tokyo1', ord: 2, name: 'Kissa Lune', neighborhood: 'Jimbocho', address: null, note: null, lat: null, lng: null, geocode_status: 'pending', t_seconds: 35, city: 'Tokyo', merge_id: 'p1', user_edited: false });
     expect(toSavedPlace({ id: 'p1', name: 'No save' })).toBeNull();
     expect(toSavedPlace({ ...row, lat: '35.6', geocode_status: 7, city: '' })).toMatchObject({ lat: null, geocode_status: 'pending', city: null });
   });

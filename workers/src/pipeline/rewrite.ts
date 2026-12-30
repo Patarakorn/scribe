@@ -1,14 +1,17 @@
 // The `rewrite` job (PRD 6.5): the person changed "Your context", so the article is written
 // again around the new note and the save is embedded again. The save stays ready and readable
-// the whole time; items.rewriting is what the app shows as "Rewriting…". A headline or
-// actionables the person edited by hand are kept (see understand in stages.ts).
+// the whole time; items.rewriting is what the app shows as "Rewriting…". A headline, actionables
+// or words the person edited by hand are kept (see understand in stages.ts), unless the job is
+// "Rewrite from the original" (M12), which is asked for to let the edited words go. If the run
+// fails, the save is left exactly as it was, edit mark included.
 //
 // A note can also say where the save belongs ("friction log for my app"). So when the note
 // changed (items.note_changed, set by the capture function) and Scribe filed the save (the person
 // did not choose its Areas), the read with the note files it again: into Areas the person already
 // has, never a new one. A reminder added from the save follows it, and a reminder still only
 // suggested was already made again by `understand` (M13). A save written again for another
-// reason (a linked chat accepted or undone) has the note it was filed with, and stays put.
+// reason (a linked chat accepted or undone, the original asked for) has the note it was filed
+// with, and stays put.
 import { followReminders } from './follow';
 import type { Runner } from './run';
 import { embed, fingerprint, type Job, loadItem, understand, type Understood } from './stages';
@@ -73,7 +76,10 @@ export async function runRewrite(job: Job, getDeps: () => Promise<PipelineDeps>,
     });
     if (!found) return { item_id: job.item_id, status: 'skipped' };
 
-    const understood = await stage('rewrite-understand', (deps) => understand(job, deps, { again: true }));
+    // "Rewrite from the original" (M12) is this job with another name on its row: the person's
+    // edits are not kept, and the mark comes off in the write that stores the new article.
+    const original = await stage('rewrite-kind', async (deps) => (await deps.db.select<{ stage: string }>('job_log', { id: job.job_id }, { columns: 'stage', limit: 1 }))[0]?.stage === 'rewrite_original');
+    const understood = await stage('rewrite-understand', (deps) => understand(job, deps, { again: true, original }));
     if ('skipped' in understood) return { item_id: job.item_id, status: 'skipped' };
     if ('failed' in understood) {
       await close('failed', understood.failed);

@@ -15,6 +15,7 @@ import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate, shortDate } from '@scribe/shared/dates';
+import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
@@ -22,6 +23,7 @@ import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@s
 
 import { readSlides } from './deck';
 import { filedWhere, followReminders } from './follow';
+import { loadKnownPlaces, storePlaces } from './places';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -55,12 +57,14 @@ type Item = {
   raw_text: string | null;
   context_note: string | null;
   /** `pages` is filled for a combined guide: its sources, which a rewrite keeps. */
-  article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages'] } | null;
+  article?: { hero?: { path: string; focus: string | null } | null; pages?: Article['pages']; blocks?: Article['blocks']; marks?: Article['marks'] } | null;
   source_line?: string | null;
   view?: string | null;
   view_data?: unknown;
   title: string | null;
   title_edited: boolean;
+  /** The person edited the summary line or the article's words (M12): a rewrite keeps them. */
+  text_edited?: boolean;
   dek: string | null;
   original_path: string | null;
   original_mime: string | null;
@@ -84,7 +88,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -254,8 +258,9 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
  * `again`: the save has been read before (a rewrite, or a second read by the pipeline), so what
  * only a first read does is skipped and its suggestion is this read's to decide. `last`: no read
  * follows this one, so a suggestion it cannot vouch for is dropped rather than left open.
+ * `original`: "Rewrite from the original" (M12), the one rewrite that lets the person's edited words go.
  */
-export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean; last?: boolean } = {}): Promise<StageResult<Understood>> {
+export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean; last?: boolean; original?: boolean } = {}): Promise<StageResult<Understood>> {
   return guarded<Understood>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
@@ -310,6 +315,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const before = await filedWhere(job, deps);
     const movedTo = before.moved;
     const filed = areas.filter((area) => movedTo.includes(area.id)).map((area) => area.name);
+    // The places the person already has, so the model can say a place in this save is one of them (M11).
+    const mine = { item_id: job.item_id, user_id: job.user_id };
+    const places = await loadKnownPlaces(deps.db, mine, before.all.length > 0 ? before.all : (item.triage?.areas ?? []).flatMap((area) => (area.area_id ? [area.area_id] : [])));
 
     const answer = await deps.ai.understand({
       type: item.type,
@@ -329,13 +337,14 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       width: item.original_width,
       height: item.original_height,
       ...(deckPages ? { deckPages } : {}),
+      ...(places.length > 0 ? { places } : {}),
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
     // A rewrite never loses the picture the article already opened with.
     const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
     const kept = (options.again || guide) && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
     const hero = saved ?? kept;
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed, deckPages });
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed, deckPages, places });
     if (!result) throw new Error('understand answer was not usable');
     // What the person and the deck stages already put into the view is kept: a drawn deck keeps
     // its pages and notes, and a recipe keeps the ingredients that were ticked.
@@ -350,6 +359,11 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
 
     // A headline the person edited stays theirs (PRD 10.3, rewrites).
     const title = item.title_edited && item.title ? item.title : result.title;
+    // So do the words they edited (M12): the summary line, and the article's blocks with their marks.
+    // "Rewrite from the original" is the one rewrite that lets them go.
+    const edited = item.text_edited === true && !options.original;
+    const dek = edited ? item.dek : result.dek;
+    const keptWords = edited && item.article?.blocks ? { blocks: item.article.blocks, marks: item.article.marks ?? [] } : {};
     const platform = item.source_platform && isLinkPlatform(item.source_platform) ? item.source_platform : 'web';
     const source =
       guide && item.source_line
@@ -359,15 +373,15 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
         : sourceLine(item.type, item.captured_at, timeZone);
     await deps.db.update('items', owned(job), {
       title,
-      dek: result.dek,
+      dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, result.dek) : viewData,
-      article: result.article ? { ...result.article, headline: title, source_line: source, pages } : null,
+      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek) : viewData,
+      article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
+      ...(options.original ? { text_edited: false } : {}),
     });
 
-    const mine = { item_id: job.item_id, user_id: job.user_id };
     const existing = await deps.db.select<{ user_edited: boolean }>('actionables', mine, { columns: 'user_edited' });
     if (!existing.some((row) => row.user_edited)) {
       await deps.db.remove('actionables', mine);
@@ -375,15 +389,8 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     }
     // Where a place is was found out on the phone (PRD section 12). A place that is still named
     // the same keeps that, so writing the article again does not send every pin back to "pending".
-    const located = new Map(
-      (await deps.db.select<{ name: string; lat: number | null; lng: number | null; geocode_status: string | null }>('places', mine, { columns: 'name,lat,lng,geocode_status' }))
-        .filter((place) => place.geocode_status && place.geocode_status !== 'pending')
-        .map((place) => [place.name.trim().toLowerCase(), { lat: place.lat, lng: place.lng, geocode_status: place.geocode_status }]),
-    );
-    await deps.db.remove('places', mine);
-    // Every row carries the same columns (rows sent together must), so a place nobody has found yet says so.
-    const waiting = { lat: null, lng: null, geocode_status: 'pending' };
-    await deps.db.insert('places', result.places.map((entry, ord) => ({ ...mine, ord, ...entry, ...(located.get(entry.name.trim().toLowerCase()) ?? waiting) })));
+    // A place the model says the person already has joins it, and places they edited stay theirs (M11).
+    await storePlaces(deps.db, mine, result.places);
     await deps.db.insert('item_goals', result.goal_ids.map((goal_id) => ({ ...mine, goal_id })), { onConflict: 'item_id,goal_id' });
 
     // One suggestion per save. If triage already made one, or the person dealt with it, leave it.
@@ -451,6 +458,8 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
         ? readLinkRawText(item.raw_text ?? '').segments
         : null;
     const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
+    // Words the person edited are not in what was read, so they are chunked beside it (M12).
+    if (item.text_edited) chunks.push(...chunkText(articleWords({ dek: item.dek, article: item.article })).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
     const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];

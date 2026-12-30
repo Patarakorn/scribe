@@ -5,6 +5,7 @@
 //           a link is read through the link reader, waiting on a durable timer when it must (M5)
 //   cover   paints new covers for an Area, on request (M2)
 //   rewrite writes a save's article again around a changed context note (M2)
+//   reindex chunks a save again after the person edited its words (M12)
 //   retranscribe  transcribes a recording's segments again and rewrites its page (M6)
 //   combine writes one guide from the saves the person chose to combine (M7)
 //   goal    tags the saves and reminders that were there before a goal was (M7)
@@ -29,6 +30,7 @@ import { runCombine } from './pipeline/combine';
 import { regenerateCover } from './pipeline/cover';
 import { runGoalTag } from './pipeline/goal-tag';
 import { runRetranscribe } from './pipeline/retranscribe';
+import { runReindex } from './pipeline/reindex';
 import { runRewrite } from './pipeline/rewrite';
 import { runPipeline } from './pipeline/run';
 import type { PipelineDeps } from './pipeline/types';
@@ -92,6 +94,13 @@ export function createIngestHandler(deps: IngestDeps) {
       }
       case 'rewrite': {
         const result = await runRewrite(job, deps.loadPipeline, {
+          step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
+          isStageFailure: (error) => error instanceof StepError,
+        });
+        return { job_id: job.job_id, ...result };
+      }
+      case 'reindex': {
+        const result = await runReindex(job, deps.loadPipeline, {
           step: (name, run) => context.step(name, run, { retryStrategy: stageRetry }),
           isStageFailure: (error) => error instanceof StepError,
         });

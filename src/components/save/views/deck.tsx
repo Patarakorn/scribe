@@ -9,6 +9,7 @@ import { Icon } from '@/components/icon';
 import { Portal } from '@/components/portal';
 import { Press } from '@/components/press';
 import { Kicker } from '@/components/save/article';
+import { Headline } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Label, tabular } from '@/components/save/parts';
 import { DeckFull } from '@/components/save/views/deck-full';
@@ -132,9 +133,7 @@ const SummaryPage = memo(function SummaryPage({ detail, data, areas, count, heig
       <PageScroll style={{ flex: 1 }} contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP), paddingHorizontal: SUMMARY_SIDE, paddingBottom: frame.bottom(OVER_STRIP) }}>
         <ProposalCard itemId={detail.item.id} />
         <Kicker detail={detail} areas={areas} />
-        <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 6 }} testID="deck-title">
-          {item.title}
-        </Text>
+        <Headline title={item.title} style={{ marginTop: 10, marginBottom: 6 }} testID="deck-title" />
         <Text style={{ fontSize: typography.caption.fontSize, color: colors.t3, marginBottom: 14 }} testID="deck-sub">
           {deckSubLine(count, item.captured_at, zone())}
         </Text>

@@ -11,10 +11,12 @@ import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep, type SourceKey } from '@/lib/capture-logic';
 import { composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
+import { contextToast } from '@/lib/edit-logic';
 import { discardCapture } from '@/lib/files';
 import { haptic } from '@/lib/haptics';
 import { prepareDocument, prepareImage } from '@/lib/image';
 import { dismissKeyboard } from '@/lib/keyboard';
+import { acceptFailure } from '@/lib/reminder-sheet-logic';
 import {
   acceptSuggestion,
   changeLibrary,
@@ -141,6 +143,8 @@ type CaptureApi = {
   addReviewReminder: () => void;
   /** The suggestion was changed in the reminder sheet and added from there. */
   setReviewReminder: (reminder: CaptureReminder) => void;
+  /** Add from the sheet found the suggestion taken back (M13): the card stops showing it as added, or at all. */
+  dropReviewReminder: (reminderId: string) => void;
   setReviewNote: (note: string) => void;
   finishReview: () => void;
   undoReview: () => void;
@@ -166,6 +170,18 @@ const CaptureContext = createContext<CaptureApi | null>(null);
 export const LIMIT_TOAST_MS = 5200;
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+/**
+ * A note typed on the card of a save the server already has. It goes the way every note does
+ * (`saveContext`). If it was not kept (the save is being written again, or the server was not
+ * reached) the person is told; nothing says it was saved.
+ */
+function sendNote(itemId: string, note: string, tell: (text: string) => void) {
+  void saveContext(itemId, note).then((outcome) => {
+    const text = contextToast(outcome);
+    if (text) tell(text);
+  });
+}
 
 /**
  * Everything behind capture (PRD 6.2): the sheet, sending, the card that follows a save, and the
@@ -246,7 +262,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         // and so is one the server did not take because it already had the save.
         const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id), response.duplicate === true);
         pendingNotes.current.delete(entry.id);
-        if (note) void saveContext(entry.id, note);
+        if (note) sendNote(entry.id, note, (text) => toastRef.current.show({ text }));
       },
       onWaiting: (entry) => {
         // The card of photos saved as one waits with any of its photos.
@@ -369,7 +385,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // Not created yet: the note travels with the capture. Otherwise it is saved now.
     if (outbox.update(itemId, { note })) return;
     if (outbox.entries().some((entry) => entry.id === itemId && !entry.created)) pendingNotes.current.set(itemId, note);
-    else void saveContext(itemId, note);
+    else sendNote(itemId, note, (text) => toastRef.current.show({ text }));
   };
 
   const createProposed = async (itemId: string, plan: Extract<SettlePlan, { kind: 'create' }>) => {
@@ -766,13 +782,15 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       if (outcome === 'added') return;
       // Moved before it was read, and the reminder did not fit where it went (M13): it is not there to add.
       if (outcome === 'gone') setReview((current) => (current ? suggestionGone(current, reminderId) : current));
-      toastRef.current.show({ text: outcome === 'gone' ? 'That reminder no longer fits where this save is.' : 'Couldn’t add the reminder. Try again.' });
+      toastRef.current.show({ text: acceptFailure(outcome === 'gone') });
     });
   };
 
   const setReviewReminder: CaptureApi['setReviewReminder'] = (reminder) => {
     if (review) setReview(holdReview(reminderEdited(review, reminder)));
   };
+
+  const dropReviewReminder: CaptureApi['dropReviewReminder'] = (reminderId) => setReview((current) => (current ? suggestionGone(current, reminderId) : current));
 
   const undoSaves = (itemIds: string[], message: string) => {
     if (!userId) return;
@@ -861,6 +879,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     pressReviewChip,
     addReviewReminder,
     setReviewReminder,
+    dropReviewReminder,
     setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
     finishReview: () => {
       if (review) closeReview(review, true);

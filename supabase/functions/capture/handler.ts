@@ -38,7 +38,7 @@
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
-import { coverJob, ingestJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
+import { coverJob, ingestJob, reindexJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
 import {
   CaptureRequest,
   type CaptureCreate,
@@ -54,6 +54,7 @@ import {
 import { bareUrl } from '../_shared/shared/chat.ts';
 import { COVER_CLAIM_STALE_MS, COVER_DAILY_LIMIT, COVER_LIMIT_MESSAGE } from '../_shared/shared/covers.ts';
 import { localDate } from '../_shared/shared/dates.ts';
+import { applyTextEdits, editsFit, type TextEdits } from '../_shared/shared/edits.ts';
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
@@ -333,6 +334,10 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await retry(context, parsed.data.id);
       case 'rewrite':
         return await rewrite(context, parsed.data.id, parsed.data.note);
+      case 'edit':
+        return await edit(context, parsed.data.id, parsed.data.edits);
+      case 'rewrite_original':
+        return await rewriteOriginal(context, parsed.data.id);
       case 'cover':
         return await cover(context, parsed.data.area_id);
       case 'refile':
@@ -850,7 +855,7 @@ async function retry(context: Context, id: string): Promise<Response> {
 // ------------------------------------------------------------------ M2 jobs: rewrite and cover
 
 /** Records a job and sends it. Returns false when it could not be queued; the caller undoes its claim. */
-async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover' | 'segment' | 'retranscribe' | 'combine' | 'goal', subject: { item_id?: string; area_id?: string; goal_id?: string }, message: unknown): Promise<boolean> {
+async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'rewrite_original' | 'reindex' | 'cover' | 'segment' | 'retranscribe' | 'combine' | 'goal', subject: { item_id?: string; area_id?: string; goal_id?: string }, message: unknown): Promise<boolean> {
   const { settings, deps, server, userId } = context;
   const recorded = await server.insert('job_log', { id: jobId, user_id: userId, ...subject, stage, status: 'queued' });
   let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
@@ -888,7 +893,11 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
   if (claimed.rows.length === 0) {
     const now = (await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`)).rows[0];
     if (!now) return json({ error: 'not found' }, 404);
-    if (now.rewriting === true) return json({ id, status: 'rewriting' });
+    // Already being written again, for this note or for something else (the original asked for, a
+    // page added, a linked chat). The read that is running may have passed the note by, so nothing
+    // is stored: the same note sent twice (two taps on Save) is in and is told so, another note is
+    // refused as an edit is, and the phone does not tell the person it was saved.
+    if (now.rewriting === true) return storedNote(now.context_note) === text ? json({ id, status: 'rewriting' }) : json({ error: 'busy' }, 409);
     // Still being read: the pipeline reads the note itself when it gets there, and files by it
     // when it is not the note triage filed the save with.
     await user.update(`items?id=eq.${id}`, notePatch(now.context_note, text));
@@ -896,6 +905,66 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
   }
   const jobId = deps.uuid();
   if (!(await queueJob(context, jobId, 'rewrite', { item_id: id }, rewriteJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { rewriting: false });
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'rewriting' });
+}
+
+// ------------------------------------------------------------------ M12: editing what Scribe wrote
+
+/**
+ * Puts the words the person changed into a ready save and has it chunked again, so Ask finds the
+ * new words. The summary line and the article's words are marked as the person's (`text_edited`),
+ * which is what makes a later rewrite keep them. A transcript line is corrected where it is kept
+ * and needs no mark: a rewrite never writes the transcript.
+ */
+async function edit(context: Context, id: string, edits: TextEdits): Promise<Response> {
+  const { user, userId, deps } = context;
+  const found = await user.select(`items?select=id,status,rewriting,dek,article,raw_text,text_edited&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  // A save being read or written again is about to get new words: an edit now would be lost.
+  if (item.status !== 'ready' || item.rewriting === true) return json({ error: 'busy' }, 409);
+  const before = { dek: (item.dek as string | null) ?? null, article: item.article ?? null, raw_text: (item.raw_text as string | null) ?? null };
+  // Each part names the words it was typed over. If the save holds other words there now (it was
+  // written again, or edited from another phone), the places are not to be trusted: nothing is stored.
+  if (!editsFit(before, edits)) return json({ error: 'changed' }, 409);
+  const patch = applyTextEdits(before, edits);
+  if (!patch) return json({ id, status: 'unchanged' });
+  const marks = 'dek' in patch || 'article' in patch;
+  const written = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { ...patch, ...(marks ? { text_edited: true } : {}) }, true);
+  if (written.rows.length === 0) return json({ error: 'busy' }, 409);
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'reindex', { item_id: id }, reindexJob(jobId, id, userId)))) {
+    // Stored words that Ask cannot find would be half an edit, so the save goes back as it was.
+    const back: Record<string, unknown> = marks ? { text_edited: item.text_edited === true } : {};
+    for (const key of Object.keys(patch) as (keyof typeof before)[]) back[key] = before[key];
+    await user.update(`items?id=eq.${id}`, back);
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'saved' });
+}
+
+/**
+ * "Rewrite from the original": the person's edits to the summary line and the article go, and
+ * Scribe writes them again. The edit mark stays on here: the worker takes it off in the write
+ * that stores the new article, so a run that fails leaves the save as it was and the person can
+ * ask again. The job's row says which rewrite this is (`rewrite_original`); the message is the
+ * ordinary `rewrite`, which a worker that does not know better runs as one, keeping the edits.
+ */
+async function rewriteOriginal(context: Context, id: string): Promise<Response> {
+  const { user, userId, deps } = context;
+  const found = await user.select(`items?select=id,status,rewriting&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.rewriting === true) return json({ id, status: 'rewriting' });
+  if (item.status !== 'ready') return json({ error: 'busy' }, 409);
+  // One statement claims the rewrite, so two taps cannot queue two.
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
+  if (claimed.rows.length === 0) return json({ id, status: 'rewriting' });
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'rewrite_original', { item_id: id }, rewriteJob(jobId, id, userId)))) {
     await user.update(`items?id=eq.${id}`, { rewriting: false });
     return json({ error: 'try again' }, 503);
   }

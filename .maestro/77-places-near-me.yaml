@@ -80,11 +80,15 @@ tags:
 # The whole list, to read more than its first two rows.
 - tapOn:
     id: places-sheet-header
-- assertVisible: '1\. Sushi Nami.*'
+- assertVisible:
+    id: place-row-1
+    text: 'Sushi Nami.*'
 - assertVisible:
     id: place-distance-1
     text: '\d+ m'
-- assertVisible: '2\. Coffee Ron.*'
+- assertVisible:
+    id: place-row-2
+    text: 'Coffee Ron.*'
 - assertVisible:
     id: place-distance-2
     text: '1\.2 km'

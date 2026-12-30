@@ -75,13 +75,13 @@ tags:
 - assertNotVisible:
     id: transcript-dock
 
-# The article is one tap away, and the transcript one tap back.
+# The article is its tab on the bar, and the transcript the tab beside it.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
-    id: headline
+    id: article-view
 - assertVisible: 'A 14-minute talk, as timestamped notes.'
 - tapOn:
-    id: other-view
+    id: view-tab-transcript
 - assertVisible:
     id: transcript-view

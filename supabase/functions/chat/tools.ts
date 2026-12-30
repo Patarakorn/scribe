@@ -195,7 +195,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
       const [items, links, places, actionables] = await Promise.all([
         user.select(`items?id=${list(missing)}&status=eq.ready&deleted_at=is.null&select=${columns}`),
         user.select(`item_areas?item_id=${list(missing)}&select=item_id,area_id`),
-        user.select(`places?item_id=${list(missing)}&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
+        user.select(`places?item_id=${list(missing)}&removed_at=is.null&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
         user.select(`actionables?item_id=${list(missing)}&select=id,item_id,ord,text,done&order=ord.asc`),
       ]);
       for (const item of items.rows) {
@@ -511,7 +511,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
 
   async function nearestBeyond() {
     if (!location) return [];
-    const placed = await user.select('places?lat=not.is.null&lng=not.is.null&select=id,item_id,name,neighborhood,address,lat,lng&limit=500');
+    const placed = await user.select('places?lat=not.is.null&lng=not.is.null&removed_at=is.null&select=id,item_id,merge_id,name,neighborhood,address,lat,lng&limit=500');
     const measured = placed.rows
       .flatMap((row) => {
         const lat = number(row.lat);
@@ -520,8 +520,14 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
       })
       .sort((a, b) => a.distance_m - b.distance_m);
     const allowed = new Map((await saves(measured.map((entry) => String(entry.row.item_id)))).map((save) => [save.id, save]));
+    // A real place saved more than once is named once (M11).
+    const named = new Set<string>();
+    const once = (row: Record<string, unknown>) => {
+      const real = String(row.merge_id ?? row.id);
+      return named.has(real) ? false : Boolean(named.add(real));
+    };
     return measured
-      .filter((entry) => allowed.has(String(entry.row.item_id)))
+      .filter((entry) => allowed.has(String(entry.row.item_id)) && once(entry.row))
       .slice(0, NEAREST_BEYOND)
       .map(({ row, distance_m }) => ({
         item_id: row.item_id,

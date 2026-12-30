@@ -9,10 +9,11 @@ tags:
 - tapOn:
     id: save-${ID_ITEM_TOKYO2}
 
-# The headline is edited in place and kept.
+# The headline is edited in place and kept. (The field has the keyboard as it opens, with the
+# caret at the end. A tap on it would move the caret to where the tap landed.)
 - tapOn:
     id: headline
-- tapOn:
+- assertVisible:
     id: headline-input
 - inputText: ', again'
 - tapOn:
@@ -24,7 +25,7 @@ tags:
 - assertVisible: 'Your context: For the January trip. We land at Haneda on the 3rd.'
 - tapOn:
     id: context-card
-- tapOn:
+- assertVisible:
     id: context-input
 - inputText: ' Ana is vegetarian.'
 - tapOn:

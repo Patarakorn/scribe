@@ -23,7 +23,7 @@ import { useTheme } from '@/providers/theme';
 export default function Reminders() {
   const { colors } = useTheme();
   const { library } = useCapture();
-  const { rows, ready, today, openNew, openList, accept, acceptAll, dismiss } = useRemindersApi();
+  const { rows, ready, today, openNew, openList, openSuggestion, accept, acceptAll, dismiss } = useRemindersApi();
   const [reviewing, setReviewing] = useState(false);
   const settings = useProfile(useAuth().session?.user.id).data?.settings;
 
@@ -44,6 +44,7 @@ export default function Reminders() {
           card={stack.first}
           item={stack.first.itemId ? items[stack.first.itemId] : undefined}
           onAdd={() => accept(stack.first)}
+          onEdit={() => openSuggestion(stack.first.id)}
           onDismiss={() => dismiss(stack.first.id)}
           more={stack.moreLabel}
           onMore={() => setReviewing(true)}
@@ -86,6 +87,11 @@ export default function Reminders() {
           cards={suggestions}
           items={items}
           onAdd={accept}
+          onEdit={(card) => {
+            // One sheet at a time: the list makes way for the reminder's own sheet.
+            setReviewing(false);
+            openSuggestion(card.id);
+          }}
           onDismiss={dismiss}
           onAddAll={() => {
             setReviewing(false);

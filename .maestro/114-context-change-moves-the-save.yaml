@@ -40,9 +40,11 @@ tags:
 # The note is changed on the save's page (M13): the save is written again around it, and because
 # Scribe filed it and the note now says it belongs somewhere else, it moves there.
 # (The stand-in model goes by the first Area, in the order of the grid, that the note names.)
+# (The field has the keyboard as it opens, with the caret at the end, as in flow 21 since M12.
+# A tap on it would move the caret to where the tap landed.)
 - tapOn:
     id: context-card
-- tapOn:
+- assertVisible:
     id: context-input
 - inputText: ' Move it to my sports folder.'
 - tapOn:

@@ -1,0 +1,68 @@
+# The demo library is shared by every flow of a lane, in number order, and flows 65, 66 and 67
+# come first: each adds a goal, and 66 adds " at last" to the first one. So this flow does not
+# say how many goals there are or where the dragged one lands, only that it is no longer first
+# and that the goal that was second now is.
+appId: com.percemato.scribe
+name: 108-goals-in-order
+tags:
+  - profile
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: goals-order-toggle
+    direction: DOWN
+    centerElement: true
+    speed: 40
+
+# "Edit" beside Goals shows a handle on each goal, named with the goal and its place.
+- tapOn:
+    id: goals-order-toggle
+- assertVisible: 'Land a product role by spring.*, place 1 of [0-9]+'
+- assertVisible: 'Eat well in Tokyo without the lines, place 2 of [0-9]+'
+
+# The first goal is dragged down by its handle. On letting go it has a place further down, and
+# the goal that was second is first.
+- swipe:
+    from:
+      id: goal-grip-0
+    direction: DOWN
+    duration: 1200
+- assertVisible: 'Eat well in Tokyo without the lines, place 1 of [0-9]+'
+- assertNotVisible: 'Land a product role by spring.*, place 1 of [0-9]+'
+- tapOn:
+    id: goals-order-toggle
+- assertNotVisible:
+    id: goal-grip-0
+
+# The order is kept after the app starts again.
+- stopApp
+- launchApp
+- tapOn: 'explore your memory'
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: goals-order-toggle
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: goals-order-toggle
+- assertVisible: 'Eat well in Tokyo without the lines, place 1 of [0-9]+'
+- assertNotVisible: 'Land a product role by spring.*, place 1 of [0-9]+'
+- tapOn:
+    id: goals-order-toggle
+
+# A goal's emoji is changed on its page.
+- tapOn:
+    id: goal-${ID_GOAL_TOKYO}
+- tapOn:
+    id: goal-emoji
+# The emoji keyboard is the system's, on a field that is not drawn: the emoji is typed into it.
+- inputText: '🌙'
+- assertVisible:
+    id: goal-emoji
+    text: 'Emoji 🌙'

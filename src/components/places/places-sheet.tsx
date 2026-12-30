@@ -10,6 +10,7 @@ import { Icon } from '@/components/icon';
 import { PinBadge } from '@/components/places/pins';
 import { Press } from '@/components/press';
 import { Label, tabular } from '@/components/save/parts';
+import { closeOpenRow, rowPress, SwipeRow } from '@/components/swipe-row';
 import { rubberband } from '@/lib/drag-logic';
 import { useFrame } from '@/lib/frame';
 import { haptic } from '@/lib/haptics';
@@ -50,6 +51,13 @@ type SheetProps = {
   distances?: boolean;
   /** Changes when the list becomes another list (a filter, "Near me"): it then starts from its top. */
   listKey?: string;
+  /** The emoji on a place's badge: its Area's, as on its pin. */
+  emojiOf: (id: string) => string;
+  /** "Remove from map", by a swipe on a row. Rows do not swipe without it. */
+  onRemove?: (row: SheetRow) => void;
+  /** A place that is not on the map yet can be renamed, placed by hand or removed: its row opens those choices. */
+  onEditLost?: (place: MapPlace) => void;
+  onRemoveLost?: (place: MapPlace) => void;
   /** Under the list: a save's own map ends with the save's footer. */
   footer?: ReactNode;
   ref?: Ref<PlacesSheetHandle>;
@@ -59,7 +67,7 @@ type SheetProps = {
  * The Places sheet over a map: it rests at three heights, follows the finger between them, and
  * lists every place. At its full height the list scrolls; lower, a drag moves the sheet.
  */
-export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, onChoose, onOpenGroup, groupHint, distances = false, listKey, footer, ref }: SheetProps) {
+export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, onChoose, onOpenGroup, groupHint, distances = false, listKey, emojiOf, onRemove, onEditLost, onRemoveLost, footer, ref }: SheetProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const screen = useWindowDimensions();
@@ -141,9 +149,10 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
     const place = (
       <Press
         key={pin.id}
-        onPress={() => onChoose(pin.id)}
+        // Inside a row that swipes, the end of a swipe is not a tap.
+        onPress={onRemove ? rowPress(() => onChoose(pin.id)) : () => onChoose(pin.id)}
         accessibilityRole="button"
-        accessibilityLabel={[`${pin.number}. ${pin.name}`, pin.neighborhood, pin.approximate ? 'approximate location' : null].filter(Boolean).join(', ')}
+        accessibilityLabel={[pin.name, pin.neighborhood, pin.approximate ? 'approximate location' : null].filter(Boolean).join(', ')}
         testID={`place-row-${pin.number}`}
         style={{
           flexDirection: 'row',
@@ -157,7 +166,7 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
           borderRadius: 16,
           backgroundColor: pin.id === chosenId ? 'rgba(255,255,255,0.1)' : 'transparent',
         }}>
-        <PinBadge number={pin.number} approximate={pin.approximate} />
+        <PinBadge emoji={emojiOf(pin.id)} approximate={pin.approximate} />
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
             {pin.name}
@@ -175,9 +184,8 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
         </View>
       </Press>
     );
-    if (!far) return place;
     // Beside the button, not inside it: a button is read as one thing, and the distance is read by itself.
-    return (
+    const whole = far ? (
       <View key={pin.id}>
         {place}
         <View pointerEvents="none" style={{ position: 'absolute', right: 12, top: 0, bottom: 0, justifyContent: 'center' }}>
@@ -186,6 +194,65 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
           </Text>
         </View>
       </View>
+    ) : (
+      place
+    );
+    if (!onRemove) return whole;
+    return (
+      <SwipeRow key={pin.id} clear label="Remove" onAction={() => onRemove(pin)} testID={`place-swipe-${pin.number}`}>
+        {whole}
+      </SwipeRow>
+    );
+  };
+
+  const lostRow = (place: MapPlace) => {
+    const words = (
+      <>
+        <View style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.t3 }} />
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
+            {place.name}
+          </Text>
+          {place.note || place.neighborhood ? (
+            <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
+              {place.note ?? place.neighborhood}
+            </Text>
+          ) : null}
+        </View>
+      </>
+    );
+    const whole = (
+      <View key={place.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingLeft: 12, paddingRight: 6, minHeight: 62 }} testID={`place-lost-${place.ord}`}>
+        {onEditLost ? (
+          <Press
+            onPress={onRemoveLost ? rowPress(() => onEditLost(place)) : () => onEditLost(place)}
+            accessibilityRole="button"
+            accessibilityLabel={`${place.name}, not on the map yet`}
+            accessibilityHint="Rename it, place it on the map or remove it"
+            testID={`place-lost-edit-${place.ord}`}
+            style={{ flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            {words}
+          </Press>
+        ) : (
+          words
+        )}
+        {locating ? null : (
+          <Press
+            onPress={() => open(findInMapsUrl(place))}
+            hitSlop={{ top: 5, bottom: 5 }}
+            accessibilityRole="link"
+            accessibilityLabel={`Find ${place.name} in Maps`}
+            style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: colors.control, justifyContent: 'center' }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.t1 }}>Find in Maps</Text>
+          </Press>
+        )}
+      </View>
+    );
+    if (!onRemoveLost) return whole;
+    return (
+      <SwipeRow key={place.id} clear label="Remove" onAction={() => onRemoveLost(place)} testID={`place-lost-swipe-${place.ord}`}>
+        {whole}
+      </SwipeRow>
     );
   };
 
@@ -224,6 +291,7 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
                 showsVerticalScrollIndicator={false}
                 scrollEventThrottle={16}
                 onScroll={(event) => listOffset.set(event.nativeEvent.contentOffset.y)}
+                onScrollBeginDrag={closeOpenRow}
                 contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: frame.bottom(120) + SHEET_SLACK }}>
                 {groups.map((group) => (
                   <View key={group.key}>
@@ -250,31 +318,7 @@ export function PlacesSheet({ title, groups, lost, locating, chosenId, hidden, o
                 {lost.length > 0 ? (
                   <>
                     <Label style={{ marginTop: 18, marginHorizontal: 12, marginBottom: 6 }}>{locating ? 'Finding on the map…' : 'Not on the map yet'}</Label>
-                    {lost.map((place) => (
-                      <View key={place.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingLeft: 12, paddingRight: 6, minHeight: 62 }} testID={`place-lost-${place.ord}`}>
-                        <View style={{ width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.t3 }} />
-                        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                          <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.t1 }}>
-                            {place.name}
-                          </Text>
-                          {place.note || place.neighborhood ? (
-                            <Text numberOfLines={1} style={{ fontSize: 13, color: colors.t3 }}>
-                              {place.note ?? place.neighborhood}
-                            </Text>
-                          ) : null}
-                        </View>
-                        {locating ? null : (
-                          <Press
-                            onPress={() => open(findInMapsUrl(place))}
-                            hitSlop={{ top: 5, bottom: 5 }}
-                            accessibilityRole="link"
-                            accessibilityLabel={`Find ${place.name} in Maps`}
-                            style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: colors.control, justifyContent: 'center' }}>
-                            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.t1 }}>Find in Maps</Text>
-                          </Press>
-                        )}
-                      </View>
-                    ))}
+                    {lost.map(lostRow)}
                   </>
                 ) : null}
                 {footer}
