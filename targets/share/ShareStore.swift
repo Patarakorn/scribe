@@ -2,7 +2,9 @@ import Foundation
 
 // What the card shares with Scribe: one folder in the App Group. Scribe writes `config.json`
 // (where to send, the capture token, the Areas); the card writes one file per link into `outbox`
-// and removes it once Scribe's server has the save. The same names are in src/lib/share-logic.ts.
+// and removes it once Scribe's server has the save. A picture (M15) is two files there: its JSON
+// and, beside it, the JPEG the card made of it. The same names are in src/lib/share-logic.ts,
+// which is the side that reads them back and is the one under test.
 
 struct ShareArea: Decodable, Equatable {
   let id: String
@@ -32,6 +34,24 @@ struct KeptLink: Encodable {
   let timezone: String
   var area_ids: [String]
   var note: String?
+}
+
+/// A picture kept on the phone until Scribe has it. `file` is the JPEG beside this JSON, always `<id>.jpg`.
+struct KeptPicture: Encodable {
+  var v = 1
+  var kind = "image"
+  let id: String
+  let user_id: String
+  let file: String
+  let name: String
+  /// "photo", or "screenshot" when what was shared is a PNG, as the app's photo picker guesses.
+  let type: String
+  let captured_at: String
+  let timezone: String
+  var area_ids: [String]
+  var note: String?
+  /// Pictures shared in one go share a batch.
+  let batch_id: String?
 }
 
 enum ShareStore {
@@ -68,5 +88,43 @@ enum ShareStore {
   static func drop(id: String) {
     guard let outbox else { return }
     try? FileManager.default.removeItem(at: outbox.appendingPathComponent("\(id).json"))
+  }
+
+  // ------------------------------------------------------------------ pictures (M15)
+
+  /// The outbox, made if it is not there. Nil when the folder cannot be written.
+  static func outboxFolder() -> URL? {
+    guard let outbox else { return nil }
+    do {
+      try FileManager.default.createDirectory(at: outbox, withIntermediateDirectories: true)
+      return outbox
+    } catch {
+      return nil
+    }
+  }
+
+  /// Where a kept picture's JPEG is. The file is written by `SharePicture`, before the JSON.
+  static func pictureFile(id: String) -> URL? {
+    outbox?.appendingPathComponent("\(id).jpg")
+  }
+
+  /// Writes the picture's JSON, replacing what was there. False when the folder cannot be written.
+  @discardableResult
+  static func keep(_ picture: KeptPicture) -> Bool {
+    guard let outbox = outboxFolder() else { return false }
+    do {
+      let data = try JSONEncoder().encode(picture)
+      try data.write(to: outbox.appendingPathComponent("\(picture.id).json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// Scribe has the picture, or will never take it: the JSON goes first, then the JPEG.
+  static func dropPicture(id: String) {
+    guard let outbox else { return }
+    try? FileManager.default.removeItem(at: outbox.appendingPathComponent("\(id).json"))
+    try? FileManager.default.removeItem(at: outbox.appendingPathComponent("\(id).jpg"))
   }
 }

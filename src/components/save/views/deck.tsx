@@ -1,3 +1,5 @@
+import { clockLabel } from '@scribe/shared/links';
+import type { SlideSaid } from '@scribe/shared/slides';
 import type { DeckData, DeckPage } from '@scribe/shared/understand';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
@@ -163,10 +165,14 @@ const SummaryPage = memo(function SummaryPage({ detail, data, areas, count, heig
   );
 });
 
-type SlideProps = { page: DeckPage; n: number; count: number; height: number; width: number; onOpen: (n: number) => void };
+type SlideProps = { page: DeckPage; n: number; count: number; height: number; width: number; onOpen: (n: number) => void; said?: SlideSaid; onMoment?: (seconds: number) => void };
 
-/** One slide: its picture, which opens full screen, and under it what Scribe wrote about it, with the terms it defines in bold. */
-const SlidePage = memo(function SlidePage({ page, n, count, height, width, onOpen }: SlideProps) {
+/**
+ * One slide: its picture, which opens full screen, and under it what Scribe wrote about it, with
+ * the terms it defines in bold. In a lecture recorded with these slides (M14), what was said
+ * while the slide was up comes after that, with the time it came up; the time opens the transcript there.
+ */
+const SlidePage = memo(function SlidePage({ page, n, count, height, width, onOpen, said, onMoment }: SlideProps) {
   const { colors } = useTheme();
   const frame = useFrame();
   const top = frame.top(PAGE_TOP);
@@ -199,6 +205,25 @@ const SlidePage = memo(function SlidePage({ page, n, count, height, width, onOpe
             ),
           )}
         </Text>
+        {said ? (
+          <View style={{ marginTop: 20, gap: 6 }} testID={`deck-said-${n}`}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Label>What was said</Label>
+              <Press
+                onPress={() => onMoment?.(said.t)}
+                disabled={!onMoment}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Open the transcript at ${clockLabel(said.t)}`}
+                testID={`deck-said-time-${n}`}>
+                <Text style={[tabular, { fontSize: 13, fontWeight: '600', color: colors.accent }]}>{clockLabel(said.t)}</Text>
+              </Press>
+            </View>
+            <Text selectable style={{ fontSize: 15.5, lineHeight: 23, color: colors.t2 }}>
+              {said.text}
+            </Text>
+          </View>
+        ) : null}
       </PageScroll>
     </View>
   );
@@ -225,8 +250,14 @@ const FooterPage = memo(function FooterPage({ itemId, height }: { itemId: string
  *
  * Sixty slides are sixty-two pages, so only the pages around the open one are mounted, and a
  * picture is asked for only when its page is the open one or next to it.
+ *
+ * It is also the Slides tab of a lecture recorded with a deck attached (M14). `detail` is then
+ * the recording and `data` the deck's pages; `said` is what was said while each slide was up,
+ * `onMoment` opens the transcript at a time, and `startAt` is the slide to open on.
  */
-export function DeckView({ detail, data, areas }: { detail: SaveDetail; data: DeckData; areas: readonly AreaRow[] }) {
+type DeckViewProps = { detail: SaveDetail; data: DeckData; areas: readonly AreaRow[]; said?: ReadonlyMap<number, SlideSaid>; onMoment?: (seconds: number) => void; startAt?: number | null };
+
+export function DeckView({ detail, data, areas, said, onMoment, startAt = null }: DeckViewProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const screen = useWindowDimensions();
@@ -314,6 +345,17 @@ export function DeckView({ detail, data, areas }: { detail: SaveDetail; data: De
     landing.current = null;
   };
 
+  // Opened from a slide mark in the transcript: the deck starts on that slide.
+  const opening = useRef(startAt);
+  useEffect(() => {
+    const to = opening.current;
+    opening.current = null;
+    const place = to === null ? -1 : pages.findIndex((entry) => entry.n === to);
+    if (place >= 0) jumpTo(place + 1, false);
+    // Once, when the pager is first on screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // The page stays the open one if the view is measured again at another height.
   const measured = useRef(height);
   useEffect(() => {
@@ -328,7 +370,7 @@ export function DeckView({ detail, data, areas }: { detail: SaveDetail; data: De
     ) : index > count ? (
       <FooterPage itemId={detail.item.id} height={height} />
     ) : (
-      <SlidePage page={pages[index - 1]} n={index} count={count} height={height} width={screen.width} onOpen={setFull} />
+      <SlidePage page={pages[index - 1]} n={index} count={count} height={height} width={screen.width} onOpen={setFull} said={said?.get(pages[index - 1].n)} onMoment={onMoment} />
     );
 
   // While the strip is scrubbed it says which slide it is; the pager is a moment behind.

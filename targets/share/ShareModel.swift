@@ -7,6 +7,12 @@ import UniformTypeIdentifiers
 // shows two Areas, the first chosen when Scribe is sure, and a field for context. A bar runs for
 // two seconds; when it is out the choices are settled, a pill says where the save went, and the
 // card closes. The bar stops while the field has focus.
+//
+// A picture goes the same way (M15), with three differences. It is made small first and kept as a
+// JPEG beside its JSON. Sending it is three calls, not one: the save, the file to the address the
+// server signed, and "the file is there". And several pictures can be shared at once: each is a
+// save of its own, the chips are Scribe's guess for the first, and what is chosen or typed on the
+// card goes to all of them.
 
 struct Chip: Identifiable, Equatable {
   let id: String
@@ -59,6 +65,30 @@ final class ShareModel: ObservableObject {
 
   private var api: ShareAPI?
   private var kept: KeptLink?
+
+  /// How far a shared picture has got.
+  private enum PictureState {
+    /// Kept on the phone; nothing is known from the server yet.
+    case waiting
+    /// Saved, uploaded and queued to be read, and where Scribe filed it by itself.
+    case inScribe(filed: [String])
+    /// Something on the way did not answer: Scribe sends it the next time it is opened.
+    case later
+    case refused
+    case limit
+  }
+  /// The pictures being saved, in the order they were shared. Empty when a link was shared.
+  private var pictures: [KeptPicture] = []
+  private var pictureStates: [String: PictureState] = [:]
+  /// Every picture that could be read is on the phone. Until then the card does not close.
+  private var picturesKept = false
+  /// The sending has ended, one way or the other, for every picture.
+  private var picturesSent = false
+  private var isPictures = false
+  /// How many pictures were shared, readable or not: the card's words are singular for one.
+  private var sharedPictures = 0
+  /// How long the card waits for pictures still being sent once the two seconds are out.
+  private static let pictureWait: TimeInterval = 8
   private var creating: Task<Sent<Created>, Never>?
   private var timer: Task<Void, Never>?
   private var runs = 0
@@ -75,7 +105,12 @@ final class ShareModel: ObservableObject {
 
   func start(items: [NSExtensionItem]) async {
     guard let config = ShareStore.config() else { return end(with: "Sign in to Scribe first") }
-    guard let shared = await Self.firstLink(in: items) else { return end(with: "Scribe saves links from here") }
+    guard let shared = await Self.firstLink(in: items) else {
+      // No link: pictures, then (M15).
+      let providers = SharePicture.providers(in: items)
+      if providers.isEmpty { return end(with: "Scribe saves links and photos from here") }
+      return await start(pictures: providers, config: config)
+    }
 
     let api = ShareAPI(config: config)
     self.api = api
@@ -117,6 +152,184 @@ final class ShareModel: ObservableObject {
     case .later:
       break
     }
+  }
+
+  // ------------------------------------------------------------------ pictures (M15)
+
+  private func start(pictures providers: [NSItemProvider], config: ShareConfig) async {
+    let api = ShareAPI(config: config)
+    self.api = api
+    isPictures = true
+    sharedPictures = providers.count
+    from = Self.count(providers.count)
+    chips = config.areas.prefix(2).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
+    phase = .card
+    arm()
+
+    // Each picture is made small and kept on the phone before anything is sent, so none is lost
+    // whatever happens next. This is the phone's own work and takes a moment a picture.
+    let batch = providers.count > 1 ? UUID().uuidString.lowercased() : nil
+    var made: [String: PreparedPicture] = [:]
+    if let folder = ShareStore.outboxFolder() {
+      for provider in providers {
+        let id = UUID().uuidString.lowercased()
+        guard let prepared = await SharePicture.prepare(provider, id: id, into: folder) else { continue }
+        let picture = KeptPicture(
+          id: id, user_id: config.user_id, file: "\(id).jpg", name: prepared.name, type: prepared.screenshot ? "screenshot" : "photo",
+          captured_at: Self.stamp(Date()), timezone: TimeZone.current.identifier, area_ids: [], note: nil, batch_id: batch)
+        guard ShareStore.keep(picture) else {
+          ShareStore.dropPicture(id: id)
+          continue
+        }
+        pictures.append(picture)
+        pictureStates[id] = .waiting
+        made[id] = prepared
+      }
+    }
+    picturesKept = true
+    guard !pictures.isEmpty else {
+      picturesSent = true
+      // The card may already be waiting in `settlePictures`, which then says the same.
+      if !finished { end(with: Self.unread(sharedPictures)) }
+      return
+    }
+    if pictures.count != providers.count { from = Self.count(pictures.count) }
+
+    // Then one at a time. Whatever is decided about keeping or dropping a file is decided when
+    // the card closes (`settlePictures`, `leave`), never here: this only notes how far each got.
+    var limited = false
+    for (index, picture) in pictures.enumerated() {
+      guard let prepared = made[picture.id] else { continue }
+      if limited {
+        // The day's limit refused the one before: the rest would be refused the same way.
+        pictureStates[picture.id] = .limit
+        continue
+      }
+      let sent = await api.createPicture(id: picture.id, picture: prepared, type: picture.type, capturedAt: picture.captured_at, timezone: picture.timezone, batchId: picture.batch_id)
+      switch sent {
+      case .ok(let created):
+        if index == 0, !finished, !touched {
+          // Scribe's own suggestions for the first picture take the place of the first guesses.
+          let wanted = created.area_ids + ((created.triage?.areas ?? []).map { $0.area_id })
+          var seen = Set<String>()
+          let suggested = wanted.filter { seen.insert($0).inserted }.compactMap { id in config.areas.first { $0.id == id } }.prefix(2)
+          if !suggested.isEmpty {
+            chips = suggested.map { Chip(id: $0.id, label: $0.label, name: $0.name, on: created.area_ids.contains($0.id)) }
+          }
+          if !held { arm() }
+        }
+        var there = created.uploaded == true
+        if !there, let path = created.upload_path, let file = ShareStore.pictureFile(id: picture.id) {
+          there = await api.upload(path: path, file: file)
+        }
+        if there, await api.uploaded(id: picture.id) {
+          pictureStates[picture.id] = .inScribe(filed: created.area_ids)
+        } else {
+          pictureStates[picture.id] = .later
+        }
+      case .later:
+        pictureStates[picture.id] = .later
+      case .refused:
+        pictureStates[picture.id] = .refused
+      case .limit:
+        pictureStates[picture.id] = .limit
+        limited = true
+      }
+    }
+    picturesSent = true
+  }
+
+  /// Waits until `done` says so, looking ten times a second, for at most `seconds`.
+  private func wait(upTo seconds: TimeInterval, until done: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done(), Date() < deadline {
+      try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+  }
+
+  /// The card's end for pictures: what `settle` is for a link.
+  private func settlePictures() async {
+    guard let api else { return close() }
+    // The phone's own work always ends; the sending gets a few seconds more than the bar gave it.
+    await wait(upTo: 30) { self.picturesKept }
+    await wait(upTo: Self.pictureWait) { self.picturesSent }
+    guard !pictures.isEmpty else { return show(.message(Self.unread(sharedPictures))) }
+
+    var saved = 0
+    var waiting = 0
+    var limited = 0
+    var firstFiled: [String]? = nil
+    for var picture in pictures {
+      switch pictureStates[picture.id] ?? .waiting {
+      case .inScribe(let filed):
+        saved += 1
+        if firstFiled == nil { firstFiled = filed }
+        if needsSettling(filed: filed) {
+          // Untouched chips leave the filing to Scribe; only the note is added then.
+          let areas = touched ? chosen : filed
+          if await api.settle(id: picture.id, areaIds: areas, note: typed) {
+            ShareStore.dropPicture(id: picture.id)
+          } else {
+            picture.area_ids = areas
+            picture.note = typed
+            ShareStore.keep(picture)
+          }
+        } else {
+          ShareStore.dropPicture(id: picture.id)
+        }
+      case .waiting, .later:
+        waiting += 1
+        picture.area_ids = touched ? chosen : []
+        picture.note = typed
+        ShareStore.keep(picture)
+      case .refused:
+        ShareStore.dropPicture(id: picture.id)
+      case .limit:
+        limited += 1
+        ShareStore.dropPicture(id: picture.id)
+      }
+    }
+
+    if limited > 0 {
+      show(.message(Self.limitLine))
+    } else if waiting > 0 {
+      show(.saved("Saved on this iPhone"))
+    } else if saved > 0 {
+      // One picture says where it went, as a link does. Several may have gone to different Areas.
+      var names = chips.filter(\.on).map(\.name)
+      if !touched {
+        names = pictures.count == 1 ? (firstFiled ?? []).compactMap { id in chips.first { $0.id == id }?.name } : []
+      }
+      show(.saved(Self.where(names)))
+    } else {
+      show(.message(pictures.count == 1 ? "Couldn’t save this photo" : "Couldn’t save these photos"))
+    }
+  }
+
+  /// The card was pulled away with pictures on it: what was chosen is not lost.
+  private func leavePictures() {
+    for var picture in pictures {
+      if case .inScribe(let filed) = pictureStates[picture.id] ?? .waiting, !needsSettling(filed: filed) {
+        ShareStore.dropPicture(id: picture.id)
+      } else if case .refused = pictureStates[picture.id] ?? .waiting {
+        ShareStore.dropPicture(id: picture.id)
+      } else if case .limit = pictureStates[picture.id] ?? .waiting {
+        ShareStore.dropPicture(id: picture.id)
+      } else {
+        // Scribe sends the rest the next time it is opened.
+        picture.area_ids = touched ? chosen : []
+        picture.note = typed
+        ShareStore.keep(picture)
+      }
+    }
+  }
+
+  private static func count(_ pictures: Int) -> String {
+    pictures == 1 ? "Photo" : "\(pictures) photos"
+  }
+
+  private static func unread(_ pictures: Int) -> String {
+    pictures == 1 ? "Couldn’t read this photo" : "Couldn’t read these photos"
   }
 
   /// The screen has come up: whatever was waiting to be seen starts now.
@@ -166,6 +379,12 @@ final class ShareModel: ObservableObject {
 
   /// The card was pulled away before it finished: what was chosen is not lost.
   func leave() {
+    if isPictures {
+      guard !finished else { return }
+      finished = true
+      timer?.cancel()
+      return leavePictures()
+    }
     guard !finished, var link = kept else { return }
     finished = true
     timer?.cancel()
@@ -204,6 +423,7 @@ final class ShareModel: ObservableObject {
   }
 
   private func settle() async {
+    if isPictures { return await settlePictures() }
     guard var link = kept, let api else { return close() }
     let sent = await creating?.value ?? .later
     var names = chips.filter(\.on).map(\.name)

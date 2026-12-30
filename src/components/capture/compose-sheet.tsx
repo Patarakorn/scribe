@@ -11,7 +11,7 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
-import { composeCopy, composeWritten, saveGate, withContext, withNote, without, type ComposeAttachment, type ComposeState } from '@/lib/compose-logic';
+import { addCopy, composeCopy, composeWritten, saveGate, withContext, withNote, without, type ComposeAttachment, type ComposeCopy, type ComposeState } from '@/lib/compose-logic';
 import { DismissScrollView } from '@/lib/drag-dismiss';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { layout } from '@/lib/tokens';
@@ -105,7 +105,8 @@ export function ComposeSheet() {
     saveCompose(held.state);
   };
 
-  const copy = state ? composeCopy(state) : null;
+  // Adding to a save (M14): what is picked becomes its pages, so no photo has a note field of its own.
+  const copy: ComposeCopy | null = !state ? null : draft?.adding ? { ...addCopy(state.attachments.length), notes: false } : composeCopy(state);
   return (
     // Once something is written the sheet no longer follows the finger, and a tap beside it only puts
     // the keyboard down: a stray swipe or tap should not throw the words away. Cancel still does.

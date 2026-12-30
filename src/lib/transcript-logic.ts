@@ -1,7 +1,10 @@
 // The transcript view (PRD 7.5): the timed lines of a video or a recording, searching them, and
 // following the player through them. Pure, so it is tested without a phone.
 import { readLinkRawText, type Segment } from '@scribe/shared/links';
+import { attachedRowLabel } from '@scribe/shared/mixed';
 import { isMarkerLine } from '@scribe/shared/recording';
+import { slideSaid, type SlideSaid, type SlideSpan } from '@scribe/shared/slides';
+import type { TranscriptData } from '@scribe/shared/understand';
 
 export type Line = Segment;
 export type Hit = { line: number; start: number; end: number };
@@ -66,23 +69,70 @@ export function activeChapter(chapters: readonly { t_start: number }[], seconds:
 }
 
 export type TranscriptNote = { id: string; t_seconds: number; text: string };
-/** `line` is the row's place among the spoken lines, which is what search and the player count in; -1 for a typed note. */
-export type TranscriptRow = { key: string; kind: 'said' | 'note' | 'gap'; t: number; text: string; line: number };
+/** Something added to a recording (M14), as the recording's view lists it. */
+export type Attached = NonNullable<TranscriptData['attached']>[number];
+/**
+ * `line` is the row's place among the spoken lines, which is what search and the player count in;
+ * -1 for a typed note, for something attached and for a slide mark. `attached` is the thing an
+ * `attached` row shows; `slide` the number of the slide a `slide` row marks.
+ */
+export type TranscriptRow = { key: string; kind: 'said' | 'note' | 'gap' | 'attached' | 'slide'; t: number; text: string; line: number; attached?: Attached; slide?: number };
+
+/** "Slide 7": where a slide came up, in the transcript of a lecture with slides (M14). */
+export const slideRowLabel = (n: number): string => `Slide ${n}`;
+
+/** What was said while each slide was up, for the slides that came up and had something said. */
+export function saidBySlide(spans: readonly SlideSpan[], lines: readonly Line[]): Map<number, SlideSaid> {
+  const said = new Map<number, SlideSaid>();
+  for (const span of spans) {
+    const words = slideSaid(spans, lines, span.n);
+    if (words) said.set(span.n, words);
+  }
+  return said;
+}
 
 /**
  * A recording's lines with the notes typed during it in place (PRD 8.2): each note comes after
  * what was being said when it was typed. A line that marks an interruption or a lost minute is
- * its own kind, drawn quietly.
+ * its own kind, drawn quietly. What was attached while recording (M14) sits the same way, after
+ * what was being said then and after a note of the same moment. Where a slide came up (a lecture
+ * with slides) is marked before the line it came up at: the line is what was said about it.
  */
-export function transcriptRows(lines: readonly Line[], notes: readonly TranscriptNote[]): TranscriptRow[] {
+export function transcriptRows(lines: readonly Line[], notes: readonly TranscriptNote[], attached: readonly Attached[] = [], slides: readonly SlideSpan[] = []): TranscriptRow[] {
   const rows: TranscriptRow[] = lines.map((line, index) => ({ key: `line-${index}`, kind: isMarkerLine(line.text) ? 'gap' : 'said', t: line.t, text: line.text, line: index }));
-  for (const note of [...notes].sort((a, b) => a.t_seconds - b.t_seconds)) {
+  const place = (row: TranscriptRow) => {
     let at = rows.length;
     for (let index = rows.length - 1; index >= 0; index--) {
-      if (rows[index].t <= note.t_seconds) break;
+      if (rows[index].t <= row.t) break;
       at = index;
     }
-    rows.splice(at, 0, { key: `note-${note.id}`, kind: 'note', t: note.t_seconds, text: note.text, line: -1 });
+    rows.splice(at, 0, row);
+  };
+  for (const note of [...notes].sort((a, b) => a.t_seconds - b.t_seconds)) place({ key: `note-${note.id}`, kind: 'note', t: note.t_seconds, text: note.text, line: -1 });
+  if (lines.length === 0) return rows;
+  const timed = attached.filter((thing): thing is Attached & { t: number } => thing.t !== null);
+  for (const thing of [...timed].sort((a, b) => a.t - b.t)) place({ key: `attached-${thing.item_id}`, kind: 'attached', t: thing.t, text: attachedRowLabel(thing.label, thing.t), line: -1, attached: thing });
+  for (const span of slides) {
+    // Every span is the start of a line; one that is not (the transcript changed since) is left out.
+    const at = rows.findIndex((row) => row.line >= 0 && row.t === span.t);
+    if (at < 0) continue;
+    rows.splice(at, 0, { key: `slide-${span.n}`, kind: 'slide', t: span.t, text: slideRowLabel(span.n), line: -1, slide: span.n });
   }
   return rows;
+}
+
+/**
+ * What is listed under the transcript: the things added after the recording was made, and, when
+ * nothing was said at all, the things attached during it too (there is no line to sit after).
+ */
+export function addedLater(attached: readonly Attached[] | undefined, spokenLines: number): { key: string; text: string; attached: Attached }[] {
+  return (attached ?? [])
+    .filter((thing) => thing.t === null || spokenLines === 0)
+    .map((thing) => ({ key: `attached-${thing.item_id}`, text: attachedRowLabel(thing.label, thing.t), attached: thing }));
+}
+
+/** The thing's own title, from "Photo: Whiteboard": the kind is already said on the row. */
+export function attachedTitle(label: string): string {
+  const at = label.indexOf(':');
+  return at < 0 ? '' : label.slice(at + 1).trim();
 }

@@ -6,7 +6,7 @@
 // leave a recording with less than before.
 import { hear, loadSegments, SIDE_BY_SIDE, sideBySide, stitch } from './recording';
 import type { Runner } from './run';
-import { embed, type Job, loadItem, understand } from './stages';
+import { embed, type Job, loadItem, understand, leaveDeleted } from './stages';
 import { type PipelineDeps, PermanentError } from './types';
 
 export type RetranscribeResult = { item_id: string; status: 'ready' | 'failed' | 'skipped' };
@@ -53,7 +53,11 @@ export async function runRetranscribe(job: Job, getDeps: () => Promise<PipelineD
       if (item.type !== 'recording' || item.audio_deleted_at) return [];
       return (await loadSegments(job, deps)).filter((segment) => segment.audio_path).map((segment) => Number(segment.ord));
     });
-    if (ords === null) return { item_id: job.item_id, status: 'skipped' };
+    if (ords === null) {
+      // Deleted meanwhile: if it comes back (Undo), it is not left being transcribed.
+      await stage('retranscribe-deleted', (deps) => leaveDeleted(job, deps));
+      return { item_id: job.item_id, status: 'skipped' };
+    }
     if (ords.length === 0) {
       // The audio is gone: the transcript there is stays as it is.
       await close('done', null);
@@ -80,13 +84,19 @@ export async function runRetranscribe(job: Job, getDeps: () => Promise<PipelineD
       return { item_id: job.item_id, status: 'failed' };
     }
     const understood = await stage('retranscribe-understand', (deps) => understand(job, deps, { again: true }));
-    if ('skipped' in understood) return { item_id: job.item_id, status: 'skipped' };
+    if ('skipped' in understood) {
+      await stage('retranscribe-deleted', (deps) => leaveDeleted(job, deps));
+      return { item_id: job.item_id, status: 'skipped' };
+    }
     if ('failed' in understood) {
       await close('failed', understood.failed);
       return { item_id: job.item_id, status: 'failed' };
     }
     const embedded = await stage('retranscribe-embed', (deps) => embed(job, deps, { quiet: true }));
-    if ('skipped' in embedded) return { item_id: job.item_id, status: 'skipped' };
+    if ('skipped' in embedded) {
+      await stage('retranscribe-deleted', (deps) => leaveDeleted(job, deps));
+      return { item_id: job.item_id, status: 'skipped' };
+    }
     await close('done', null);
     return { item_id: job.item_id, status: 'ready' };
   } catch (error) {

@@ -10,33 +10,36 @@
 //     function the return value is checkpointed, and nothing a person saved belongs there.
 //   * A failure the person should be told about is returned as { failed: message }; anything
 //     else is thrown, and the caller decides whether to try again.
-import { findSimilarArea } from '@scribe/shared/areas';
 import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate, shortDate } from '@scribe/shared/dates';
 import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
+import { startsLikeJpeg } from '@scribe/shared/jpeg';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
-import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
+import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
+import { fileShown, fileUnplaced } from './filing';
 import { filedWhere, followReminders } from './follow';
 import { loadKnownPlaces, storePlaces } from './places';
-import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
+import { attachedView, attachedWords, chapterLong, loadAttached, loadNotes, LONG_TRANSCRIPT_CHARS, matchSlides, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
+export { fileShown };
 
 /** The review card stays up for 10 seconds. The pipeline files an unplaced save only after that. */
 export const SETTLE_AFTER_SECONDS = 15;
 export const FAILED = 'Something went wrong while reading this.';
 export const LINK_UNREADABLE = 'Couldn’t read this link.';
+/** A file from the share card that is not the JPEG it was saved as. */
+export const NOT_A_PICTURE = 'This isn’t a picture Scribe can read.';
 /** Ends the text kept for a link while its reader is still working: what is there is only part of it. */
 export const READING_MARK = '\n\n[[reading]]';
 const LINK_READER = 'link-reader';
-const FALLBACK_AREA: ProposedArea = { name: 'Unsorted', emoji: '📁' };
 
 /** `deck_pages` is how many pages the deck stages have to draw: 0 for anything that is not a deck. */
 export type Understood = {
@@ -78,6 +81,8 @@ type Item = {
   /** A recording whose audio the sweeper has deleted. */
   audio_deleted_at: string | null;
   thumb_path: string | null;
+  /** The phone whose share card made this save with its capture token (M15). Null when the app made it. */
+  card_device_id?: string | null;
   /** A page of a guide (M7, M13): not shown in its Areas as a save, and so not filed or painted for by itself. */
   hidden_in_areas: boolean | null;
   /** The context note changed after Scribe filed the save: the next read files it again by the note (M13). */
@@ -88,15 +93,30 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at,card_device_id';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
-export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
+export async function loadItem(job: Pick<Job, 'item_id' | 'user_id'>, deps: Pick<PipelineDeps, 'db'>): Promise<Item | null> {
   const rows = await deps.db.select<Item>('items', { id: job.item_id, user_id: job.user_id, deleted_at: null }, { columns: ITEM_COLUMNS, limit: 1 });
   return rows[0] ?? null;
 }
 
 const owned = (job: Job) => ({ id: job.item_id, user_id: job.user_id });
+
+export const DELETED_MEANWHILE = 'deleted while it was being read';
+
+/**
+ * A job found its save deleted. A deleted save can still come back (Undo, for an hour), so it is
+ * not left as the job found it: one that was being written again is not any more, and one that
+ * was never read says it could not be read, which is what offers "Try again". Nothing is written
+ * to a save that is there, or to one that is gone for good.
+ */
+export async function leaveDeleted(job: Pick<Job, 'item_id' | 'user_id'>, deps: Pick<PipelineDeps, 'db'>): Promise<void> {
+  const [row] = await deps.db.select<{ status: string; rewriting: boolean | null; deleted_at: string | null }>('items', owned(job as Job), { columns: 'status,rewriting,deleted_at', limit: 1 });
+  if (!row || row.deleted_at === null) return;
+  if (row.rewriting === true) await deps.db.update('items', owned(job as Job), { rewriting: false });
+  else if (row.status !== 'ready' && row.status !== 'failed' && row.status !== 'recording') await deps.db.update('items', owned(job as Job), { status: 'failed', error: DELETED_MEANWHILE });
+}
 
 export async function logStage(job: Job, deps: PipelineDeps, stage: string, startedMs: number, usage: Usage | null, credits: number | null = null): Promise<void> {
   const finished = deps.now();
@@ -233,6 +253,10 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
       if (/failed with 40[04]$/.test((error as Error).message)) throw new PermanentError('The file didn’t finish uploading. Save it again.');
       throw error;
     }
+    // A picture from the share card (M15) was put at an address the server signed, without a
+    // session, and Storage checked only what it was declared as. Whatever does not begin as a
+    // JPEG does is not read by a model: it fails here, as what it is.
+    if (item.card_device_id && !startsLikeJpeg(bytes)) throw new PermanentError(NOT_A_PICTURE);
     const pdf = item.original_mime === 'application/pdf';
     // A PDF of slides is counted here too: the stand-in model reads the words the file holds.
     const slides = pdf ? await readSlides(deps, bytes) : null;
@@ -302,6 +326,13 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const notes: Note[] = recording ? await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps) : [];
     const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title) : null;
     if (long) await logStage(job, deps, 'chapter', started, long.usage);
+    // What the person added to the recording (M14): shown to the model beside the transcript, each
+    // thing with the second it was attached at. One still being read joins on the next write.
+    const things = recording ? (await loadAttached({ item_id: job.item_id, user_id: job.user_id }, deps)).filter((thing) => thing.status === 'ready') : [];
+    // A lecture with its slides among them: which slide was up when. Asked once, kept after that.
+    const matchStarted = Date.parse(deps.now());
+    const matched = things.length > 0 ? await matchSlides(deps, { things, spoken, title: item.title, before: item.view_data }) : null;
+    if (matched?.usage) await logStage(job, deps, 'slides', matchStarted, matched.usage);
 
     // A deck is possible for a PDF of slides. On a first read its pages are counted from the
     // file; when only the article is written again, the deck is the one already drawn (its pages
@@ -329,6 +360,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       goals,
       facts: facts.map((fact) => fact.text),
       ...(guide ? { combined: pages.length } : {}),
+      ...(things.length > 0 ? { attached: attachedWords(things) } : {}),
       ...(linkedChats.length > 0 ? { linkedChats } : {}),
       today: localDate(new Date(deps.now()), timeZone),
       hasTurns: turns.length > 0,
@@ -376,7 +408,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek) : viewData,
+      view_data: recording ? { ...recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek), ...(things.length > 0 ? { attached: attachedView(things) } : {}), ...(matched ? { slides: matched.slides } : {}) } : viewData,
       article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
       ...(options.original ? { text_edited: false } : {}),
@@ -452,15 +484,15 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
     // A transcript is split by its lines and never overlaps, so a search hit points at one moment.
     // A recording is found by its title and its typed notes too, each note where it was typed.
     const recording = item.type === 'recording';
+    const mine = { item_id: job.item_id, user_id: job.user_id };
     const spoken = recording
-      ? searchLines(parseTimedText(item.raw_text ?? ''), await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps))
+      ? searchLines(parseTimedText(item.raw_text ?? ''), await loadNotes(mine, deps), attachedWords((await loadAttached(mine, deps)).filter((thing) => thing.status === 'ready')))
       : isVideoType(item.type)
         ? readLinkRawText(item.raw_text ?? '').segments
         : null;
     const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
     // Words the person edited are not in what was read, so they are chunked beside it (M12).
     if (item.text_edited) chunks.push(...chunkText(articleWords({ dek: item.dek, article: item.article })).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
-    const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];
     if (chunks.length > 0) ({ vectors, usage } = await deps.ai.embed(chunks.map((chunk) => chunk.content)));
@@ -539,53 +571,6 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
   await followReminders(job, deps, [current.id], targets.map((area) => area.id));
   await deps.db.update('areas', { id: current.id, user_id: job.user_id }, { deleted_at: deps.now() });
   return done;
-}
-
-/**
- * A page that is a save of its own again (its guide was given up, or it was left out of it): if
- * it was never filed, it is filed now. `prefer` is where the guide was. A page still being read
- * is left to its own `settle`, which no longer finds it hidden; one that failed is not filed.
- */
-export async function fileShown(job: Job, deps: PipelineDeps, prefer: readonly string[] = []): Promise<void> {
-  const item = await loadItem(job, deps);
-  if (!item || item.status !== 'ready' || item.hidden_in_areas === true) return;
-  const links = await deps.db.select('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id', limit: 1 });
-  if (links.length > 0) return;
-  await fileUnplaced(job, deps, item, { area_ids: [...prefer], new_area: null });
-}
-
-async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Pick<Understood, 'area_ids' | 'new_area'>): Promise<void> {
-  const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,sort' });
-  let live = await liveAreas();
-  let targets = understood.area_ids.filter((id) => live.some((area) => area.id === id));
-
-  if (targets.length === 0) {
-    const guess = item.triage?.areas?.[0]?.area_id;
-    const proposal = understood.new_area ?? normalizeNewArea(item.triage?.new_area, live) ?? (guess && live.some((area) => area.id === guess) ? null : FALLBACK_AREA);
-    if (!proposal) {
-      targets = [guess!];
-    } else {
-      // Never an Area whose name repeats or nearly repeats one the person already has.
-      let home = findSimilarArea(proposal.name, live);
-      if (!home) {
-        const id = crypto.randomUUID();
-        try {
-          // After the Areas the person already has, not among them.
-          const sort = live.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0) + 1;
-          await deps.db.insert('areas', { id, user_id: job.user_id, name: proposal.name, emoji: proposal.emoji, created_by: 'ai', cover_style: 'painting', sort });
-          home = { id, ...proposal };
-        } catch (error) {
-          // The app created the same Area a moment ago (the unique index refused ours): use theirs.
-          if (!/failed with 409$/.test((error as Error).message)) throw error;
-          live = await liveAreas();
-          home = findSimilarArea(proposal.name, live);
-          if (!home) throw error;
-        }
-      }
-      targets = [home.id];
-    }
-  }
-  await deps.db.insert('item_areas', targets.map((area_id) => ({ item_id: job.item_id, area_id, user_id: job.user_id, assigned_by: 'ai' })), { onConflict: 'item_id,area_id' });
 }
 
 export type { Row };

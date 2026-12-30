@@ -236,7 +236,8 @@ Deno.test('combine into an ordinary save: a new guide over that save and what is
   const body = await json(response);
   assertEquals([body.combined, body.guide_id, body.id], ['combining', GUIDE, GUIDE]);
   assertEquals(sources(b, GUIDE), [ONE, OLD].sort());
-  assertEquals(b.tables.item_areas.filter((row) => row.item_id === GUIDE).map((row) => row.area_id).sort(), [SCHOOL, APP].sort());
+  // Filed where the save that was added to is (M14): what is added joins it there, and brings no Area of its own.
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === GUIDE).map((row) => row.area_id).sort(), [SCHOOL]);
   // The save it was added to stays where it is until the guide is ready, as with an accepted offer.
   assertEquals(item(b, OLD).hidden_in_areas, false);
   assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine').map((row) => row.item_id), [GUIDE]);
@@ -268,7 +269,9 @@ Deno.test('combine into a guide: refused while it is still being written, when n
   // Still queued.
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: GUIDE }), b.deps)).status, 409);
   Object.assign(item(b, GUIDE), { status: 'ready' });
-  assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [TWO], into: GUIDE }), b.deps)).status, 409);
+  // Nothing new: the page is this guide's already. Since M14 that is the answer to a request sent twice, not a refusal; nothing is written or queued.
+  const twice = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [TWO], into: GUIDE }), b.deps);
+  assertEquals([twice.status, (await json(twice)).duplicate], [200, true]);
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: GUIDE }, TOKEN_B), b.deps)).status, 404);
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: id(77) }), b.deps)).status, 404);
   assertEquals(sources(b, GUIDE), [ONE, TWO]);
@@ -327,7 +330,9 @@ Deno.test('combine: the one photo that arrived keeps one copy of the context how
   const first = await json(await send());
   const again = await json(await send());
   await send();
-  assertEquals(again, first);
+  // The answer names what was given back (M14): the photo the first time, nothing the second.
+  assertEquals([first.released_ids, again.released_ids], [[ONE], []]);
+  assertEquals({ ...again, released_ids: null }, { ...first, released_ids: null });
   assertEquals(item(b, ONE).context_note, `${NOTE}\n\nThe composer should wrap`);
 });
 
@@ -418,17 +423,20 @@ Deno.test('combine into a save that is a page of a guide: what is added joins th
   assertEquals(b.tables.items.some((row) => row.id === id(10)), false, 'no second guide is made');
 });
 
-Deno.test('combine into a page of a guide that was removed is refused, and so is a save that could not be read', async () => {
+Deno.test('combine into a save that could not be read is refused; a page of a guide that was removed is a page of nothing and can be added to', async () => {
   const b = batch();
   await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
   Object.assign(item(b, GUIDE), { status: 'ready', deleted_at: NOW.toISOString() });
   b.tables.items.push(saved(OLD, { type: 'photo' }), saved(THIRD, { type: 'photo' }), saved(id(5), { status: 'failed' }));
-  const inside = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: ONE }), b.deps);
-  assertEquals([inside.status, (await json(inside)).error], [409, 'inside_a_guide']);
   const failed = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: id(5) }), b.deps);
   assertEquals([failed.status, (await json(failed)).error], [409, 'not_readable']);
   assertEquals(b.tables.items.some((row) => row.id === id(10)), false);
   assertEquals(guideRows(b, OLD).length + guideRows(b, THIRD).length, 0);
+  // Until M14's review this answered `inside_a_guide`: the page stayed tied to a guide nobody could reach.
+  const inside = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: ONE }), b.deps);
+  assertEquals([inside.status, (await json(inside)).combined], [200, 'combining']);
+  assertEquals(sources(b, id(10)), [ONE, OLD, THIRD].sort());
+  assertEquals(guideRows(b, ONE).map((row) => row.parent_item_id), [id(10)]);
 });
 
 Deno.test('combine: a guide is never a source of another guide', async () => {
@@ -702,7 +710,8 @@ Deno.test('rewrite: a changed note on a ready save is marked with the same state
 
 Deno.test('share_settle: a note typed in the share card for a link still being read is marked too', async () => {
   const b = withApp();
-  b.tables.items.push(saved(ONE, { type: 'link', status: 'queued', source_url: 'https://example.com/a', created_at: NOW.toISOString(), note_changed: false }));
+  // Saved by this phone's card a moment ago (since M15's review a token settles only what its own card saved).
+  b.tables.items.push(saved(ONE, { type: 'link', status: 'queued', source_url: 'https://example.com/a', created_at: NOW.toISOString(), note_changed: false, card_device_id: 'device-a' }));
   b.tables.item_areas.push(filed(ONE, FUN));
   b.tables.devices.push({ id: 'device-a', user_id: USER_A, capture_token_hash: await sha256(CAPTURE_TOKEN), last_used_at: null });
   const response = await handleCapture(share({ action: 'share_settle', id: ONE, area_ids: [FUN], note: NOTE }), b.deps);

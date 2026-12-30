@@ -205,21 +205,23 @@ const pagesOf = (row: Row) => (row.article as { pages: { item_id: string }[] }).
 const words = (blocks: { text: string }[]) => blocks.map((block) => block.text).join('\n');
 
 describe('a guide made from a save whose words were edited (M12 with M13)', () => {
-  // What happens today, written down so that a change to it is a decision: a guide is written
-  // from what Scribe read in each source (`raw_text`), not from the article the person edited.
+  // Until M14 a guide was written only from what Scribe read in each source (`raw_text`), so the
+  // paragraphs a person had edited on a source were not in it. M14 decided otherwise: the guide
+  // is given what was read and, beside it, the person's own words for that source.
   const sources = () => [
     page(ONE, { captured_at: '2026-12-29T15:00:00.001Z', text_edited: true, dek: 'My own summary line.', article: article({ headline: 'Composer stays one line' }) }),
     page(TWO, { title: 'Drawer covers the list', raw_text: 'The drawer overlays the chat list.', captured_at: '2026-12-29T15:00:00.002Z' }),
     guideRow(),
   ];
 
-  it('is written from what was read in the source: the edited paragraphs are not in the guide', async () => {
+  it('is written from what was read in the source and from the paragraphs the person edited there (M14)', async () => {
     const t = together({ items: sources() });
     expect(await runCombine(job(GUIDE), async () => t.deps)).toEqual({ item_id: GUIDE, status: 'ready' });
     const guide = t.row(GUIDE);
-    expect(String(guide.raw_text)).toContain('The Ask field is one line tall.');
-    expect(String(guide.raw_text)).not.toContain('quokka ferry');
-    expect(words(t.blocksOf(GUIDE))).not.toContain('quokka ferry');
+    expect(String(guide.raw_text)).toContain('The Ask field is one line tall.\nThe person rewrote Scribe’s write-up of this one. Their words:\nMy own summary line.');
+    expect(String(guide.raw_text)).toContain('quokka ferry');
+    expect(words(t.blocksOf(GUIDE))).toContain('quokka ferry');
+    // The guide's own words are Scribe's until the person edits them.
     expect(guide.text_edited).toBe(false);
   });
 

@@ -98,7 +98,8 @@ export default function Files() {
         }
         ListEmptyComponent={libraryReady ? <Text style={{ fontSize: 14.5, color: colors.t3, paddingVertical: 26, paddingHorizontal: SIDE }}>Nothing of this kind yet.</Text> : undefined}
         renderItem={({ item: row }) => (
-          <SwipeRow label="Delete" enabled={row.kind !== 'reading' && row.kind !== 'recording'} onAction={() => deleteSave(row.item.id)} testID={`file-swipe-${row.item.id}`}>
+          // A page of a save is not deleted from under it (M14): it goes with its save, or after it has been taken out.
+          <SwipeRow label="Delete" enabled={row.kind !== 'reading' && row.kind !== 'recording' && !row.page} onAction={() => deleteSave(row.item.id)} testID={`file-swipe-${row.item.id}`}>
             <Row row={row} onOpen={row.kind === 'ready' ? rowPress(() => setViewing(row.item.id)) : row.item.id === recordingId ? rowPress(openRecorder) : undefined} />
           </SwipeRow>
         )}

@@ -1,0 +1,70 @@
+# "Take photo" while recording (M14): the camera opens over the recorder, the photo is attached
+# and the recorder comes back, still recording. Never run where it was written
+# (docs/verify/m14.md, V3). A simulator has no camera and test builds photograph a stored frame,
+# so whether the real camera disturbs the microphone is not what this flow shows: that is V5.
+#
+# The recording's title is this flow's own. It leaves that recording in School with a photo attached.
+appId: com.percemato.scribe
+name: 125-attach-camera
+tags:
+  - recording
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- tapOn:
+    id: recorder-title
+- inputText: 'Mangrove field class'
+- pressKey: Enter
+
+# Camera access starts unasked: the app asks in its own words first, then the system does.
+- tapOn:
+    id: recorder-attach
+- tapOn:
+    id: attach-camera
+- assertVisible: 'To capture what’s in front of you.'
+- tapOn: 'Continue'
+- tapOn:
+    text: 'Allow'
+    optional: true
+# Cancel goes back to the recorder, not to the sources.
+- tapOn:
+    id: camera-cancel
+- assertVisible:
+    id: recorder
+- assertNotVisible:
+    id: source-note
+
+- tapOn:
+    id: recorder-attach
+- tapOn:
+    id: attach-camera
+- tapOn:
+    id: shutter
+# Back on the recorder, with the photo in "Transcript so far". No compose sheet: it is attached at once.
+- assertVisible:
+    id: recorder
+- assertNotVisible:
+    id: compose-sheet
+- extendedWaitUntil:
+    visible: 'Photo · \d+:\d\d'
+    timeout: 10000
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- tapOn:
+    id: review-done

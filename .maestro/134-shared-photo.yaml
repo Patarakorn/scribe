@@ -1,0 +1,60 @@
+# A photo shared to Scribe from another app (M15). Maestro cannot drive another app's share sheet
+# into the card reliably, so a test build leaves the photo for Scribe exactly as the card leaves one
+# it could not send (the stand-in of flow 56, for a picture); the real card is checked on a phone
+# (docs/verify/m15.md). From there on everything is the real thing.
+# Counts on: no earlier flow leaving the concert flyer in `owner`'s library (the flows that read
+# "Winter concert at Sanders Theatre" use the demo library). Leaves: that flyer in Fun, with the
+# note "Flyer from the gym wall" and its place, Sanders Theatre.
+appId: com.percemato.scribe
+name: 134-shared-photo
+tags:
+  - capture
+  - links
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# The card kept a photo on the phone. Nothing happens until Scribe next comes forward.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-share-photo
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-fun
+- assertNotVisible: 'Winter concert at Sanders Theatre.*'
+
+# Scribe goes to the background and comes back: the photo is sent and read like one picked in the
+# app. It does not stop at the compose sheet: what there was to say was said on the card.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Winter concert at Sanders Theatre.*'
+    timeout: 40000
+- assertNotVisible:
+    id: compose-sheet
+
+# The note typed on the card is the save's context.
+- tapOn: 'Winter concert at Sanders Theatre.*'
+- assertVisible:
+    id: save-back
+- tapOn:
+    id: more-button
+- assertVisible: 'Edit context'
+- tapOn:
+    id: save-menu-context
+- assertVisible:
+    id: context-note-sheet
+- assertVisible: 'Flyer from the gym wall'
+- tapOn:
+    id: context-note-cancel
+- tapOn:
+    id: save-back
+
+# Sent once: coming forward again does not send it a second time.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible: 'Winter concert at Sanders Theatre.*'

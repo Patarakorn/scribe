@@ -26,9 +26,29 @@
 //
 // The share card has no session (it runs outside the app). It sends the phone's capture token
 // instead (PRD 3.7): the database keeps only the token's hash, the token names its owner, and
-// it is good for two things only: saving a link and settling that save. With no session there
-// is no row-level security to lean on, so that path goes through `ownerClient`, which adds the
-// owner to every read and write.
+// it is good for saving a link or a picture and settling that save, nothing else. With no
+// session there is no row-level security to lean on, so that path goes through `ownerClient`,
+// which adds the owner to every read and write.
+//
+// A picture from the card (M15) is one JPEG with its thumbnail in the request. The card cannot
+// upload to Storage (the policies there are for a signed-in person), so the server keeps the
+// thumbnail itself and signs one upload address: for that picture's own path under its owner's
+// folder, never over a file that is there. (Storage lets such an address be used for two hours
+// for as long as nothing is at the path.) `uploaded` from the card is heard only for a picture
+// saved in the last few minutes. See `cardPicture` for exactly what is let through.
+//
+// What a token reaches (after M15's first review). A save the card makes is marked with the
+// phone it came from (`items.card_device_id`), and a token reads, finishes and settles only
+// saves with its own phone's mark: not a save the app made, not another phone's, not one that
+// was deleted. A token's capture is counted on the day where the person lives (the stored time
+// zone, which a token never changes) and is dated by the server's clock when the request's date
+// is not near it. A card's picture is counted before it is saved, so a save over the day's limit
+// never exists for a second request to find; its thumbnail must be a small whole JPEG.
+//
+// With M14. A token never sends `joins`, `combine`, `apart`, an Undo that names pages, or a
+// voice note: what the card saves is a save of its own, never added to one. A card's save the
+// person has since added to in the app is a page from that moment, and the token no longer
+// settles it; it may still say its file is there, which only queues the read the new save waits for.
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
@@ -41,6 +61,9 @@ import {
   type CaptureRecordStop,
   type CaptureReminder,
   type CaptureShareSettle,
+  BUCKET_DERIVED,
+  BUCKET_ORIGINALS,
+  MAX_THUMB_SIDE,
   storagePaths,
 } from '../_shared/shared/capture.ts';
 import { bareUrl } from '../_shared/shared/chat.ts';
@@ -51,6 +74,7 @@ import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
 import type { ItemType } from '../_shared/shared/items.ts';
+import { smallJpeg } from '../_shared/shared/jpeg.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
@@ -62,7 +86,7 @@ import { callerKind } from '../_shared/caller.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
-import { apart } from './apart.ts';
+import { apart, insideGuide } from './apart.ts';
 import { moved } from './moved.ts';
 import { combineNow, relation } from './relations.ts';
 
@@ -80,6 +104,9 @@ const TRIAGE_TIMEOUT_MS = 4000;
 const PREVIEW_TIMEOUT_MS = 1500;
 /** The share card settles its save two seconds after making it; a share kept offline, when Scribe next opens. */
 const SETTLE_WINDOW_MS = 10 * 60_000;
+/** How far from the server's clock a token may date a save: a day back (a phone's clock set wrong), ten minutes ahead. */
+const CARD_DATE_BACK_MS = 24 * 60 * 60_000;
+const CARD_DATE_AHEAD_MS = 10 * 60_000;
 const CAPTURE_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 /** Re-filing reads a whole Area's titles in one call, so it may take longer than one triage. */
 const REFILE_TIMEOUT_MS = 20_000;
@@ -232,6 +259,8 @@ export type Context = {
   token: string;
   /** True when the caller is the share card with its capture token, not the app with a session. */
   card: boolean;
+  /** The phone whose capture token this is (devices.id). Null with a session. */
+  deviceId: string | null;
   user: Rest;
   server: Rest;
   authMs: number;
@@ -304,7 +333,10 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
   if (!parsed.success) return json({ error: 'invalid request' }, 400);
 
   if (deviceId !== null) {
-    const allowed = parsed.data.action === 'share_settle' || (parsed.data.action === 'create' && parsed.data.url !== undefined);
+    const data = parsed.data;
+    // A save the card makes is a save of its own: it never names one to join (M14's `joins`), and
+    // every action that adds to a save, takes a page out or gives one back is the app's alone.
+    const allowed = data.action === 'share_settle' || data.action === 'uploaded' || (data.action === 'create' && data.joins === undefined && (data.url !== undefined || cardPicture(data)));
     if (!allowed) return json({ error: 'not allowed with a capture token' }, 403);
     const used = await server.update(`devices?id=eq.${deviceId}`, { last_used_at: deps.now().toISOString() });
     if (!used.ok) console.error('could not note the capture token’s use', { status: used.status });
@@ -316,6 +348,7 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     userId,
     token: deviceId === null ? token! : '',
     card: deviceId !== null,
+    deviceId,
     user: deviceId === null ? restClient(settings, deps.fetch, { token: token! }) : ownerClient(server, userId),
     server,
     authMs,
@@ -380,6 +413,99 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
   }
 }
 
+// ------------------------------------------------------------------ the share card's pictures (M15)
+
+/**
+ * The one file a capture token may save: a JPEG picture that brings its own thumbnail. Not a PDF
+ * (the card is not offered for files), and not a page of a save made of several photos (`context`):
+ * putting photos together stays with the app, since `combine` reaches saves by id.
+ */
+function cardPicture(input: CaptureCreate): boolean {
+  return input.url === undefined && (input.type === 'photo' || input.type === 'screenshot') && input.original?.mime === 'image/jpeg' && input.thumb !== undefined && input.context === undefined;
+}
+
+/**
+ * The thumbnail the card sent: a whole JPEG, small on both sides. The server stores it as
+ * `image/jpeg` with its own key and the app shows it, so text, a script or a picture of any
+ * size is not taken on the request's word. The header and the end are read; nothing is decoded.
+ */
+function thumbnailOk(thumb: string | undefined): boolean {
+  if (thumb === undefined) return false;
+  try {
+    return smallJpeg(Uint8Array.from(atob(thumb), (char) => char.charCodeAt(0)), MAX_THUMB_SIDE);
+  } catch {
+    return false;
+  }
+}
+
+type CardUpload = { upload_path: string } | { uploaded: true };
+
+/** The server's own keys for Storage. New keys (sb_secret_...) go on apikey only, as for the Data API. */
+const storageKeys = (settings: Settings): Record<string, string> =>
+  settings.serverKey.startsWith('sb_') ? { apikey: settings.serverKey } : { apikey: settings.serverKey, Authorization: `Bearer ${settings.serverKey}` };
+
+/** Storage answers "that file is there" with 400 and a 409 inside, or with 409 itself. */
+async function alreadyThere(response: Response): Promise<boolean> {
+  if (response.status === 409) {
+    await response.body?.cancel();
+    return true;
+  }
+  try {
+    const body = (await response.json()) as { statusCode?: unknown; error?: unknown };
+    return String(body.statusCode) === '409' || body.error === 'Duplicate';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What the card needs to put its picture in storage: the thumbnail kept (by the server, since the
+ * card has no session), and one signed address for the picture itself. Both paths are worked out
+ * here from the owner and the save, never taken from the request. The address is for that path
+ * only, cannot replace a file, and stops working after two hours (Storage's own rule).
+ * Null when Storage could not be asked: the card keeps the picture and Scribe sends it later.
+ */
+async function cardUpload(context: Context, itemId: string, thumb: string | undefined): Promise<CardUpload | null> {
+  const { settings, deps, userId } = context;
+  const paths = storagePaths(userId, itemId, 'image/jpeg');
+  const keys = storageKeys(settings);
+  const object = (bucket: string, path: string) => `${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`;
+  try {
+    const [kept, signed] = await Promise.all([
+      thumb && paths.thumb
+        ? deps.fetch(`${settings.supabaseUrl}/storage/v1/object/${object(BUCKET_DERIVED, paths.thumb)}`, {
+            method: 'POST',
+            headers: { ...keys, 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' },
+            body: Uint8Array.from(atob(thumb), (char) => char.charCodeAt(0)),
+          })
+        : null,
+      deps.fetch(`${settings.supabaseUrl}/storage/v1/object/upload/sign/${object(BUCKET_ORIGINALS, paths.original)}`, { method: 'POST', headers: { ...keys, 'Content-Type': 'application/json' }, body: '{}' }),
+    ]);
+    // A thumbnail that is there already is the one this picture came with the first time.
+    const thumbOk = !kept || kept.ok || (await alreadyThere(kept));
+    if (kept?.ok) await kept.body?.cancel();
+    if (!signed.ok) {
+      const there = await alreadyThere(signed);
+      if (there && thumbOk) return { uploaded: true };
+      console.error('could not sign an upload for the share card', { item_id: itemId, status: signed.status });
+      return null;
+    }
+    const address = ((await signed.json()) as { url?: unknown }).url;
+    if (!thumbOk) {
+      console.error('could not keep the share card’s thumbnail', { item_id: itemId, status: kept?.status ?? null });
+      return null;
+    }
+    if (typeof address !== 'string' || !address.startsWith('/object/upload/sign/')) {
+      console.error('storage signed nothing usable', { item_id: itemId });
+      return null;
+    }
+    return { upload_path: `/storage/v1${address}` };
+  } catch (error) {
+    console.error('could not reach storage for the share card', { item_id: itemId, name: (error as Error).name });
+    return null;
+  }
+}
+
 // ------------------------------------------------------------------ create
 
 /**
@@ -404,19 +530,35 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const note = (link && input.url !== undefined) || paths ? input.text?.trim() || null : null;
   /** Photos saved together share a context: this one is a page of the save they become. */
   const shared = paths ? input.context?.trim() || null : null;
+  /** A page of a save, to come or already there (M14, "Add to this save"): out of its Area, and suggested nothing. */
+  const page = Boolean(shared) || input.joins !== undefined;
+
+  // The card's picture comes with its thumbnail, which the server keeps with its own key. It is
+  // looked at before anything is saved or counted: a small whole JPEG, or the request is refused.
+  const claimFirst = context.card && paths !== null;
+  if (claimFirst && !thumbnailOk(input.thumb)) return json({ error: 'invalid request' }, 400);
+
+  // A token dates a save near the server's own clock or not at all: a save dated in another year
+  // would sort and be told about as if it were from then. Nothing is refused for it, so a phone
+  // whose clock is wrong loses no picture. The app says when (a photo taken offline last week).
+  const nowMs = deps.now().getTime();
+  const sentMs = Date.parse(input.captured_at);
+  const near = sentMs >= nowMs - CARD_DATE_BACK_MS && sentMs <= nowMs + CARD_DATE_AHEAD_MS;
 
   const row: Row = {
     id: input.id,
     user_id: userId,
     type,
     status: 'queued',
-    captured_at: input.captured_at,
+    captured_at: context.card && !near ? deps.now().toISOString() : input.captured_at,
   };
+  // Which phone's card made it. Everything a token may do later asks for this mark.
+  if (context.card) row.card_device_id = context.deviceId;
   if (link) Object.assign(row, { source_url: link.url, source_platform: link.platform }, note ? { context_note: note } : {});
   else if (isText) row.raw_text = input.text;
   else if (note) row.context_note = note;
   // A page of a save to come never shows in its Area as a save of its own.
-  if (shared) row.hidden_in_areas = true;
+  if (page) row.hidden_in_areas = true;
   if (input.original && paths) {
     Object.assign(row, {
       original_path: paths.original,
@@ -427,41 +569,88 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       original_height: input.original.height ?? null,
     });
   }
-  if (input.batch_id) row.import_batch_id = input.batch_id;
+  // Photos shared in one go are a batch. A token names a batch of its own card's pictures only
+  // (checked below), and a link from the card is never part of one.
+  if (input.batch_id && !(context.card && !paths)) row.import_batch_id = input.batch_id;
 
-  // The save itself and what triage needs to know, together.
+  // The save itself and what triage needs to know, together. A card's picture is not saved yet:
+  // it is counted first (below), so here it is only asked whether it is there already.
   const saveStarted = performance.now();
-  const [inserted, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview] = await Promise.all([
-    user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
+  const insert = () => user.insert('items', row, { ignoreDuplicates: 'id', returning: true });
+  const [insertedNow, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview, before, foreign] = await Promise.all([
+    claimFirst ? null : insert(),
     user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
     user.select(FACTS),
     link ? linkPreview(context, link) : null,
+    claimFirst ? user.select(`items?select=id&id=eq.${input.id}&limit=1`) : null,
+    // Anything in the named batch that this phone's card did not make.
+    claimFirst && input.batch_id ? user.select(`items?select=id&import_batch_id=eq.${input.batch_id}&or=(card_device_id.is.null,card_device_id.neq.${context.deviceId})&limit=1`) : null,
   ]);
-  if (!inserted.ok) {
-    console.error('could not save the item', { item_id: input.id, status: inserted.status });
+  if (insertedNow && !insertedNow.ok) {
+    console.error('could not save the item', { item_id: input.id, status: insertedNow.status });
     return json({ error: 'could not save' }, 500);
   }
-  if (inserted.rows.length === 0) return await existing(context, input.id);
+  if (insertedNow && insertedNow.rows.length === 0) return await existing(context, input);
 
   const areas: AreaRef[] = areasResult.rows.map(areaRef);
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
   // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
-  const zone = knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
-  if (profile && profile.timezone !== zone) {
+  // Signed in, the app says where the phone is, and that is kept (as since M1). A token does not
+  // say: its request could name any zone to move the day's limit to another date, so the stored
+  // zone is used and is never written.
+  const stored = typeof profile?.timezone === 'string' && knownZone(profile.timezone) ? profile.timezone : 'UTC';
+  const zone = context.card ? stored : knownZone(input.timezone) ? input.timezone : (profile?.timezone ?? 'UTC');
+  if (!context.card && profile && profile.timezone !== zone) {
     const moved = await user.update(`profiles?id=eq.${userId}`, { timezone: zone });
     if (!moved.ok) console.error('could not keep the time zone', { status: moved.status });
   }
   const today = localDate(deps.now(), zone);
 
-  // The day's limit (PRD 14). The save is in already, so a capture sent twice is never counted
-  // twice; a new one over the limit is taken out again before anything reads it.
-  const claim = await context.server.rpc('claim_capture', { p_user_id: userId, p_day: today, p_limit: CAPTURES_PER_DAY });
-  if (!claim.ok) console.error('could not count the capture', { item_id: input.id, status: claim.status });
-  else if (claim.data === false) return await overLimit(context, input.id, 'captures');
+  if (claimFirst) {
+    // The card's picture: counted before it is saved. A save over the limit never exists, so a
+    // second request for it finds nothing to be answered from and no address to be given.
+    if (!before?.ok || (foreign && !foreign.ok)) {
+      console.error('could not look for the card’s picture', { item_id: input.id, status: before?.status ?? null });
+      return json({ error: 'try again' }, 503);
+    }
+    // Sent before (the answer was lost): the limit has no say over a save that is already made.
+    if (before.rows.length > 0) return await existing(context, input);
+    if (foreign && foreign.rows.length > 0) return json({ error: 'conflict' }, 409);
+    const claim = await context.server.rpc('claim_capture', { p_user_id: userId, p_day: today, p_limit: CAPTURES_PER_DAY });
+    if (!claim.ok) {
+      // Not counted, so not saved: the card keeps the picture and Scribe sends it later.
+      console.error('could not count the capture', { item_id: input.id, status: claim.status });
+      return json({ error: 'try again' }, 503);
+    }
+    if (claim.data === false) {
+      // The same picture, sent twice at once, may have been saved by the other request meanwhile.
+      const again = await user.select(`items?select=id&id=eq.${input.id}&limit=1`);
+      if (again.ok && again.rows.length > 0) return await existing(context, input);
+      return json({ error: 'limit', limit: 'captures' }, 429);
+    }
+    const inserted = await insert();
+    if (!inserted.ok || inserted.rows.length === 0) {
+      // Not saved by this request (it failed, or the same picture got there first): the count goes back.
+      const released = await context.server.rpc('release_capture', { p_user_id: userId, p_day: today });
+      if (!released.ok) console.error('could not give a count back', { item_id: input.id, status: released.status });
+      if (inserted.ok) return await existing(context, input);
+      console.error('could not save the item', { item_id: input.id, status: inserted.status });
+      return json({ error: 'could not save' }, 500);
+    }
+  } else {
+    // The day's limit (PRD 14). The save is in already, so a capture sent twice is never counted
+    // twice; a new one over the limit is taken out again before anything reads it.
+    const claim = await context.server.rpc('claim_capture', { p_user_id: userId, p_day: today, p_limit: CAPTURES_PER_DAY });
+    if (!claim.ok) console.error('could not count the capture', { item_id: input.id, status: claim.status });
+    else if (claim.data === false) return await overLimit(context, input.id, 'captures');
+  }
+
+  // The card's picture: its thumbnail and its upload address, asked for while triage reads.
+  const forCard = context.card && paths ? cardUpload(context, input.id, input.thumb) : null;
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
@@ -474,7 +663,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
   // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
-  const result: TriageResult | null = outcome.result && (!suggestions || shared) ? { ...outcome.result, reminder: null } : outcome.result;
+  const result: TriageResult | null = outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result;
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
@@ -521,6 +710,11 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     `write;dur=${ms(performance.now() - writeStarted)}`,
   ].join(', ');
 
+  // The save is made and filed, but the card has nowhere to put the file: it keeps the picture,
+  // and the same request sent again (by the card or by Scribe) is answered from what is stored.
+  const upload = forCard ? await forCard : null;
+  if (forCard && !upload) return json({ error: 'try again' }, 503);
+
   return json(
     {
       id: input.id,
@@ -529,6 +723,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       triage: result,
       reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
       ...(link ? { type } : {}),
+      ...(upload ?? {}),
     },
     200,
     { 'Server-Timing': timing },
@@ -536,19 +731,35 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 }
 
 /** The same capture sent again (a retry after a dropped connection): answer from what is stored. */
-async function existing(context: Context, id: string): Promise<Response> {
+async function existing(context: Context, input: Pick<CaptureCreate, 'id' | 'url' | 'thumb'>): Promise<Response> {
   const { user, deps } = context;
+  const id = input.id;
   const [item, filed, reminders] = await Promise.all([
-    user.select(`items?select=id,status,triage,source_url,created_at&id=eq.${id}`),
+    user.select(`items?select=id,status,triage,source_url,original_path,original_mime,created_at,deleted_at,card_device_id&id=eq.${id}`),
     user.select(`item_areas?select=area_id&item_id=eq.${id}`),
     user.select(`reminders?select=id,title,due_date,due_time&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
   ]);
   // Not visible to the caller: the id belongs to someone else.
   if (item.rows.length === 0) return json({ error: 'conflict' }, 409);
+  let upload: CardUpload | null = null;
   if (context.card) {
-    // The card's token reaches the link it has just saved and nothing older: an id is not a way to read a save.
-    const age = deps.now().getTime() - Date.parse(String(item.rows[0].created_at));
-    if (typeof item.rows[0].source_url !== 'string' || !(age < SETTLE_WINDOW_MS)) return json({ error: 'conflict' }, 409);
+    // The card's token reaches the link or the picture it has just saved and nothing older: an id is not a way to read a save.
+    const row = item.rows[0];
+    // Only what this phone's card made (not a save the app made a moment ago, nor another phone's),
+    // and not one its owner has deleted since. With a session a deleted save is still answered for,
+    // as before: that answer is what lets the app's outbox finish a note that was sent and then deleted.
+    if (row.card_device_id !== context.deviceId || (row.deleted_at ?? null) !== null) return json({ error: 'conflict' }, 409);
+    const age = deps.now().getTime() - Date.parse(String(row.created_at));
+    const picture = input.url === undefined;
+    // A picture is answered as a picture and a link as a link: neither request reads the other kind.
+    const same = picture ? row.original_mime === 'image/jpeg' && row.original_path === storagePaths(context.userId, id, 'image/jpeg').original : typeof row.source_url === 'string';
+    if (!same || !(age < SETTLE_WINDOW_MS)) return json({ error: 'conflict' }, 409);
+    if (picture) {
+      // Queued to be read: the file got there and the card said so. Otherwise the address again.
+      const jobs = await context.server.select(`job_log?select=id&item_id=eq.${id}&stage=eq.ingest&limit=1`);
+      upload = jobs.rows.length > 0 ? { uploaded: true } : await cardUpload(context, id, input.thumb);
+      if (!upload) return json({ error: 'try again' }, 503);
+    }
   }
   const reminder = reminders.rows[0];
   return json({
@@ -558,6 +769,7 @@ async function existing(context: Context, id: string): Promise<Response> {
     triage: item.rows[0].triage ?? null,
     reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null } : null,
     duplicate: true,
+    ...(upload ?? {}),
   });
 }
 
@@ -704,9 +916,18 @@ async function enqueue(context: Context, itemId: string): Promise<boolean> {
 
 async function uploaded(context: Context, id: string): Promise<Response> {
   const { user, server, settings, deps, token } = context;
-  const found = await user.select(`items?select=id,status,original_path&id=eq.${id}&deleted_at=is.null`);
+  const found = await user.select(`items?select=id,status,original_path,original_mime,created_at,card_device_id&id=eq.${id}&deleted_at=is.null`);
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
+  if (context.card) {
+    // The card says this of the picture it has just saved, and of nothing else: not a picture the
+    // app or another phone saved, not a PDF, not an older picture. Its path is the one the server
+    // gave the save, so it lies in the owner's folder.
+    if (item.card_device_id !== context.deviceId) return json({ error: 'not_a_share' }, 409);
+    if (item.original_mime !== 'image/jpeg' || item.original_path !== storagePaths(context.userId, id, 'image/jpeg').original) return json({ error: 'not_a_share' }, 409);
+    const age = deps.now().getTime() - Date.parse(String(item.created_at));
+    if (!(age < SETTLE_WINDOW_MS)) return json({ error: 'too_late' }, 409);
+  }
   if (typeof item.original_path !== 'string') return json({ error: 'not_a_file' }, 409);
 
   // Called twice (a retry after a dropped connection): the first call already queued it.
@@ -714,13 +935,19 @@ async function uploaded(context: Context, id: string): Promise<Response> {
   if (jobs.rows.length > 0) return json({ id, status: item.status });
 
   // Asked as the caller, so Storage's own policies decide whether this file is theirs to see.
+  // The card has no session to ask with: the server asks, for the path checked above.
   const path = item.original_path.split('/').map(encodeURIComponent).join('/');
-  const check = await deps.fetch(`${settings.supabaseUrl}/storage/v1/object/authenticated/originals/${path}`, {
-    method: 'HEAD',
-    headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
-  });
+  const check = context.card
+    ? await deps.fetch(`${settings.supabaseUrl}/storage/v1/object/${BUCKET_ORIGINALS}/${path}`, { method: 'HEAD', headers: storageKeys(settings) })
+    : await deps.fetch(`${settings.supabaseUrl}/storage/v1/object/authenticated/${BUCKET_ORIGINALS}/${path}`, {
+        method: 'HEAD',
+        headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` },
+      });
   await check.body?.cancel();
   if (!check.ok) return json({ error: 'original_missing' }, 409);
+  // A signed address takes whatever the bucket takes (a PDF, a PNG), under the name original.jpg.
+  // Storage says what the file was declared as; one that was not declared a JPEG is not read.
+  if (context.card && !/^image\/jpeg\b/i.test(check.headers.get('content-type') ?? '')) return json({ error: 'not_a_picture' }, 409);
 
   const queued = await enqueue(context, id);
   return json({ id, status: queued ? 'queued' : 'failed' });
@@ -869,10 +1096,17 @@ async function rewriteOriginal(context: Context, id: string): Promise<Response> 
 async function shareSettle(context: Context, input: CaptureShareSettle): Promise<Response> {
   const { user, userId, deps } = context;
   const id = input.id;
-  const found = await user.select(`items?select=id,status,source_url,created_at,context_note&id=eq.${id}&deleted_at=is.null`);
+  const found = await user.select(`items?select=id,status,source_url,original_path,original_mime,created_at,context_note,card_device_id,hidden_in_areas&id=eq.${id}&deleted_at=is.null`);
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
-  if (typeof item.source_url !== 'string') return json({ error: 'not_a_link' }, 409);
+  // A token settles what its own phone's card saved: not a save the app made, and not one that has
+  // become a page of another save since (hidden in its Area). Answered as any save that is not the card's.
+  // Since M14 a save is a page from the moment it is added to another, and hidden only once that
+  // save has been written: both count.
+  if (context.card && (item.card_device_id !== context.deviceId || item.hidden_in_areas === true || (await insideGuide(context, [id])).has(id))) return json({ error: 'not_a_link' }, 409);
+  // What the card saves: a link, or since M15 a picture. (The error keeps its M5 name; the card reads it.)
+  const picture = typeof item.original_path === 'string' && item.original_mime === 'image/jpeg';
+  if (typeof item.source_url !== 'string' && !picture) return json({ error: 'not_a_link' }, 409);
   const age = deps.now().getTime() - Date.parse(String(item.created_at));
   if (!(age < SETTLE_WINDOW_MS)) return json({ error: 'too_late' }, 409);
 
@@ -888,8 +1122,9 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
     const [removed, inserted] = await Promise.all([
       gone.length > 0 ? user.remove(`item_areas?item_id=eq.${id}&area_id=in.(${gone.join(',')})`) : null,
       added.length > 0 ? user.insert('item_areas', added.map((area_id) => ({ item_id: id, area_id, user_id: userId, assigned_by: 'user' })), { ignoreDuplicates: 'item_id,area_id' }) : null,
-      // A move teaches triage, as it does when made in the app.
-      wanted.length > 0 ? user.insert('corrections', { user_id: userId, item_id: id, kind: 'area', before: label(current), after: label(wanted) }) : null,
+      // A move teaches triage, as it does when made in the app. From the card it teaches one thing
+      // per save, however often the chips are moved or the request is sent.
+      wanted.length === 0 ? null : context.card ? teachOnce(user, userId, id, label(current), label(wanted)) : user.insert('corrections', { user_id: userId, item_id: id, kind: 'area', before: label(current), after: label(wanted) }),
     ]);
     if ((removed && !removed.ok) || (inserted && !inserted.ok)) {
       console.error('could not settle the share', { item_id: id, removed: removed?.status ?? null, inserted: inserted?.status ?? null });
@@ -904,6 +1139,23 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
     else await user.update(`items?id=eq.${id}`, notePatch(item.context_note, note));
   }
   return json({ id, area_ids: wanted });
+}
+
+/**
+ * What the card's chips teach triage about one save: where Scribe had put it, and where it was
+ * left. One row per save, with the save's own id as its key, so a second settle (or thirty)
+ * changes that row instead of adding one, and two at the same moment cannot both add. Moved
+ * back to where Scribe had put it, there is nothing to teach and the row goes.
+ */
+async function teachOnce(user: Rest, userId: string, itemId: string, before: { areas: string[] }, after: { areas: string[] }): Promise<void> {
+  const made = await user.insert('corrections', { id: itemId, user_id: userId, item_id: itemId, kind: 'area', before, after }, { ignoreDuplicates: 'id', returning: true });
+  if (!made.ok) return void console.error('could not keep what the card’s chips teach', { item_id: itemId, status: made.status });
+  if (made.rows.length > 0) return;
+  const kept = await user.select(`corrections?select=before&id=eq.${itemId}&limit=1`);
+  const first = (kept.rows[0]?.before as { areas?: unknown } | undefined)?.areas;
+  const same = Array.isArray(first) && first.length === after.areas.length && after.areas.every((name) => first.includes(name));
+  const changed = same ? await user.remove(`corrections?id=eq.${itemId}`) : await user.update(`corrections?id=eq.${itemId}`, { after });
+  if (!changed.ok) console.error('could not keep what the card’s chips teach', { item_id: itemId, status: changed.status });
 }
 
 function knownZone(zone: string): boolean {
@@ -1069,7 +1321,8 @@ async function recordStart(context: Context, input: CaptureRecordStart): Promise
   const [inserted, profileResult] = await Promise.all([
     user.insert(
       'items',
-      { id: input.id, user_id: userId, type: 'recording', status: 'recording', title: input.title, title_edited: input.title_edited ?? false, captured_at: input.captured_at },
+      // A voice note recorded to be added to a save (M14) is a page of it: out of its Area from the first second.
+      { id: input.id, user_id: userId, type: 'recording', status: 'recording', title: input.title, title_edited: input.title_edited ?? false, captured_at: input.captured_at, ...(input.joins ? { hidden_in_areas: true } : {}) },
       { ignoreDuplicates: 'id', returning: true },
     ),
     user.select(`profiles?select=timezone&id=eq.${userId}`),
@@ -1188,7 +1441,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     const found = await user.select(`items?select=id,type&id=eq.${id}&deleted_at=is.null`);
     if (!found.rows[0]) return json({ error: 'not found' }, 404);
     if (found.rows[0].type !== 'recording') return json({ error: 'not_a_recording' }, 409);
-    return await existing(context, id);
+    return await existing(context, { id });
   }
 
   const [areasResult, profileResult, goalsResult, correctionsResult, factsResult, heard, links] = await Promise.all([
@@ -1260,8 +1513,12 @@ async function retranscribe(context: Context, id: string): Promise<Response> {
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
   if (item.type !== 'recording') return json({ error: 'not_a_recording' }, 409);
-  // A second tap while it runs starts nothing new.
-  if (item.rewriting === true) return json({ id, status: 'transcribing' });
+  if (item.rewriting === true) {
+    // A second tap while it runs starts nothing new. Written for another reason (something is
+    // being added to it, M14), it cannot be transcribed now, and saying "transcribing" would be untrue.
+    const running = await user.select(`job_log?select=id&item_id=eq.${id}&stage=eq.retranscribe&status=in.(queued,running)&limit=1`);
+    return running.rows.length > 0 ? json({ id, status: 'transcribing' }) : json({ error: 'busy' }, 409);
+  }
   if (item.status !== 'ready') return json({ error: 'not_ready' }, 409);
   // Audio with no day to go is kept for good (M10); with one, it is there until that day.
   const kept = !item.audio_deleted_at && (typeof item.audio_delete_after !== 'string' || Date.parse(item.audio_delete_after) > deps.now().getTime());
@@ -1269,7 +1526,7 @@ async function retranscribe(context: Context, id: string): Promise<Response> {
 
   // One statement marks the save, so two taps cannot queue two passes. The save stays readable meanwhile.
   const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
-  if (claimed.rows.length === 0) return json({ id, status: 'transcribing' });
+  if (claimed.rows.length === 0) return json({ error: 'busy' }, 409);
 
   const jobId = deps.uuid();
   // Each segment keeps its text until the new one is in.

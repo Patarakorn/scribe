@@ -123,14 +123,16 @@ Deno.test('capture token: the share card saves a link for its owner without a se
   }
 });
 
-Deno.test('capture token: can save a link and nothing else', async () => {
+// M15 lets the card save a picture too (tests/capture/m15.test.ts): a picture with its thumbnail is
+// no longer refused, and "the file is there" is answered for a picture just saved. What is left
+// here is everything the token still cannot do. A picture without a thumbnail is the app's kind.
+Deno.test('capture token: can save a link, and nothing the card does not send', async () => {
   const b = await withPhone();
   b.tables.items.push({ id: OTHER, user_id: USER_A, type: 'note', status: 'failed', raw_text: 'x', deleted_at: null, created_at: NOW.toISOString() });
   const refused = [
     note(),
     note({ type: 'chat', text: 'You: hi\n\nChatGPT: hello' }),
     shot(),
-    { action: 'uploaded', id: OTHER },
     { action: 'retry', id: OTHER },
     { action: 'rewrite', id: OTHER, note: 'changed' },
     { action: 'cover', area_id: FUN },

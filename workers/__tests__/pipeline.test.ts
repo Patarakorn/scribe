@@ -173,7 +173,8 @@ describe('ingest pipeline', () => {
     const t = setup({ items: [item({ deleted_at: '2026-12-24T15:00:05.000Z' })] }, { ai });
     expect(await t.run()).toEqual({ item_id: ITEM, status: 'skipped' });
     expect(understand).not.toHaveBeenCalled();
-    expect(t.saved().status).toBe('queued');
+    // Since M14's review it is not left "queued": if Undo brings it back, it says it could not be read and offers "Try again".
+    expect([t.saved().status, t.saved().deleted_at]).toEqual(['failed', '2026-12-24T15:00:05.000Z']);
     expect(t.table('item_chunks')).toEqual([]);
   });
 

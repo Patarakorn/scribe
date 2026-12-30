@@ -1,0 +1,79 @@
+# Adding with no connection (M14): what is added is kept on the phone, said so, and lands when
+# the connection is back. Never run where it was written (docs/verify/m14.md, V2).
+#
+# The recording's title is this flow's own. It leaves that recording in School with a note added.
+appId: com.percemato.scribe
+name: 123-add-offline
+tags:
+  - saves
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- tapOn:
+    id: recorder-title
+- inputText: 'Salt marsh seminar'
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Salt marsh seminar, A short recording, transcribed\..*'
+    timeout: 40000
+- tapOn: 'Salt marsh seminar, A short recording, transcribed\..*'
+
+# No connection (test builds have a switch for it on the sheet), then a note is added.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-add
+- tapOn:
+    id: e2e-offline
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Bring boots for the field trip'
+- tapOn:
+    id: text-save
+- assertVisible: 'Saved on this iPhone'
+- assertVisible: 'It will be added when you are back online'
+
+# Back online (the switch puts the sheet away): it is sent and added, and the toast says so.
+- tapOn:
+    id: save-back
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-offline
+- extendedWaitUntil:
+    visible: 'Added'
+    timeout: 60000
+
+# The recording lists the note under its transcript.
+- tapOn: 'Salt marsh seminar.*'
+- assertVisible:
+    id: transcript-view
+- scrollUntilVisible:
+    element:
+      id: transcript-added
+    direction: DOWN
+    timeout: 90000
+    speed: 60
+- assertVisible: 'Added later'

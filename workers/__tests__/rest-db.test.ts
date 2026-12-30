@@ -25,6 +25,14 @@ describe('REST database client', () => {
     expect(url.searchParams.get('limit')).toBe('1');
   });
 
+  it('turns "before" and "has a value" into lt and not.is.null', async () => {
+    const fetchImpl = recorder();
+    await createRestDb(config, fetchImpl).select('items', { card_device_id: { not: null }, created_at: { lt: '2026-12-29T17:00:00.000Z' } });
+    const url = new URL(String(fetchImpl.mock.calls[0][0]));
+    expect(url.searchParams.get('card_device_id')).toBe('not.is.null');
+    expect(url.searchParams.get('created_at')).toBe('lt.2026-12-29T17:00:00.000Z');
+  });
+
   it('sends a new-style secret key on apikey only, and a legacy key as a Bearer token too', async () => {
     const fetchImpl = recorder();
     await createRestDb(config, fetchImpl).select('areas', { user_id: 'u' });

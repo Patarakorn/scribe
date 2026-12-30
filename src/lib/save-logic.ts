@@ -3,6 +3,7 @@
 import { shortDate } from '@scribe/shared/dates';
 import { isVideoType, type ItemType, typeLabel } from '@scribe/shared/items';
 import { reminderLabels } from '@scribe/shared/reminder-labels';
+import type { SlidesData } from '@scribe/shared/slides';
 import { type Article, DeckData, EventData, FollowAlongData, ThreadData, TranscriptData } from '@scribe/shared/understand';
 
 import type { MapPlace } from '@/lib/map-logic';
@@ -97,6 +98,12 @@ export const deckOf = (detail: SaveDetail): DeckData | null => {
 };
 
 /**
+ * A lecture recorded with its slides attached (M14): the deck it was given, and which slide was
+ * up when. The deck's pages are the deck's own (a save of its own); the recording keeps the times.
+ */
+export const lectureSlidesOf = (detail: SaveDetail): SlidesData | null => (detail.item.type === 'recording' ? (transcriptOf(detail)?.slides ?? null) : null);
+
+/**
  * The views this save has something to show in ("Show as…"): its special view first, a map when
  * it names places, a list when it has actionables, and always the article. A plain photo has only itself.
  */
@@ -107,7 +114,7 @@ export function availableViews(detail: SaveDetail): SaveView[] {
   if (eventOf(detail)) views.push('event');
   if (transcriptOf(detail)) views.push('transcript');
   if (followOf(detail)) views.push('follow_along');
-  if (deckOf(detail)) views.push('deck');
+  if (deckOf(detail) || lectureSlidesOf(detail)) views.push('deck');
   if (detail.places.length > 0) views.push('map');
   if (detail.actionables.length > 0) views.push('list');
   views.push('article');
@@ -224,4 +231,38 @@ export function placeReminder(detail: SaveDetail, placeName: string, today: stri
   }
   const time = suggested(detail);
   return { set: false, reminderId: null, label: 'Remind me', title, due_date: time?.due_date ?? null, due_time: time?.due_time ?? null };
+}
+
+// ---------------------------------------------------------------- delete (M14)
+
+/**
+ * What Delete removes with a save: the save, and the things it is made of (the pages of a save
+ * that was combined, what was added to a recording). Each once, the save first.
+ */
+export function withPages(id: string, rows: readonly { child_item_id: string }[]): string[] {
+  return [...new Set([id, ...rows.map((row) => row.child_item_id)])];
+}
+
+/**
+ * What saves that were removed still list as pages, and did not take with them. Undo on the card
+ * of a recording, and a recording too short to keep, remove the recording only: what was
+ * attached to it is the person's own photo or PDF, so each is given back as a save of its own.
+ */
+export function pagesLeft(removed: readonly string[], rows: readonly { child_item_id: string }[]): string[] {
+  return [...new Set(rows.map((row) => row.child_item_id))].filter((id) => !removed.includes(id));
+}
+
+/** What is said when a save was removed and `released` things attached to it became saves of their own. */
+export function removedWithPages(text: string, released: number): { text: string; sub?: string } {
+  if (released <= 0) return { text };
+  return { text, sub: released === 1 ? 'What you attached is its own save' : 'Each thing you attached is its own save' };
+}
+
+/**
+ * What "Transcribe again" was answered. `busy`: the recording is being written for another
+ * reason right now (something was added to it), so nothing was started; it can be asked again.
+ */
+export function retranscribeOutcome(sent: { ok: boolean; status?: number | null; code?: string }): 'started' | 'busy' | 'failed' {
+  if (sent.ok) return 'started';
+  return sent.status === 409 && sent.code === 'busy' ? 'busy' : 'failed';
 }

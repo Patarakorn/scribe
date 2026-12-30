@@ -62,6 +62,8 @@ export const deleteLabel = (deleteAfter: string, timeZone: string): string => `A
 export const TRANSCRIPT_ONLY = 'Transcript only';
 export const RETRANSCRIBE = 'Transcribe again';
 export const RETRANSCRIBE_TOAST = 'Transcribing again. This takes a few minutes.';
+/** The recording is being written for another reason (something was just added to it): nothing was started. */
+export const RETRANSCRIBE_BUSY = 'Scribe is still writing this recording. Try again in a moment.';
 
 export const barClock = (position: number, total: number): string => `${clockLabel(Math.floor(Math.max(0, position)))} / ${clockLabel(Math.floor(total))}`;
 

@@ -1,0 +1,102 @@
+# scribe://capture?mode=camera and ?mode=record (M15). The camera starts unasked (common/sign-in.yaml),
+# so the link meets the app's own question the first time; the microphone is allowed, so Record starts
+# at once. Uses nothing an earlier flow left; leaves one recording titled "Opened by a link" in
+# `owner`'s library (the stand-in files recordings in School).
+appId: com.percemato.scribe
+name: 131-capture-link-camera-and-record
+tags:
+  - capture
+  - recording
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# Camera: the link goes through the same question a tap on the tile does.
+- openLink: 'scribe://capture?mode=camera'
+- assertVisible: 'To capture what’s in front of you.'
+- tapOn: 'Continue'
+- tapOn:
+    text: 'Allow'
+    optional: true
+- assertVisible:
+    id: shutter
+- tapOn:
+    id: camera-cancel
+- assertVisible: 'AI chat'
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+
+# Asked once: the next link opens the camera itself.
+- openLink: 'scribe://capture?mode=camera'
+- assertVisible:
+    id: shutter
+- assertNotVisible: 'To capture what’s in front of you.'
+- tapOn:
+    id: camera-cancel
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+
+# Record: the recorder starts.
+- openLink: 'scribe://capture?mode=record'
+- assertVisible:
+    id: recorder
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- tapOn:
+    id: recorder-title
+- inputText: 'Opened by a link'
+- pressKey: Enter
+- tapOn:
+    id: recorder-minimize
+- assertVisible:
+    id: recording-pill
+
+# While it runs, a record or voice link shows the same recording. It never starts a second one.
+- openLink: 'scribe://capture?mode=record'
+- assertVisible:
+    id: recorder
+- assertVisible: 'Opened by a link'
+- tapOn:
+    id: recorder-minimize
+- openLink: 'scribe://capture?mode=voice'
+- assertVisible:
+    id: recorder
+- assertVisible: 'Opened by a link'
+- tapOn:
+    id: recorder-minimize
+
+# A note can still be written while it runs, as from the + button.
+- openLink: 'scribe://capture?mode=note'
+- assertVisible: 'Write a note'
+- tapOn:
+    id: sheet-back
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+
+# The recording was never stopped by a link: it is still live, and saves as usual.
+- tapOn:
+    id: recording-pill
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*'
+    timeout: 15000
+- assertVisible: 'Recording · just now'
+- tapOn:
+    id: review-done

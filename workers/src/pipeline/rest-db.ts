@@ -11,7 +11,8 @@ function query(filter: Filter): URLSearchParams {
   const params = new URLSearchParams();
   for (const [column, value] of Object.entries(filter)) {
     if (value === null) params.set(column, 'is.null');
-    else if (typeof value === 'object' && !Array.isArray(value)) params.set(column, `lt.${(value as { lt: string }).lt}`);
+    else if (typeof value === 'object' && !Array.isArray(value) && 'not' in value) params.set(column, 'not.is.null');
+    else if (typeof value === 'object' && !Array.isArray(value)) params.set(column, 'gt' in value ? `gt.${(value as { gt: string }).gt}` : `lt.${(value as { lt: string }).lt}`);
     else if (typeof value === 'object') params.set(column, `in.(${(value as readonly string[]).map((entry) => `"${entry.replace(/"/g, '')}"`).join(',')})`);
     else params.set(column, `eq.${value}`);
   }
@@ -35,6 +36,7 @@ export function createRestDb(config: SupabaseConfig, fetchImpl: typeof fetch = f
       const params = query(filter);
       if (options.columns) params.set('select', options.columns);
       if (options.limit) params.set('limit', String(options.limit));
+      if (options.order) params.set('order', `${options.order}.asc`);
       const response = await fetchImpl(`${rest}/${table}?${params}`, { headers });
       if (!response.ok) {
         await response.body?.cancel();

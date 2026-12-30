@@ -6,6 +6,7 @@ import { findSimilarArea } from './areas';
 import type { ChatTurn } from './chat';
 import { isImageType, isVideoType, PIPELINE_VIEWS, type ItemType, type PipelineView } from './items';
 import { clockSeconds } from './links';
+import { SlidesData } from './slides';
 import { knownPlaceForKey, placeNameKey, type KnownPlace } from './places';
 import {
   areaForKey,
@@ -100,6 +101,25 @@ export const TranscriptData = z.object({
   summary: z.array(z.string().min(1)),
   key_points: z.array(z.string().min(1)),
   chapters: z.array(z.object({ t_start: z.number().min(0), title: z.string().min(1), summary: z.string().nullable() })),
+  /**
+   * What was added to a recording (M14), in the order it is shown: by the second it was attached
+   * at (`t`), then what was added afterwards (`t` null). Shaped like a guide's page: `path` is
+   * the thing's own picture when it has one, in `bucket`; `item_id` is the save it is.
+   */
+  attached: z
+    .array(
+      z.object({
+        item_id: z.string().min(1),
+        label: z.string().min(1),
+        t: z.number().min(0).nullable(),
+        path: z.string().nullable(),
+        bucket: z.enum(['originals', 'derived']).nullable(),
+        note: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  /** A lecture with its slides attached (M14): which slide of that deck was up when. See slides.ts. */
+  slides: SlidesData.optional(),
 });
 export type TranscriptData = z.infer<typeof TranscriptData>;
 

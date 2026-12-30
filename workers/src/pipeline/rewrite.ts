@@ -14,7 +14,7 @@
 // with, and stays put.
 import { followReminders } from './follow';
 import type { Runner } from './run';
-import { embed, fingerprint, type Job, loadItem, understand, type Understood } from './stages';
+import { embed, fingerprint, type Job, loadItem, understand, type Understood, leaveDeleted } from './stages';
 import type { PipelineDeps } from './types';
 
 /** Scribe files a save in at most two Areas on its own. */
@@ -68,26 +68,32 @@ export async function runRewrite(job: Job, getDeps: () => Promise<PipelineDeps>,
       await deps.db.update('job_log', { id: job.job_id }, { status, error: detail?.slice(0, 500) ?? null, finished_at: deps.now() });
     });
 
+  /** The save was deleted before or while it was written: if it comes back (Undo), it is not locked. */
+  const gone = async (): Promise<RewriteResult> => {
+    await stage('rewrite-deleted', (deps) => leaveDeleted(job, deps));
+    return { item_id: job.item_id, status: 'skipped' };
+  };
+
   try {
     const found = await stage('rewrite-start', async (deps) => {
       if (!(await loadItem(job, deps))) return false;
       await deps.db.update('job_log', { id: job.job_id }, { status: 'running' });
       return true;
     });
-    if (!found) return { item_id: job.item_id, status: 'skipped' };
+    if (!found) return await gone();
 
     // "Rewrite from the original" (M12) is this job with another name on its row: the person's
     // edits are not kept, and the mark comes off in the write that stores the new article.
     const original = await stage('rewrite-kind', async (deps) => (await deps.db.select<{ stage: string }>('job_log', { id: job.job_id }, { columns: 'stage', limit: 1 }))[0]?.stage === 'rewrite_original');
     const understood = await stage('rewrite-understand', (deps) => understand(job, deps, { again: true, original }));
-    if ('skipped' in understood) return { item_id: job.item_id, status: 'skipped' };
+    if ('skipped' in understood) return await gone();
     if ('failed' in understood) {
       await close('failed', understood.failed);
       return { item_id: job.item_id, status: 'failed' };
     }
     await stage('rewrite-refile', (deps) => refileByNote(job, deps, understood));
     const embedded = await stage('rewrite-embed', (deps) => embed(job, deps, { quiet: true }));
-    if ('skipped' in embedded) return { item_id: job.item_id, status: 'skipped' };
+    if ('skipped' in embedded) return await gone();
     await close('done', null);
     return { item_id: job.item_id, status: 'ready' };
   } catch (error) {

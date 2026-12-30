@@ -10,6 +10,7 @@ export * from './edits';
 export * from './files';
 export * from './items';
 export * from './jobs';
+export * from './jpeg';
 export * from './links';
 export * from './memory';
 export * from './places';

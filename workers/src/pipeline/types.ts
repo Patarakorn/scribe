@@ -3,8 +3,10 @@
 import type { AreaSummaryInput } from '@scribe/shared/area-summary';
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
+import type { AttachedInput } from '@scribe/shared/mixed';
 import type { KnownPlace } from '@scribe/shared/places';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
+import type { SlideMatchInput } from '@scribe/shared/slides';
 import type { AreaRef } from '@scribe/shared/triage';
 
 import type { PdfReader } from '../pdf/pages';
@@ -13,11 +15,12 @@ import type { PushSender } from '../push';
 export type Row = Record<string, unknown>;
 
 export type { PushSender };
-/** Every condition must hold. A list means "any of these"; null means "is null"; { lt } means "before" (a row with no value never matches). */
-export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string }>;
+/** Every condition must hold. A list means "any of these"; null means "is null"; { not: null } means "has a value"; { lt } means "before" and { gt } "after" (a row with no value never matches either). */
+export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string } | { gt: string } | { not: null }>;
 
 export type Db = {
-  select<T = Row>(table: string, filter: Filter, options?: { columns?: string; limit?: number }): Promise<T[]>;
+  /** `order`: one column, ascending. Without it the order is the store's own, which is no order to page by. */
+  select<T = Row>(table: string, filter: Filter, options?: { columns?: string; limit?: number; order?: string }): Promise<T[]>;
   /** With onConflict (the columns that identify a row), rows that already exist are skipped. */
   insert(table: string, rows: Row | Row[], options?: { onConflict?: string }): Promise<void>;
   /** Returns how many rows changed. */
@@ -77,6 +80,8 @@ export type UnderstandCall = {
   facts?: readonly string[];
   /** A combined guide: how many saves `rawText` is made of. */
   combined?: number;
+  /** A recording: what the person added to it (M14), each with the second it was attached at. */
+  attached?: readonly AttachedInput[];
   /** AI chats the person linked to this save. */
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. */
@@ -129,6 +134,11 @@ export type Ai = {
   matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Notes for one batch of a deck's slides. The answer is checked by normalizeDeckNotes. */
   deckNotes(input: DeckNotesCall): Promise<{ raw: unknown; usage: Usage }>;
+  /**
+   * Which slide of an attached deck was up when in a recording (M14). The answer is checked by
+   * normalizeSlideSpans. Optional: without it a lecture's slides are listed with no times.
+   */
+  matchSlides?(input: SlideMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** What an Area holds, written again after a save lands in it (M13). The answer is checked by normalizeAreaSummary. */
   summarizeArea(input: AreaSummaryInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */

@@ -2,6 +2,7 @@
 // how a recording is cut into segments, what the screen says, what is sent to the server and in
 // which order, and what is kept after the app was killed.
 import { clockLabel } from '@scribe/shared/links';
+import { attachedRowLabel, MAX_GUIDE_PAGES } from '@scribe/shared/mixed';
 import { MAX_RECORDING_SECONDS, SEGMENT_SECONDS, stitchSegments, type RecorderKind } from '@scribe/shared/recording';
 import { limitMessage, RECORDING_DAY_STOP, type CaptureLimit } from '@scribe/shared/usage';
 
@@ -165,22 +166,84 @@ export type Heard = {
   text: string | null;
 };
 export type TypedNote = { id: string; t: number; text: string };
-export type LiveLine = { key: string; t: number; text: string; note: boolean };
+/** `attached`: the line stands for something attached to the recording (M14), named by what it is and its time. */
+export type LiveLine = { key: string; t: number; text: string; note: boolean; attached?: true };
 
-/** The lines in the recorder's box: what has been transcribed so far, with the typed notes where they were typed. */
-export function liveLines(heard: readonly Heard[], notes: readonly TypedNote[]): LiveLine[] {
+// ---------------------------------------------------------------- attachments (M14)
+
+/** What can be attached while recording: a photo (taken or chosen), a screenshot among the chosen, a PDF. */
+export type AttachmentKind = 'photo' | 'screenshot' | 'document';
+/** Something attached to a recording while it was being made. `id` is the save it is; `t` the second it belongs at. */
+export type Attachment = { id: string; kind: AttachmentKind; t: number };
+
+/**
+ * Whether the recorder offers "Take photo". Opening the camera while the microphone is recording
+ * could not be tried where this was built (no iPhone). If it interrupts the recording on a real
+ * phone, set this to false: the recorder then offers the two pickers only, which never touch the
+ * audio session. See docs/verify/m14.md.
+ */
+export const ATTACH_CAMERA: boolean = true;
+
+export type AttachChoice = { key: 'camera' | 'photos' | 'files'; label: string; icon: 'camera' | 'photo' | 'file' };
+const ATTACH_CHOICES: readonly AttachChoice[] = [
+  { key: 'camera', label: 'Take photo', icon: 'camera' },
+  { key: 'photos', label: 'Choose photos', icon: 'photo' },
+  { key: 'files', label: 'Choose a PDF', icon: 'file' },
+];
+/** The ways to attach, in the order they are offered. */
+export function attachChoices(camera: boolean = ATTACH_CAMERA): AttachChoice[] {
+  return ATTACH_CHOICES.filter((choice) => camera || choice.key !== 'camera');
+}
+
+/** How many more things this recording can take: a save holds twenty. */
+export function attachRoom(journal: Pick<Journal, 'attachments'>): number {
+  return Math.max(0, MAX_GUIDE_PAGES - (journal.attachments?.length ?? 0));
+}
+export const ATTACH_FULL = { text: 'This recording is full', sub: `A recording holds ${MAX_GUIDE_PAGES} attachments` } as const;
+/** The recording ended while the person was choosing what to attach. */
+export const ATTACH_ENDED = { text: 'The recording had ended', sub: 'Nothing was attached. You can add it from the recording' } as const;
+
+/**
+ * Where something chosen while recording goes. The choice can take a while (Photos, Files), and
+ * the recording it was made for may have ended meanwhile, or another begun: it is attached only
+ * to the recording that was running when the choice was made.
+ */
+export function attachTarget(activeId: string | null, chosenFor: string): 'attach' | 'ended' {
+  return activeId !== null && activeId === chosenFor ? 'attach' : 'ended';
+}
+
+/** The journal with these things attached at a moment of the recording, kept as a whole second. */
+export function withAttachments(journal: Journal, things: readonly { id: string; kind: AttachmentKind }[], clock: number): Journal {
+  const t = Math.max(0, Math.floor(clock));
+  return { ...journal, attachments: [...(journal.attachments ?? []), ...things.map((thing) => ({ id: thing.id, kind: thing.kind, t }))] };
+}
+
+const ATTACHMENT_NAMES: Record<AttachmentKind, string> = { photo: 'Photo', screenshot: 'Screenshot', document: 'PDF' };
+/** "Photo · 12:40": an attachment as the recorder and the transcript name it. */
+export function attachmentLabel(kind: AttachmentKind, t: number): string {
+  return attachedRowLabel(ATTACHMENT_NAMES[kind], t);
+}
+
+/**
+ * The lines in the recorder's box: what has been transcribed so far, with the typed notes where
+ * they were typed and what was attached where it was attached. Something of a moment that has
+ * not been transcribed yet shows at the end.
+ */
+export function liveLines(heard: readonly Heard[], notes: readonly TypedNote[], attachments: readonly Attachment[] = []): LiveLine[] {
   const done = heard.filter((segment) => segment.status === 'done' && segment.text !== null);
   const said: LiveLine[] = stitchSegments(done).map((line, index) => ({ key: `line-${index}`, t: line.t, text: line.text, note: false }));
   const lines = [...said];
-  for (const note of [...notes].sort((a, b) => a.t - b.t)) {
+  const place = (line: LiveLine) => {
     let at = lines.length;
-    // After everything said, or typed, up to that moment.
+    // After everything said, typed or attached up to that moment.
     for (let index = lines.length - 1; index >= 0; index--) {
-      if (lines[index].t <= note.t) break;
+      if (lines[index].t <= line.t) break;
       at = index;
     }
-    lines.splice(at, 0, { key: note.id, t: note.t, text: note.text, note: true });
-  }
+    lines.splice(at, 0, line);
+  };
+  for (const note of [...notes].sort((a, b) => a.t - b.t)) place({ key: note.id, t: note.t, text: note.text, note: true });
+  for (const thing of [...attachments].sort((a, b) => a.t - b.t)) place({ key: thing.id, t: thing.t, text: attachmentLabel(thing.kind, thing.t), note: false, attached: true });
   return lines;
 }
 
@@ -224,9 +287,13 @@ export type Journal = {
   /** Set at Stop. `recovered` when the app was killed and this is what was left. */
   stopped: { duration: number; recovered: boolean } | null;
   sync: Sync;
+  /** A voice note recorded from "Add to this save" (M14): the save it is added to. */
+  joins?: string;
+  /** What was attached while it was being made (M14). Each is sent as a capture of its own, never with the audio. */
+  attachments?: Attachment[];
 };
 
-export function newJournal(start: { id: string; kind: RecorderKind; title: string; capturedAt: string; timezone: string }): Journal {
+export function newJournal(start: { id: string; kind: RecorderKind; title: string; capturedAt: string; timezone: string; joins?: string }): Journal {
   return { ...start, titleEdited: false, parts: [], notes: [], stopped: null, sync: { started: false, uploaded: [], told: [], notes: [], stopped: false, attempts: 0 } };
 }
 
