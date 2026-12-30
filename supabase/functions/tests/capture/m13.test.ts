@@ -327,6 +327,43 @@ Deno.test('moved: a still-suggested reminder is dropped and made again, knowing 
   assertEquals(b.tables.item_areas, [filed(ONE, APP, 'user')]);
 });
 
+Deno.test('moved: the suggestion is changed in place, so the card that shows it keeps the same reminder', async () => {
+  const b = moved({ triage: { body: () => ({ kind: 'screenshot', areas: [], new_area: null, reminder: { title: 'File the friction log', due_date: null, due_time: null } }) } });
+  b.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
+  const body = await json(await handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), b.deps));
+  assertEquals(body.reminder, { id: 'r-old', title: 'File the friction log', due_date: null, due_time: null });
+  assertEquals(b.tables.reminders.map((row) => [row.id, row.title, row.due_date, row.due_time, row.status]), [['r-old', 'File the friction log', null, null, 'suggested']]);
+});
+
+Deno.test('moved: two requests at once leave one suggestion, not two', async () => {
+  // Both read the old suggestion before either has asked the model (a second chip pressed on the card).
+  const b = moved({ triage: { delayMs: 15, body: () => ({ kind: 'screenshot', areas: [], new_area: null, reminder: { title: 'File the friction log', due_date: null, due_time: null } }) } });
+  b.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
+  const send = () => handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), b.deps);
+  const [first, second] = await Promise.all([send(), send()]);
+  assertEquals([first.status, second.status], [200, 200]);
+  assertEquals(b.tables.reminders.map((row) => [row.id, row.title, row.status]), [['r-old', 'File the friction log', 'suggested']]);
+  // And one after the other: still the one row.
+  await send();
+  assertEquals(b.tables.reminders.length, 1);
+});
+
+Deno.test('moved: Add pressed while Scribe was asked leaves the reminder the person added, and no suggestion beside it', async () => {
+  const b = moved({
+    triage: {
+      body: () => {
+        // The person presses Add on the card while the model is answering.
+        b.tables.reminders.find((row) => row.id === 'r-old')!.status = 'open';
+        return { kind: 'screenshot', areas: [], new_area: null, reminder: { title: 'File the friction log', due_date: null, due_time: null } };
+      },
+    },
+  });
+  b.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
+  const body = await json(await handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), b.deps));
+  assertEquals([body.suggestion, body.reminder], ['none', null]);
+  assertEquals(b.tables.reminders.map((row) => [row.id, row.title, row.status]), [['r-old', 'Buy groceries', 'open']]);
+});
+
 Deno.test('moved: when nothing is worth suggesting where it is now, the old suggestion goes', async () => {
   const b = moved({ triage: { body: () => ({ kind: 'screenshot', areas: [], new_area: null, reminder: null }) } });
   b.tables.reminders.push(reminder('r-old', { status: 'suggested' }), reminder('r-added'));

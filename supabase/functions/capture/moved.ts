@@ -3,9 +3,10 @@
 //   * A reminder added from the save was given the save's Areas when it was added. If it still
 //     has exactly those, it takes the save's new ones. One the person filed elsewhere stays.
 //   * A reminder that is still only suggested was suggested for the save as Scribe first filed
-//     it. It is dropped and asked for again, now that the model is told where the person put the
-//     save: a screenshot Scribe took for a restaurant, moved to the person's app notes, loses its
-//     "book a table". When Scribe cannot be asked, the suggestion is left as it is. A save that
+//     it. It is asked for again, now that the model is told where the person put the save, and
+//     changed where it is, or dropped when nothing fits: a screenshot Scribe took for a
+//     restaurant, moved to the person's app notes, loses its "book a table". When Scribe cannot
+//     be asked, the suggestion is left as it is. A save that
 //     has not been read yet keeps its suggestion here: the worker decides it when it reads the
 //     save, knowing where the person put it.
 //
@@ -79,18 +80,29 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
   // Scribe could not be asked: what was suggested stays, rather than vanish for no reason the person can see.
   if (!outcome.result) return json({ id, followed, suggestion: 'kept', reminder: null });
 
-  const dropped = await user.remove(`reminders?id=${list(suggested)}&status=eq.suggested`);
-  if (!dropped.ok) {
-    console.error('could not drop the suggestion', { item_id: id, status: dropped.status });
+  const proposed = outcome.result.reminder;
+  if (!proposed) {
+    // Nothing fits where the save is now. One the person added meanwhile is no longer `suggested`, and stays.
+    const dropped = await user.remove(`reminders?id=${list(suggested)}&status=eq.suggested`);
+    if (!dropped.ok) {
+      console.error('could not drop the suggestion', { item_id: id, status: dropped.status });
+      return json({ id, followed, suggestion: 'kept', reminder: null });
+    }
+    return json({ id, followed, suggestion: 'dropped', reminder: null });
+  }
+  // The suggestion is changed where it is, in one statement that asks for it to be a suggestion
+  // still. So a second request, or Add pressed while the model answered, can never leave two: the
+  // row is there once, and one the person has added is theirs and is not written over. The card
+  // that shows it keeps the same reminder under the same id.
+  const [keep, ...extra] = suggested;
+  const changed = await user.update(`reminders?id=eq.${keep}&status=eq.suggested&deleted_at=is.null`, { title: proposed.title, due_date: proposed.due_date, due_time: proposed.due_time }, true);
+  if (!changed.ok) {
+    console.error('could not suggest the reminder again', { item_id: id, status: changed.status });
     return json({ id, followed, suggestion: 'kept', reminder: null });
   }
-  const reminder: CaptureReminder | null = outcome.result.reminder ? { id: deps.uuid(), ...outcome.result.reminder } : null;
-  if (reminder) {
-    const made = await user.insert('reminders', { ...reminder, user_id: userId, status: 'suggested', created_via: 'suggestion', source_item_id: id });
-    if (!made.ok) {
-      console.error('could not suggest the reminder again', { item_id: id, status: made.status });
-      return json({ id, followed, suggestion: 'dropped', reminder: null });
-    }
-  }
-  return json({ id, followed, suggestion: reminder ? 'replaced' : 'dropped', reminder });
+  if (extra.length > 0) await user.remove(`reminders?id=${list(extra)}&status=eq.suggested`);
+  // Added, dismissed or removed while Scribe was asked: there is no suggestion any more, and none is made beside it.
+  if (changed.rows.length === 0) return json({ id, followed, suggestion: 'none', reminder: null });
+  const reminder: CaptureReminder = { id: keep, ...proposed };
+  return json({ id, followed, suggestion: 'replaced', reminder });
 }

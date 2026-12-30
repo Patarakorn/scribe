@@ -42,6 +42,20 @@ describe('the note travels with the capture', () => {
     expect(noteAfterCreate(newEntry(shot(), true), undefined)).toBeNull();
   });
 
+  it('a save the server already had took nothing from this create: the note that came with it is saved on its own', () => {
+    // The share card made the save and was pulled away before its note was kept; the app now sends the same link.
+    const shared = newEntry({ id: id(4), type: 'article', capturedAt: AT, timezone: 'UTC', url: 'https://example.com/a', note: 'For the trip' }, true);
+    expect(buildCreate(shared, null).text).toBe('For the trip');
+    expect(noteAfterCreate(shared, undefined)).toBeNull();
+    expect(noteAfterCreate(shared, undefined, true)).toBe('For the trip');
+    // One typed on the card since then is the newer one.
+    expect(noteAfterCreate(shared, 'For the trip in May', true)).toBe('For the trip in May');
+    expect(noteAfterCreate(shared, 'For the trip', true)).toBe('For the trip');
+    // The same for a photo sent twice, and nothing to save when there was no note.
+    expect(noteAfterCreate(newEntry(shot({ note: 'Sent with it' }), true), undefined, true)).toBe('Sent with it');
+    expect(noteAfterCreate(newEntry(shot(), true), undefined, true)).toBeNull();
+  });
+
   it('the card asks for context only where the compose sheet did not: for a link', () => {
     for (const type of ['reel', 'video', 'article'] as const) expect(asksContext(type)).toBe(true);
     for (const type of ['screenshot', 'photo', 'document', 'note', 'chat', 'recording'] as const) expect(asksContext(type)).toBe(false);

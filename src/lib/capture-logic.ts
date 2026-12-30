@@ -151,11 +151,16 @@ const carriesNote = (input: Pick<CaptureInput, 'file' | 'url' | 'text'>) => (inp
  * The note still to be saved once the server has the capture: one typed while the create was on
  * its way (`pending`), or one the create could not carry. A note that travelled with the create
  * is already on the save, and was read when it was filed.
+ *
+ * `duplicate`: the server already had this capture (the share card made it, or a first try got
+ * through unheard) and took nothing from this request, its note included. So the note is saved
+ * on its own, as it was before notes travelled with the create.
  */
-export function noteAfterCreate(entry: Pick<CaptureInput, 'file' | 'url' | 'text' | 'note'>, pending: string | undefined): string | null {
+export function noteAfterCreate(entry: Pick<CaptureInput, 'file' | 'url' | 'text' | 'note'>, pending: string | undefined, duplicate = false): string | null {
   const typed = pending?.trim();
-  if (typed) return typed === entry.note?.trim() && carriesNote(entry) ? null : typed;
   const note = entry.note?.trim();
+  if (duplicate) return typed || note || null;
+  if (typed) return typed === note && carriesNote(entry) ? null : typed;
   return note && !carriesNote(entry) ? note : null;
 }
 

@@ -225,8 +225,9 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         const chosen = areasStillToFile(entry, response);
         if (chosen) void fileItem(userId, entry.id, chosen, 'user');
         setReview((current) => (current?.itemId === entry.id ? applyCapture(current, response) : current));
-        // A note that travelled with the capture was read when it was filed. One typed since is saved now.
-        const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id));
+        // A note that travelled with the capture was read when it was filed. One typed since is saved now,
+        // and so is one the server did not take because it already had the save.
+        const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id), response.duplicate === true);
         pendingNotes.current.delete(entry.id);
         if (note) void saveContext(entry.id, note);
       },
