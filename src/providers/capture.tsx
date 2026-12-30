@@ -73,6 +73,7 @@ import {
   type SettlePlan,
 } from '@/lib/review-logic';
 import { savePath } from '@/lib/routes';
+import type { ToastInput } from '@/lib/toast-logic';
 import { together } from '@/lib/together';
 import { refusedMessage } from '@/lib/together-logic';
 import { useAuth } from '@/providers/auth';
@@ -219,10 +220,10 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
  * (`saveContext`). If it was not kept (the save is being written again, or the server was not
  * reached) the person is told; nothing says it was saved.
  */
-function sendNote(itemId: string, note: string, tell: (text: string) => void) {
+function sendNote(itemId: string, note: string, tell: (toast: ToastInput) => void) {
   void saveContext(itemId, note).then((outcome) => {
-    const text = contextToast(outcome);
-    if (text) tell(text);
+    const shown = contextToast(outcome);
+    if (shown) tell(shown);
   });
 }
 
@@ -371,7 +372,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         // and so is one the server did not take because it already had the save.
         const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id), response.duplicate === true);
         pendingNotes.current.delete(entry.id);
-        if (note) sendNote(entry.id, note, (text) => toastRef.current.show({ text }));
+        if (note) sendNote(entry.id, note, (toast) => toastRef.current.show(toast));
       },
       onWaiting: (entry) => {
         // The card of photos saved as one waits with any of its photos.
@@ -513,7 +514,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // Not created yet: the note travels with the capture. Otherwise it is saved now.
     if (outbox.update(itemId, { note })) return;
     if (outbox.entries().some((entry) => entry.id === itemId && !entry.created)) pendingNotes.current.set(itemId, note);
-    else sendNote(itemId, note, (text) => toastRef.current.show({ text }));
+    else sendNote(itemId, note, (toast) => toastRef.current.show(toast));
   };
 
   const createProposed = async (itemId: string, plan: Extract<SettlePlan, { kind: 'create' }>) => {

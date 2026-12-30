@@ -50,8 +50,8 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
     setDraft(null);
     if (next === note.trim()) return;
     void rewriteContext(detail.item.id, next).then((outcome) => {
-      const text = contextToast(outcome);
-      if (text) toast.show({ text });
+      const shown = contextToast(outcome);
+      if (shown) toast.show(shown);
     });
   };
 

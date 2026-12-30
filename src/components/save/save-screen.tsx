@@ -326,8 +326,8 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   const saveNote = (note: string) => {
     if (!canNote) return;
     void rewriteContext(item.id, note).then((outcome) => {
-      const text = contextToast(outcome);
-      if (text) toast.show({ text });
+      const shown = contextToast(outcome);
+      if (shown) toast.show(shown);
     });
   };
   /** What each entry of the "…" menu does. The entries themselves are `MENU` in save-bar-logic.ts. */
