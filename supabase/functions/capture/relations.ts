@@ -19,11 +19,21 @@
 // the later one's rows are refused as a whole and it starts over without the saves it lost.
 // A guide is filed by the person when any of its sources was, so a later note never moves it.
 //
+// Added to a recording (M14, `attachTo`). A recording that something is added to stays a
+// recording: no guide is made. What is added is listed as its pages, each with the second of the
+// recording it was attached at, and the recording is written again with them. The recorder
+// attaches while it runs, so the recording may not have been read yet: then only the rows are
+// written, and its own read takes them in.
+//
+// One page taken out (M14, `takeOut`). Undo of something added: the pages named leave the save
+// and are saves of their own again, and the save is written without them.
+//
 // The person may change a proposal's status and nothing else, so the guide's own rows are
 // written with the server key, always with the caller's id on them.
 import { combineJob, rewriteJob } from '../_shared/job-message.ts';
 import type { CaptureCombine, CaptureRelation } from '../_shared/shared/capture.ts';
-import { fileUnfiled, insideGuide, type QueueJob, release } from './apart.ts';
+import { MAX_GUIDE_PAGES } from '../_shared/shared/mixed.ts';
+import { fileUnfiled, insideGuide, type QueueJob, release, unlistFromGone } from './apart.ts';
 import type { Context } from './handler.ts';
 
 export type { QueueJob };
@@ -33,7 +43,10 @@ const MIN_SOURCES = 2;
 const list = (ids: readonly string[]) => `in.(${ids.join(',')})`;
 
 export function relation(context: Context, input: CaptureRelation, queue: QueueJob): Promise<Response> {
-  if (input.kind === 'combined') return input.op === 'accept' ? combine(context, input.item_id, queue) : uncombine(context, input.item_id);
+  if (input.kind === 'combined') {
+    if (input.op === 'accept') return combine(context, input.item_id, queue);
+    return input.other_ids ? takeOut(context, input.item_id, input.other_ids, queue) : uncombine(context, input.item_id);
+  }
   return link(context, input.item_id, input.other_id!, input.op, queue);
 }
 
@@ -152,6 +165,9 @@ async function uncombine(context: Context, guideId: string): Promise<Response> {
   const parts = await guideParts(context, guideId);
   if (!parts) return json({ error: 'not found' }, 404);
   const { sources, offer } = parts;
+  // A recording with things added to it lists pages too, and is no guide: it is never removed by an Undo.
+  const kind = await user.select(`items?select=type&id=eq.${guideId}&deleted_at=is.null`);
+  if (kind.rows[0]?.type === 'recording') return json({ error: 'not_a_guide' }, 409);
 
   const now = deps.now().toISOString();
   // One statement removes the guide, so Undo tapped twice undoes once.
@@ -179,7 +195,7 @@ async function uncombine(context: Context, guideId: string): Promise<Response> {
 // ------------------------------------------------------------------ combine without an offer (M13)
 
 /** The answer for a guide that is there: where it is filed and what triage said, as a capture's answer is shaped. */
-async function guideAnswer(context: Context, guideId: string, combined: 'combining' | 'added', duplicate: boolean): Promise<Response> {
+async function guideAnswer(context: Context, guideId: string, combined: 'combining' | 'added', duplicate: boolean, told: { added_ids: string[]; released_ids: string[] } = { added_ids: [], released_ids: [] }): Promise<Response> {
   const { user } = context;
   const [guide, filed] = await Promise.all([user.select(`items?select=id,status,triage&id=eq.${guideId}&deleted_at=is.null`), user.select(`item_areas?select=area_id&item_id=eq.${guideId}`)]);
   // Not visible to the caller: the id is someone else's save, or the guide was removed.
@@ -192,6 +208,7 @@ async function guideAnswer(context: Context, guideId: string, combined: 'combini
     reminder: null,
     combined,
     guide_id: guideId,
+    ...told,
     ...(duplicate ? { duplicate: true } : {}),
   });
 }
@@ -201,11 +218,15 @@ export async function combineNow(context: Context, input: CaptureCombine, queue:
   // A guide is made of saves, never of other guides.
   if ((await guidesAmong(context, input.item_ids)).length > 0) return json({ error: 'guide_as_source' }, 409);
   if (input.into !== undefined) {
-    const target = await user.select(`items?select=id&id=eq.${input.into}&deleted_at=is.null`);
+    const target = await user.select(`items?select=id,type&id=eq.${input.into}&deleted_at=is.null`);
     if (target.rows.length === 0) return json({ error: 'not found' }, 404);
+    const within = await guideFor(context, input.into);
+    // Added to a recording that is a save of its own: it stays a recording (M14).
+    if (target.rows[0].type === 'recording' && !within) return await attachTo(context, input.into, input.item_ids, input.at_seconds ?? [], queue);
     // Added to a guide, or to a page of one: what is added joins that guide.
-    const guideId = (await guideParts(context, input.into)) ? input.into : await guideFor(context, input.into);
+    const guideId = (await guideParts(context, input.into)) ? input.into : within;
     if (guideId) return await addToGuide(context, guideId, input.item_ids, queue);
+    if (input.item_ids.length + 1 > MAX_GUIDE_PAGES) return json({ error: 'full' }, 409);
   }
   return await startGuide(context, input, queue, true);
 }
@@ -219,7 +240,10 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
   const note = input.note?.trim() || null;
   // Sent before (a retry after a dropped connection): answer from what is there.
   const before = await user.select(`items?select=id&id=eq.${input.id}&deleted_at=is.null`);
-  if (before.rows.length > 0) return await guideAnswer(context, input.id, 'combining', true);
+  if (before.rows.length > 0) {
+    const has = await pagesNow(context, input.id);
+    return await guideAnswer(context, input.id, 'combining', true, { added_ids: input.item_ids.filter((id) => has.includes(id)), released_ids: [] });
+  }
 
   const wanted = [...(input.into ? [input.into] : []), ...input.item_ids];
   const [found, taken] = await Promise.all([
@@ -230,8 +254,14 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
   const rows = found.rows.filter((row) => !taken.has(String(row.id)));
   const sources = rows.map((row) => String(row.id));
   // The save that is added to has to be one of them: a new save over the rest alone is not what was asked for.
-  // (A page of a live guide never gets here: `combineNow` adds to its guide. This one's guide was removed.)
-  if (input.into && !sources.includes(input.into)) return json({ error: taken.has(input.into) ? 'inside_a_guide' : 'not_readable' }, 409);
+  if (input.into && !sources.includes(input.into)) {
+    if (!taken.has(input.into)) return json({ error: 'not_readable' }, 409);
+    // It became a page a moment ago: another request for the same save got here first, and its new
+    // save is being written. What is added now joins that save (which answers `busy` until it is
+    // written, so the phone asks again), and is not given back.
+    const guideId = await guideFor(context, input.into);
+    return guideId ? await addToGuide(context, guideId, input.item_ids, queue) : json({ error: 'inside_a_guide' }, 409);
+  }
   /**
    * Every photo named that does not become a page is a save of its own again, with the context
    * they shared: one that could not be read, and the one left when the others never arrived.
@@ -239,16 +269,15 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
    */
   const releaseRest = (pages: readonly string[]) => release(context, input.item_ids.filter((id) => !pages.includes(id)), note, queue);
   if (sources.length === 0) {
-    await releaseRest([]);
-    return json({ error: 'not found' }, 404);
+    return json({ error: 'not found', released_ids: await releaseRest([]) }, 404);
   }
 
   if (sources.length < MIN_SOURCES) {
     // Only one of them reached the server: it is a save of its own again, with the context they shared.
-    await releaseRest([]);
+    const given = await releaseRest([]);
     const only = rows[0];
     const filed = await user.select(`item_areas?select=area_id&item_id=eq.${only.id}`);
-    return json({ id: only.id, status: 'queued', area_ids: filed.rows.map((row) => String(row.area_id)), triage: only.triage ?? null, reminder: null, combined: 'single', guide_id: null });
+    return json({ id: only.id, status: 'queued', area_ids: filed.rows.map((row) => String(row.area_id)), triage: only.triage ?? null, reminder: null, combined: 'single', guide_id: null, added_ids: [], released_ids: given });
   }
 
   const guideId = input.id;
@@ -277,9 +306,14 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
     return json({ error: 'try again' }, 503);
   };
 
-  const [{ areaIds, by }, goals] = await Promise.all([filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
+  // Something added to a save (M14) joins it where it is: the new save is filed where that save was,
+  // not also wherever triage put the things added before it was known they were pages. A save
+  // that was in no Area goes where they are.
+  const own = input.into ? await filing(context, [input.into]) : null;
+  const [{ areaIds, by }, goals] = await Promise.all([own && own.areaIds.length > 0 ? own : filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
   const goalIds = [...new Set(goals.rows.map((row) => String(row.goal_id)))];
-  // The pages first, alone: they are what can be refused.
+  // The pages first, alone: they are what can be refused. (A row that still lists one under a save that was removed goes first.)
+  await unlistFromGone(context, sources);
   const listed = await server.insert('item_relations', pagesOf(userId, guideId, sources), { ignoreDuplicates: 'parent_item_id,child_item_id' });
   if (!listed.ok) {
     if (listed.status === 409 && again) {
@@ -299,8 +333,8 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
 
   const jobId = deps.uuid();
   if (!(await queue(jobId, 'combine', { item_id: guideId }, combineJob(jobId, guideId, userId)))) return await giveUp();
-  await releaseRest(sources);
-  return json({ id: guideId, status: 'queued', area_ids: filed && !filed.ok ? [] : areaIds, triage, reminder: null, combined: 'combining', guide_id: guideId });
+  const given = await releaseRest(sources);
+  return json({ id: guideId, status: 'queued', area_ids: filed && !filed.ok ? [] : areaIds, triage, reminder: null, combined: 'combining', guide_id: guideId, added_ids: sources.filter((id) => id !== input.into), released_ids: given });
 }
 
 /** The saves named join a guide that is already written, and it is written again with them. */
@@ -308,7 +342,13 @@ async function addToGuide(context: Context, guideId: string, itemIds: readonly s
   const { user, server, userId, deps } = context;
   const [found, taken] = await Promise.all([user.select(`items?select=id&id=${list(itemIds)}&deleted_at=is.null&status=neq.failed`), insideGuide(context, itemIds)]);
   const added = found.rows.map((row) => String(row.id)).filter((id) => !taken.has(id) && id !== guideId);
-  if (added.length === 0) return json({ error: 'nothing_to_combine' }, 409);
+  const has = await pagesNow(context, guideId);
+  // Sent before, and the answer was lost: everything named is a page of this guide already.
+  if (added.length === 0 && found.rows.length > 0 && found.rows.every((row) => has.includes(String(row.id)))) return await guideAnswer(context, guideId, 'added', true, { added_ids: found.rows.map((row) => String(row.id)), released_ids: [] });
+  /** What is named and will not be a page (it could not be read) is a save of its own again: nothing stays hidden behind an answer. */
+  const giveBack = () => release(context, itemIds.filter((id) => !added.includes(id) && !has.includes(id)), null, queue);
+  if (added.length === 0) return json({ error: 'nothing_to_combine', released_ids: await giveBack() }, 409);
+  if (has.length + added.length > MAX_GUIDE_PAGES) return json({ error: 'full' }, 409);
 
   // One statement marks the guide, so the same saves sent twice are added once. A guide still being written is not added to.
   const claimed = await user.update(`items?id=eq.${guideId}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
@@ -317,6 +357,7 @@ async function addToGuide(context: Context, guideId: string, itemIds: readonly s
     await server.remove(`item_relations?parent_item_id=eq.${guideId}&child_item_id=${list(added)}&user_id=eq.${userId}`);
     await user.update(`items?id=eq.${guideId}`, { rewriting: false });
   };
+  await unlistFromGone(context, added);
   const listed = await server.insert('item_relations', pagesOf(userId, guideId, added), { ignoreDuplicates: 'parent_item_id,child_item_id' });
   if (!listed.ok) {
     await putBack();
@@ -330,7 +371,117 @@ async function addToGuide(context: Context, guideId: string, itemIds: readonly s
     await putBack();
     return json({ error: 'try again' }, 503);
   }
-  return await guideAnswer(context, guideId, 'added', false);
+  return await guideAnswer(context, guideId, 'added', false, { added_ids: added, released_ids: await giveBack() });
+}
+
+/** The saves a guide, or a recording, lists as its pages now. */
+async function pagesNow(context: Context, parentId: string): Promise<string[]> {
+  const rows = await context.user.select(`item_relations?select=child_item_id&kind=eq.combined&status=eq.accepted&in_guide=is.true&parent_item_id=eq.${parentId}`);
+  return rows.rows.map((row) => String(row.child_item_id));
+}
+
+// ------------------------------------------------------------------ added to a recording (M14)
+
+/**
+ * The saves named are listed on a recording as what was added to it, each with the second it was
+ * attached at, and the recording is written again with them. One that has not been read yet is
+ * only given the rows: its own read takes them in.
+ */
+async function attachTo(context: Context, recordingId: string, itemIds: readonly string[], seconds: readonly (number | null)[], queue: QueueJob): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const [found, taken, listed] = await Promise.all([user.select(`items?select=id&id=${list(itemIds)}&deleted_at=is.null&status=neq.failed`), insideGuide(context, itemIds), pagesNow(context, recordingId)]);
+  const live = found.rows.map((row) => String(row.id));
+  const added = live.filter((id) => !taken.has(id) && id !== recordingId);
+  // Sent before, and the answer was lost: everything named is listed on this recording already.
+  if (added.length === 0 && live.length > 0 && live.every((id) => listed.includes(id))) return await guideAnswer(context, recordingId, 'added', true, { added_ids: live, released_ids: [] });
+  /** What is named and will not be listed (it could not be read) is a save of its own again. */
+  const giveBack = () => release(context, itemIds.filter((id) => !added.includes(id) && !listed.includes(id)), null, queue);
+  if (added.length === 0) return json({ error: 'nothing_to_combine', released_ids: await giveBack() }, 409);
+  if (listed.length + added.length > MAX_GUIDE_PAGES) return json({ error: 'full' }, 409);
+
+  const state = async () => (await user.select(`items?select=status,rewriting&id=eq.${recordingId}&deleted_at=is.null`)).rows[0] as { status?: string; rewriting?: boolean } | undefined;
+  const before = await state();
+  if (!before) return json({ error: 'not found' }, 404);
+  if (before.status === 'failed') return json({ error: 'not_readable' }, 409);
+  const read = before.status === 'ready';
+
+  /** One statement marks the recording, so the same request sent twice has it written once. */
+  const claim = async () => (await user.update(`items?id=eq.${recordingId}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true)).rows.length > 0;
+  // One that is being written again takes nothing more until that is done: the phone asks again.
+  if (read && !(await claim())) return json({ error: 'busy' }, 409);
+
+  const unlist = () => server.remove(`item_relations?parent_item_id=eq.${recordingId}&child_item_id=${list(added)}&user_id=eq.${userId}`);
+  const putBack = async () => {
+    await unlist();
+    await user.update(`items?id=eq.${recordingId}`, { rewriting: false });
+  };
+  const rows = added.map((id) => {
+    const at = seconds[itemIds.indexOf(id)];
+    return { user_id: userId, parent_item_id: recordingId, child_item_id: id, kind: 'combined', status: 'accepted', in_guide: true, t_seconds: typeof at === 'number' ? at : null };
+  });
+  await unlistFromGone(context, added);
+  const written = await server.insert('item_relations', rows, { ignoreDuplicates: 'parent_item_id,child_item_id' });
+  if (!written.ok) {
+    if (read) await putBack();
+    // Another save took one of these a moment ago (one save, one page): there is nothing to add.
+    if (written.status === 409) return json({ error: 'nothing_to_combine' }, 409);
+    console.error('could not add to the recording', { item_id: recordingId, status: written.status });
+    return json({ error: 'try again' }, 503);
+  }
+  // Not read when asked. If its read ended meanwhile, that read may have looked before the rows
+  // were there: then this request has it written again. Otherwise the read finds them itself.
+  if (!read && !(await claim())) return await guideAnswer(context, recordingId, 'added', false, { added_ids: added, released_ids: await giveBack() });
+
+  const jobId = deps.uuid();
+  if (!(await queue(jobId, 'combine', { item_id: recordingId }, combineJob(jobId, recordingId, userId)))) {
+    await putBack();
+    return json({ error: 'try again' }, 503);
+  }
+  return await guideAnswer(context, recordingId, 'added', false, { added_ids: added, released_ids: await giveBack() });
+}
+
+// ------------------------------------------------------------------ one page taken out (M14)
+
+/**
+ * Undo of something added: the pages named leave the save, each a save of its own again, and the
+ * save is written without them. A guide left with fewer than two pages is undone whole.
+ */
+async function takeOut(context: Context, parentId: string, pageIds: readonly string[], queue: QueueJob): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const parent = await user.select(`items?select=id,type,rewriting&id=eq.${parentId}&deleted_at=is.null`);
+  if (parent.rows.length === 0) return json({ error: 'not found' }, 404);
+  const listed = await pagesNow(context, parentId);
+  const out = pageIds.filter((id) => listed.includes(id));
+  if (out.length === 0) {
+    // Taken out by an earlier tap: the save is being written without them now, and they are in no save.
+    const [mine, elsewhere] = await Promise.all([user.select(`items?select=id&id=${list(pageIds)}`), insideGuide(context, pageIds)]);
+    const done = parent.rows[0].rewriting === true && mine.rows.length === pageIds.length && pageIds.every((id) => !elsewhere.has(id));
+    return done ? json({ kind: 'combined', status: 'undone' }) : json({ error: 'not found' }, 404);
+  }
+  const recording = parent.rows[0].type === 'recording';
+  // A guide of one page is no guide: it is undone whole, and every page is a save again.
+  if (!recording && listed.length - out.length < MIN_SOURCES) return await uncombine(context, parentId);
+
+  const claimed = await user.update(`items?id=eq.${parentId}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
+  if (claimed.rows.length === 0) return json({ error: 'busy' }, 409);
+  const [where, unlisted] = await Promise.all([user.select(`item_areas?select=area_id&item_id=eq.${parentId}`), server.remove(`item_relations?parent_item_id=eq.${parentId}&child_item_id=${list(out)}&user_id=eq.${userId}`)]);
+  if (!unlisted.ok) {
+    await user.update(`items?id=eq.${parentId}`, { rewriting: false });
+    console.error('could not take the pages out', { item_id: parentId, status: unlisted.status });
+    return json({ error: 'try again' }, 503);
+  }
+  const shown = await user.update(`items?id=${list(out)}`, { hidden_in_areas: false });
+  if (!shown.ok) console.error('could not show a page that was taken out', { item_id: parentId, status: shown.status });
+  // A page saved to be added was never filed by itself: it goes where the save it left is.
+  await fileUnfiled(context, out, where.rows.map((row) => String(row.area_id)));
+
+  const jobId = deps.uuid();
+  if (!(await queue(jobId, 'combine', { item_id: parentId }, combineJob(jobId, parentId, userId)))) {
+    // The pages are out and shown; only the words still name them. The next write of the save drops them.
+    await user.update(`items?id=eq.${parentId}`, { rewriting: false });
+    console.error('could not queue the write after pages were taken out', { item_id: parentId });
+  }
+  return json({ kind: 'combined', status: 'undone' });
 }
 
 // ------------------------------------------------------------------ link

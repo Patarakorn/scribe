@@ -17,8 +17,9 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { PermissionSheet } from '@/components/save/permission-sheet';
-import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton } from '@/components/sheet';
+import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton, SheetTitle } from '@/components/sheet';
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
+import { ADD_SOURCES } from '@/lib/compose-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
@@ -27,7 +28,7 @@ import { useFrame } from '@/lib/frame';
 import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { sheetsAbove } from '@/lib/quick-capture';
-import { MIC_OFF, MIC_REASON } from '@/lib/recorder/recorder-logic';
+import { MIC_OFF, MIC_REASON, type AttachChoice } from '@/lib/recorder/recorder-logic';
 import { keepSharedLinkForTest, keepSharedPictureForTest, leaveHandoverForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
@@ -280,6 +281,33 @@ export function CaptureSheet() {
     }
   };
 
+  // Attaching while recording (M14). The second is read when the choice is made, so a slow pick
+  // still lands where the person was in the recording. `attachAt` is set while the camera step
+  // is open for an attachment, and says so to that step.
+  const [attachAt, setAttachAt] = useState<{ t: number; chosenFor: string } | null>(null);
+  const attachFrom = async (key: AttachChoice['key']) => {
+    const t = recorder.clockNow();
+    // The recording this is for, read now: by the time the choice is made it may have ended.
+    const chosenFor = recorder.view?.id;
+    if (!chosenFor) return;
+    if (key === 'camera') {
+      setAttachAt({ t, chosenFor });
+      openCamera();
+      return;
+    }
+    try {
+      if (key === 'photos') {
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: PICK_LIMIT, orderedSelection: true, quality: 1 });
+        if (!result.canceled) recorder.attach(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })), t, chosenFor);
+      } else {
+        const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
+        if (!result.canceled && result.assets[0]) recorder.attach([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }], t, chosenFor);
+      }
+    } catch {
+      toast.show({ text: key === 'photos' ? 'Couldn’t open Photos. Try again.' : 'Couldn’t open Files. Try again.' });
+    }
+  };
+
   const micOff = () => toast.show({ text: MIC_OFF.title, actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
 
   // One recording at a time: while one runs, both tiles open it.
@@ -303,9 +331,20 @@ export function CaptureSheet() {
     else micOff();
   };
 
+  /** "Add to this save" (M14): only what can be added is offered, in the same tiles. */
+  const adding = capture.adding !== null;
+  const tiles = adding ? SOURCES.filter((source) => ADD_SOURCES.includes(source.key)) : SOURCES;
+  const rows = [tiles.slice(0, 4), tiles.slice(4)].filter((row) => row.length > 0);
+
   const choose = (source: Source) => {
-    if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
-    else if (source.key === 'camera') openCamera();
+    // One recording at a time: a voice note cannot be added while another recording runs.
+    if (adding && source.key === 'voice' && recordingId) toast.show({ text: 'A recording is running', sub: 'Stop it to add a voice note' });
+    else if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
+    else if (source.key === 'camera') {
+      // From a tile the camera makes a save of its own, also while a recording runs.
+      setAttachAt(null);
+      openCamera();
+    }
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
     else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
@@ -350,18 +389,40 @@ export function CaptureSheet() {
               </View>
               {step === 'home' || (step === 'record' && !recordingId) ? (
                 <View style={{ gap: 16 }}>
-                  {clipboard ? <ClipboardRow onPaste={pasteClipboard} /> : null}
-                  {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
+                  {adding ? (
+                    <View testID="add-header" style={{ marginBottom: -14 }}>
+                      <SheetTitle>Add to this save</SheetTitle>
+                    </View>
+                  ) : clipboard ? (
+                    <ClipboardRow onPaste={pasteClipboard} />
+                  ) : null}
+                  {rows.map((row) => (
                     <View key={row[0].key} style={{ flexDirection: 'row', gap: 4 }}>
                       {row.map((source) => (
                         <SourceTile key={source.key} source={source} onPress={() => choose(source)} />
+                      ))}
+                      {/* A short row keeps the tiles the size they are in a full one. */}
+                      {Array.from({ length: 4 - row.length }, (_, index) => (
+                        <View key={`gap-${index}`} style={{ flex: 1 }} />
                       ))}
                     </View>
                   ))}
                   {E2E ? <TestStrip onClipboard={() => setClipboard(true)} /> : null}
                 </View>
               ) : step === 'record' ? (
-                <RecorderStep />
+                <RecorderStep onAttach={(key) => void attachFrom(key)} />
+              ) : step === 'camera' && attachAt !== null && recordingId ? (
+                <CameraStep
+                  onPhoto={(uri) => {
+                    recorder.attach([{ uri, type: 'photo' }], attachAt.t, attachAt.chosenFor);
+                    setAttachAt(null);
+                    setStep('record');
+                  }}
+                  onCancel={() => {
+                    setAttachAt(null);
+                    setStep('record');
+                  }}
+                />
               ) : step === 'camera' ? (
                 <CameraStep />
               ) : step === 'link' ? (
@@ -385,6 +446,7 @@ export function CaptureSheet() {
                     setDrafts(typed.current);
                   }}
                   onSave={() => capture.saveText(step, typed.current[step])}
+                  saveLabel={adding && step === 'note' ? 'Add' : undefined}
                 />
               )}
             </Glass>

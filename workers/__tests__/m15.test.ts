@@ -205,6 +205,6 @@ describe('the sweeper and a card’s picture that never arrived', () => {
   it('can run twice and change nothing the second time', async () => {
     const { run } = world();
     await run();
-    expect(await run()).toEqual({ audio_deleted: 0, closed: 0, removed: 0, accounts: 0, purged: 0, files: 0, devices: 0 });
+    expect(await run()).toEqual({ audio_deleted: 0, closed: 0, removed: 0, shown: 0, accounts: 0, purged: 0, files: 0, devices: 0 });
   });
 });

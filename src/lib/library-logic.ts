@@ -49,7 +49,7 @@ export type ItemRow = {
 
 export type LinkRow = { item_id: string; area_id: string };
 /** One save offered to be combined with, or linked to, another (PRD 10.4). A guide lists its sources the same way. */
-export type RelationRow = { id: string; parent_item_id: string; child_item_id: string; kind: 'combined' | 'linked'; status: 'proposed' | 'accepted' | 'declined'; reason: string | null };
+export type RelationRow = { id: string; parent_item_id: string; child_item_id: string; kind: 'combined' | 'linked'; status: 'proposed' | 'accepted' | 'declined'; reason: string | null; /** True on the rows that list a save's pages (M14). */ in_guide?: boolean | null };
 export type GoalLinkRow = { item_id: string; goal_id: string };
 /**
  * `placeItemIds`: the saves that hold places, which is what gives an Area its Map.
@@ -165,13 +165,22 @@ export function areaHasPlaces(library: Library, areaId: string): boolean {
 // ---------------------------------------------------------------- Files (PRD 6.11)
 
 export type FileFilter = 'all' | FileKind;
-export type FileRow = { item: ItemRow; kind: RowKind; areaNames: string[] };
+export type FileRow = { item: ItemRow; kind: RowKind; areaNames: string[]; /** A page of a save that is there (M14). */ page: boolean };
 
 export function fileCounts(library: Library): Record<FileFilter, number> {
   const counts = { all: library.items.length } as Record<FileFilter, number>;
   for (const kind of FILE_KINDS) counts[kind] = 0;
   for (const item of library.items) counts[fileKind(item.type)] += 1;
   return counts;
+}
+
+/**
+ * The save this one is a page of, when that save is there: a page of a combined save, or
+ * something added to a recording. Null for a save of its own, and for one whose save is gone.
+ */
+export function pageParent(library: Library, itemId: string): string | null {
+  const row = (library.relations ?? []).find((entry) => entry.child_item_id === itemId && entry.kind === 'combined' && entry.status === 'accepted' && entry.in_guide === true && library.items.some((item) => item.id === entry.parent_item_id));
+  return row?.parent_item_id ?? null;
 }
 
 /** Every save, newest first, whether or not it shows in an Area. */
@@ -191,6 +200,8 @@ export function fileRows(library: Library, filter: FileFilter): FileRow[] {
       item,
       kind: rowKind(item, false),
       areaNames: (homes.get(item.id) ?? []).sort((a, b) => a.index - b.index).map((area) => area.name),
+      // A page is deleted with its save, or after it has been taken out of it: never from under it.
+      page: pageParent(library, item.id) !== null,
     }));
 }
 

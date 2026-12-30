@@ -4,8 +4,11 @@
 // The same rules as stages.ts: the owner is named in every read and write, and everything can
 // run twice and leave the same rows.
 import { clockLabel, clockSeconds, formatTimedText, type Segment } from '@scribe/shared/links';
+import { attachedInputs, attachedLine, type AttachedInput, MAX_GUIDE_PAGES, pagePicture } from '@scribe/shared/mixed';
+import { pageLabel } from '@scribe/shared/relate';
 import { BUCKET_AUDIO, isMarkerLine, lastSentence, NO_SPEECH, NOTHING_RECORDED, recordingRawText, stitchSegments, transcriptWindows } from '@scribe/shared/recording';
-import type { TranscriptData } from '@scribe/shared/understand';
+import { normalizeSlideSpans, SLIDE_SPANS_MAX, slideInputs, slideLines, type SlidesData, slidesKey, slideTime, slideWindows } from '@scribe/shared/slides';
+import { DeckData, TranscriptData } from '@scribe/shared/understand';
 
 import { type LinkPending, type PipelineDeps, PermanentError, type Usage } from './types';
 
@@ -147,16 +150,123 @@ export async function loadNotes(ids: Ids, deps: PipelineDeps): Promise<Note[]> {
   return rows.map((row) => ({ t: Number(row.t_seconds) || 0, text: String(row.text).trim() })).filter((note) => note.text).sort((a, b) => a.t - b.t);
 }
 
-/** What search reads of a recording: what was said, with each typed note where it was typed. */
-export function searchLines(spoken: readonly Segment[], notes: readonly Note[]): Segment[] {
+/**
+ * What search reads of a recording: what was said, with each typed note where it was typed and
+ * each thing attached while it ran where it was attached (M14). What was added afterwards comes last.
+ */
+export function searchLines(spoken: readonly Segment[], notes: readonly Note[], attached: readonly AttachedInput[] = []): Segment[] {
+  const extra: Segment[] = [
+    ...notes.map((note) => ({ t: Math.floor(note.t), text: `(Typed note: ${note.text})` })),
+    ...attached.filter((thing) => thing.at !== null).map((thing) => ({ t: thing.at!, text: attachedLine(thing) })),
+  ].sort((a, b) => a.t - b.t);
   const lines: Segment[] = [];
   let next = 0;
   for (const line of spoken.filter((entry) => !isMarkerLine(entry.text))) {
-    for (; next < notes.length && notes[next].t < line.t; next++) lines.push({ t: Math.floor(notes[next].t), text: `(Typed note: ${notes[next].text})` });
+    for (; next < extra.length && extra[next].t < line.t; next++) lines.push(extra[next]);
     lines.push(line);
   }
-  for (; next < notes.length; next++) lines.push({ t: Math.floor(notes[next].t), text: `(Typed note: ${notes[next].text})` });
+  for (; next < extra.length; next++) lines.push(extra[next]);
+  const end = lines.at(-1)?.t ?? 0;
+  for (const thing of attached.filter((entry) => entry.at === null)) lines.push({ t: end, text: attachedLine(thing) });
   return lines;
+}
+
+// ------------------------------------------------------------------ what was added to a recording (M14)
+
+type AttachedRow = { id: string; type: string; status: string; title: string | null; raw_text: string | null; context_note: string | null; original_path: string | null; original_mime: string | null; thumb_path: string | null; view_data: unknown; captured_at: string };
+/** One thing added to a recording: the save it is, and the second it was attached at (null when added afterwards). */
+export type Attached = AttachedRow & { t: number | null };
+const ATTACHED_COLUMNS = 'id,type,status,title,raw_text,context_note,original_path,original_mime,thumb_path,view_data,captured_at';
+
+/**
+ * The rows that list what was added to a recording, whether or not the saves still exist. Only
+ * rows the capture function marked as pages (`in_guide`): a recording can also be the save an
+ * accepted offer was on, and that offer's rows name saves that are not its attachments.
+ */
+export async function attachedRows(ids: Ids, deps: PipelineDeps): Promise<{ child_item_id: string; t_seconds: number | null }[]> {
+  return deps.db.select<{ child_item_id: string; t_seconds: number | null }>('item_relations', { user_id: ids.user_id, parent_item_id: ids.item_id, kind: 'combined', status: 'accepted', in_guide: true }, { columns: 'child_item_id,t_seconds' });
+}
+
+/** Every listed attachment that still exists, read or not: by the second it was attached at, then what was added afterwards in the order it was saved. */
+export async function loadAttached(ids: Ids, deps: PipelineDeps): Promise<Attached[]> {
+  const rows = await attachedRows(ids, deps);
+  if (rows.length === 0) return [];
+  const found = await deps.db.select<AttachedRow>('items', { id: rows.map((row) => row.child_item_id), user_id: ids.user_id, deleted_at: null }, { columns: ATTACHED_COLUMNS });
+  const second = (id: string) => {
+    const t = rows.find((row) => row.child_item_id === id)?.t_seconds;
+    return t === null || t === undefined || !Number.isFinite(Number(t)) ? null : Math.max(0, Math.floor(Number(t)));
+  };
+  return found
+    .map((row) => ({ ...row, t: second(row.id) }))
+    .sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity) || a.captured_at.localeCompare(b.captured_at) || a.id.localeCompare(b.id))
+    .slice(0, MAX_GUIDE_PAGES);
+}
+
+/** What the transcript view lists of them, shaped like a guide's pages. */
+export function attachedView(things: readonly Attached[]): NonNullable<TranscriptData['attached']> {
+  return things.map((thing) => ({ item_id: thing.id, label: pageLabel(thing), t: thing.t, ...pagePicture(thing), note: thing.context_note?.trim() || null }));
+}
+
+/** What the model and search are shown of them. */
+export function attachedWords(things: readonly Attached[]): AttachedInput[] {
+  return attachedInputs(things.map((thing) => ({ label: pageLabel(thing), t: thing.t, text: thing.raw_text, note: thing.context_note })));
+}
+
+// ------------------------------------------------------------------ a lecture with its slides (M14)
+
+/**
+ * Which slide was up when, for a recording that has a deck among what was added to it (the first
+ * one, when there are two). Null when it has none. The answer the recording already has is kept
+ * while the deck and the transcript are what it was made from, so writing the recording again
+ * for another reason costs nothing; "Transcribe again" asks again.
+ *
+ * It never fails the recording: when the model cannot be asked or its answer cannot be used,
+ * the slides are listed with no times (`key` empty), and the next write asks again.
+ */
+export async function matchSlides(deps: PipelineDeps, input: { things: readonly Attached[]; spoken: readonly Segment[]; title: string | null; before: unknown }): Promise<{ slides: SlidesData; usage: Usage | null } | null> {
+  let found: { id: string; deck: DeckData } | null = null;
+  for (const thing of input.things) {
+    const deck = DeckData.safeParse(thing.view_data);
+    if (deck.success && deck.data.pages.length > 0) {
+      found = { id: thing.id, deck: deck.data };
+      break;
+    }
+  }
+  if (!found) return null;
+  const slides = slideInputs(found.deck.pages);
+  const lines = slideLines(input.spoken);
+  const key = slidesKey(found.id, slides, lines);
+  const before = TranscriptData.safeParse(input.before);
+  const kept = before.success ? before.data.slides : undefined;
+  if (kept && kept.item_id === found.id && kept.key === key) return { slides: kept, usage: null };
+  const untimed: SlidesData = { item_id: found.id, key: '', spans: [] };
+  if (!deps.ai.matchSlides || lines.length === 0 || slides.length === 0) return { slides: untimed, usage: null };
+  const count = Math.max(...slides.map((slide) => slide.n));
+  // A long lecture is asked about in parts, so its end is read with the same care as its start.
+  const parts = slideWindows(lines);
+  try {
+    const answered: { n: unknown; at: number }[] = [];
+    let usage: Usage | null = null;
+    for (const [index, part] of parts.entries()) {
+      // The slide the speaker was on when this part began: the last one matched in what came before.
+      const on = parts.length > 1 ? (normalizeSlideSpans({ slides: answered }, { lines, slides: count }).at(-1)?.n ?? null) : null;
+      const answer = await deps.ai.matchSlides({ title: input.title, slides, lines: part, ...(parts.length > 1 ? { part: index + 1, parts: parts.length, on } : {}) });
+      const given = (answer.raw as { slides?: unknown } | null)?.slides;
+      const until = parts[index + 1]?.[0].t ?? Infinity;
+      for (const entry of Array.isArray(given) ? given.slice(0, SLIDE_SPANS_MAX * 2) : []) {
+        const at = slideTime((entry as { at?: unknown } | null)?.at);
+        // A part answers for its own lines only. (In a recording asked about whole, a time before the first line is that line.)
+        if (at === null || at >= until || (index > 0 && at < part[0].t)) continue;
+        answered.push({ n: (entry as { n?: unknown }).n, at });
+      }
+      usage = usage ? { model: answer.usage.model, input_tokens: (usage.input_tokens ?? 0) + (answer.usage.input_tokens ?? 0), output_tokens: (usage.output_tokens ?? 0) + (answer.usage.output_tokens ?? 0) } : answer.usage;
+    }
+    const spans = normalizeSlideSpans({ slides: answered }, { lines, slides: count });
+    return { slides: { item_id: found.id, key, spans }, usage };
+  } catch (error) {
+    console.warn('could not match the slides to the recording', { deck: found.id, error: error instanceof Error ? error.message : 'unknown error' });
+    return { slides: untimed, usage: null };
+  }
 }
 
 // ------------------------------------------------------------------ chapters of a long recording

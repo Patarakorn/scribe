@@ -24,10 +24,10 @@ import type { AreaRow } from '@/lib/library-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { playerHeight } from '@/lib/player-logic';
 import { useReplay } from '@/lib/replay';
-import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
+import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_BUSY, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
 import { deleteAudio, transcribeAgain } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
-import { activeLine, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
+import { activeLine, addedLater, attachedTitle, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Attached, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
 import { useAuth } from '@/providers/auth';
 import { useRecordingId } from '@/providers/recorder';
 import { useTheme } from '@/providers/theme';
@@ -99,6 +99,47 @@ function NoteRow({ row, onTime }: { row: TranscriptRow; onTime?: (seconds: numbe
   );
 }
 
+/**
+ * Something added to the recording (M14): a photo, a PDF, a note or a voice note. In the
+ * transcript it sits where it was attached, with that time; under it, what was added afterwards.
+ * A tap opens it.
+ */
+function AttachedRow({ text, attached, timed, onTime, onOpen }: { text: string; attached: Attached; timed: boolean; onTime?: (seconds: number) => void; onOpen: (itemId: string) => void }) {
+  const { colors } = useTheme();
+  const title = attachedTitle(attached.label);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+      {timed && attached.t !== null ? <TimeButton t={attached.t} onTime={onTime} /> : null}
+      <Press
+        onPress={() => onOpen(attached.item_id)}
+        accessibilityRole="button"
+        accessibilityLabel={[text, title, attached.note].filter(Boolean).join(', ')}
+        accessibilityHint="Opens it"
+        testID={`attached-${attached.item_id}`}
+        style={{ flex: 1, minWidth: 0, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderRadius: 14, borderCurve: 'continuous', backgroundColor: colors.s1 }}>
+        {attached.path && attached.bucket ? (
+          <Picture bucket={attached.bucket} path={attached.path} position="top" style={{ width: 44, height: 44, borderRadius: 9 }} />
+        ) : (
+          <View style={{ width: 44, height: 44, borderRadius: 9, borderCurve: 'continuous', backgroundColor: colors.s2, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="doc" small color={colors.t2} />
+          </View>
+        )}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={1} style={[tabular, { fontSize: 12.5, fontWeight: '600', color: colors.t2 }]}>
+            {text}
+          </Text>
+          {title || attached.note ? (
+            <Text numberOfLines={2} style={{ fontSize: 15, lineHeight: 20, color: colors.t1 }}>
+              {title || attached.note}
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="chevRight" small color={colors.t3} />
+      </Press>
+    </View>
+  );
+}
+
 /** Where the recording was interrupted, or a minute could not be heard: said quietly, in its place. */
 function GapRow({ row }: { row: TranscriptRow }) {
   const { colors } = useTheme();
@@ -110,11 +151,40 @@ function GapRow({ row }: { row: TranscriptRow }) {
   );
 }
 
+/** Where a slide came up, in a lecture with slides (M14). A tap opens the slides at that one. */
+function SlideMark({ row, onOpen }: { row: TranscriptRow; onOpen?: (slide: number) => void }) {
+  const { colors } = useTheme();
+  const slide = row.slide ?? 0;
+  return (
+    <Press
+      onPress={() => onOpen?.(slide)}
+      disabled={!onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={row.text}
+      accessibilityHint="Opens the slides"
+      testID={`transcript-slide-${slide}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 28 }}>
+      <View style={{ width: 50 }} />
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon name="slides" small color={colors.t3} />
+        <Text style={[tabular, { fontSize: 12.5, fontWeight: '600', color: colors.t3 }]}>{row.text}</Text>
+        <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+      </View>
+    </Press>
+  );
+}
+
 type TranscriptViewProps = {
   detail: SaveDetail;
   data: TranscriptData;
   areas: readonly AreaRow[];
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Opens something that was added to the recording (M14). */
+  onOpenAttached?: (itemId: string) => void;
+  /** Opens the slides of a lecture at one slide (M14). */
+  onOpenSlide?: (slide: number) => void;
+  /** A moment asked for from the slides: its line is brought into view once the lines are laid out. */
+  openAt?: number | null;
 };
 
 /**
@@ -122,7 +192,7 @@ type TranscriptViewProps = {
  * with its time. The search bar finds words in it; a chapter or a time plays the video from there,
  * in the site's own player under the search bar.
  */
-export function TranscriptView({ detail, data, areas, onScroll }: TranscriptViewProps) {
+export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, onOpenSlide, openAt = null }: TranscriptViewProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const screen = useWindowDimensions();
@@ -131,7 +201,9 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   const toast = useToast();
   const editing = useEditing().on;
   const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
-  const rowsShown = useMemo(() => transcriptRows(lines, detail.notes), [lines, detail.notes]);
+  const rowsShown = useMemo(() => transcriptRows(lines, detail.notes, data.attached, data.slides?.spans), [lines, detail.notes, data.attached, data.slides]);
+  const later = addedLater(data.attached, lines.length);
+  const openAttached = (itemId: string) => onOpenAttached?.(itemId);
 
   // A recording plays its own audio for as long as it is kept (PRD 8.4, M10); a video plays in its site's player.
   const recording = item.type === 'recording';
@@ -152,8 +224,9 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
     : playback.playAt;
   const again = () => {
     toast.show({ text: RETRANSCRIBE_TOAST });
-    void transcribeAgain(item.id).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t start that. Try again.' });
+    void transcribeAgain(item.id).then((outcome) => {
+      if (outcome === 'busy') toast.show({ text: RETRANSCRIBE_BUSY });
+      else if (outcome === 'failed') toast.show({ text: 'Couldn’t start that. Try again.' });
     });
   };
   const userId = useAuth().session?.user.id;
@@ -219,8 +292,14 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   const length = playback.duration;
   const share = length ? Math.min(100, Math.max(0, (playback.current / length) * 100)) : 0;
   const picture = savePicture(detail);
+  /** The line a moment asked for from the slides is on; -1 once it has been shown, or when none was asked for. */
+  const wanted = useRef(openAt === null ? -1 : chapterLine(lines, openAt));
   const place = (index: number, y: number) => {
     rows.current[index] = y;
+    if (index !== wanted.current) return;
+    wanted.current = -1;
+    // A frame later, so the blocks above the lines have said where they are too.
+    requestAnimationFrame(() => reveal(index));
   };
 
   return (
@@ -305,7 +384,11 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
                     <NoteRow key={row.key} row={row} onTime={playAt} />
                   ) : row.kind === 'gap' ? (
                     <GapRow key={row.key} row={row} />
-                  ) : (
+                  ) : row.kind === 'attached' && row.attached ? (
+                    <AttachedRow key={row.key} text={row.text} attached={row.attached} timed onTime={playAt} onOpen={openAttached} />
+                  ) : row.kind === 'slide' ? (
+                    <SlideMark key={row.key} row={row} onOpen={onOpenSlide} />
+                  ) : row.line < 0 ? null : (
                     <LineRow key={row.key} line={lines[row.line]} index={row.line} hits={hits} current={current} spoken={row.line === spoken} onTime={playAt} onPlace={place} />
                   ),
                 )}
@@ -313,6 +396,16 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
             </>
           ) : recording ? (
             <Text style={{ fontSize: 15.5, lineHeight: 23, color: colors.t3, marginTop: 26 }}>{NO_SPEECH}</Text>
+          ) : null}
+          {later.length > 0 ? (
+            <>
+              <Label style={{ marginTop: 26, marginBottom: 10 }}>{lines.length > 0 ? 'Added later' : 'Added'}</Label>
+              <View style={{ gap: 10 }} testID="transcript-added">
+                {later.map((row) => (
+                  <AttachedRow key={row.key} text={row.text} attached={row.attached} timed={false} onOpen={openAttached} />
+                ))}
+              </View>
+            </>
           ) : null}
           <SaveFooter itemId={item.id} side={TRANSCRIPT_SIDE} />
         </View>

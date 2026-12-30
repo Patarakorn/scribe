@@ -7,7 +7,8 @@ import { haptic } from '@/lib/haptics';
 import { recorder, type RecorderView } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { recordingFile } from '@/lib/recorder/mic';
-import { catchingUp, liveLines, recover, shouldDiscard, startRefusal, stopToast, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
+import type { ComposeInput } from '@/lib/compose-logic';
+import { ATTACH_ENDED, ATTACH_FULL, attachRoom, attachTarget, catchingUp, liveLines, recover, shouldDiscard, startRefusal, stopToast, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth';
@@ -28,6 +29,16 @@ type RecorderApi = {
   setTitle: (title: string) => void;
   addNote: (text: string) => void;
   dismissNotice: () => void;
+  /**
+   * Whether things can be attached to the recording being made (M14). Not to a voice note that
+   * is itself being added to a save: that save is the one it all belongs to.
+   */
+  canAttach: boolean;
+  /** Seconds recorded so far: read when Attach is tapped, so a slow choice in a picker still lands at that moment. */
+  clockNow: () => number;
+  /** Attaches photos or a PDF at `t` seconds. What does not fit in a recording's twenty is left out, and said. */
+  /** `chosenFor`: the recording that was running when the person chose to attach. */
+  attach: (attachments: readonly ComposeInput[], t: number, chosenFor: string) => void;
 };
 
 const RecorderContext = createContext<RecorderApi | null>(null);
@@ -102,6 +113,7 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
           // Capture limit board: nothing is saved, the sheet closes, the toast says why.
           if (recorder.activeId() === journal.id) void recorder.discard();
           else uploader.cancel(journal.id);
+          latest.current.capture.recordingNotAdded(journal.id);
           latest.current.capture.dropRecording(journal.id);
           latest.current.capture.closeSheet();
           haptic('refused');
@@ -115,16 +127,21 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
     recorder.listen({
       onStopped: (journal, reason) => {
         if (shouldDiscard(journal)) {
+          // Nothing to add to the save it was recorded for.
+          if (journal.joins) latest.current.capture.recordingNotAdded(journal.id);
           latest.current.capture.closeSheet();
           latest.current.toast.show({ text: NOTHING_RECORDED });
           return;
         }
         haptic('saved');
-        latest.current.capture.reviewRecording(journal.id);
+        // A voice note recorded to be added joins its save; any other recording gets the usual card.
+        if (journal.joins) latest.current.capture.recordingAdded(journal.id, journal.joins, journal.capturedAt);
+        else latest.current.capture.reviewRecording(journal.id);
         const stopped = stopToast(reason);
         if (stopped) latest.current.toast.show({ text: stopped, durationMs: 8000 });
       },
-      onFailed: () => {
+      onFailed: (id) => {
+        latest.current.capture.recordingNotAdded(id);
         latest.current.capture.closeSheet();
         latest.current.toast.show({ text: 'Couldn’t start recording. Try again.' });
       },
@@ -150,14 +167,22 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
   }, [online]);
 
   const heard = useHeard(view?.id ?? null, told);
-  const lines = view ? liveLines(heard, view.notes) : [];
+  const lines = view ? liveLines(heard, view.notes, view.attachments) : [];
 
   const api: RecorderApi = {
     view,
     lines,
     catching: view ? !view.paused && catchingUp(view.parts, heard) : false,
     start: (kind) => {
-      if (!recorder.view()) recorder.start(kind);
+      if (!recorder.view()) {
+        // From "Add to this save", a voice note is that save's from the start (M14). So is the
+        // request that adds it: kept from now on, it is sent when the note has been, whether the
+        // app lives to Stop or picks the note up after it was closed.
+        const joins = kind === 'voice' && capture.adding ? capture.adding.id : null;
+        recorder.start(kind, joins ? { joins } : {});
+        const started = recorder.activeId();
+        if (joins && started) capture.recordingJoins(started, joins, new Date().toISOString());
+      }
       capture.setStep('record');
     },
     pause: () => recorder.pause(),
@@ -166,6 +191,25 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
     setTitle: (title) => recorder.setTitle(title),
     addNote: (text) => recorder.addNote(text),
     dismissNotice: () => recorder.dismissNotice(),
+    canAttach: view !== null && journals.get(view.id)?.joins === undefined,
+    clockNow: () => recorder.clock(),
+    attach: (attachments, t, chosenFor) => {
+      if (attachments.length === 0) return;
+      // Read now, not when this was drawn: the choice can take a while (Photos, Files), and the
+      // recording it was made for may have ended meanwhile, or another begun.
+      const now = recorder.view();
+      if (!now || attachTarget(now.id, chosenFor) === 'ended') {
+        toast.show(ATTACH_ENDED);
+        return;
+      }
+      const room = attachRoom({ attachments: [...now.attachments] });
+      const taken = attachments.slice(0, room);
+      if (taken.length > 0) {
+        recorder.addAttachments(capture.attachToRecording(now.id, taken, t), t);
+        haptic('saved');
+      }
+      if (taken.length < attachments.length) toast.show(ATTACH_FULL);
+    },
   };
 
   return <RecorderContext value={api}>{children}</RecorderContext>;

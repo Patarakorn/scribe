@@ -7,7 +7,7 @@
 // a shared context is each one's note (the decision taken with Perce names photos).
 import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
 
-import { pickedType } from '@/lib/capture-logic';
+import { pickedType, type SourceKey } from '@/lib/capture-logic';
 
 export type ComposeKind = 'screenshot' | 'photo' | 'document';
 
@@ -121,4 +121,28 @@ export function composeCopy(state: ComposeState): ComposeCopy {
     save: together ? 'Save as one' : `Save ${label}`,
     notes: true,
   };
+}
+
+// ------------------------------------------------------------ "Add to this save" (M14)
+
+/**
+ * What can be added to a save from its menu: a photo, a PDF, a note or a voice note. A link, an
+ * AI chat and a long recording are saves of their own, as the plan settled.
+ */
+export const ADD_SOURCES: readonly SourceKey[] = ['camera', 'photos', 'files', 'note', 'voice'];
+
+/** The compose sheet's words when what was picked is added to a save. `count` is how many things were picked. */
+export function addCopy(count: number): Omit<ComposeCopy, 'notes'> {
+  return {
+    title: 'Add to this save',
+    placeholder: count <= 1 ? 'What is this, or what is it for?' : 'What are these, or what are they for?',
+    hint: 'Optional. It goes with what you add.',
+    save: count <= 1 ? 'Add' : `Add ${count}`,
+  };
+}
+
+/** What Add sends: each thing picked is a page of the save, and what was written goes with every one. */
+export function addPlan(state: ComposeState): ComposeSave[] {
+  const context = clip(state.context.trim()) || null;
+  return state.attachments.map((entry) => ({ key: entry.key, note: context }));
 }
