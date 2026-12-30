@@ -107,6 +107,11 @@ export type QuickState = {
   sheetAbove: boolean;
   /** A recording or a voice note is running. */
   recording: boolean;
+  /**
+   * "Add to this save" (M14) is under way: the capture sheet or the compose sheet is adding to a
+   * save, including the moment the one hands over to the other. Whatever opened now would be added.
+   */
+  adding: boolean;
   /** Pictures "Save to Scribe" left, waiting to be written about. */
   handovers: number;
 };
@@ -129,14 +134,17 @@ export type QuickAction =
  *   - The compose sheet or the New Area sheet is open.
  *   - A sheet drawn above the capture sheet is open (a reminder being written).
  *   - The capture sheet is inside one of its steps: a note half typed, a link pasted, the camera,
- *     the recorder. Opening compose closes that sheet, and its words would be gone.
+ *     the recorder (with M14's Attach row, or a picker over it). Opening compose closes that
+ *     sheet, and its words would be gone.
+ *   - Something is being added to a save (M14). The picture would be added to it, and nobody
+ *     chose that.
  *
  * The picture is not lost by waiting. It stays in the shared folder and is taken as soon as none
  * of these holds any more, and whenever Scribe next comes forward.
  */
 export function holdsHandover(state: QuickState): boolean {
   if (!state.signedIn) return true;
-  if (state.composeOpen || state.formOpen || state.sheetAbove) return true;
+  if (state.composeOpen || state.formOpen || state.sheetAbove || state.adding) return true;
   return state.sheetOpen && state.step !== 'home';
 }
 
@@ -146,8 +154,9 @@ export function holdsHandover(state: QuickState): boolean {
  *   - Signed out: nothing. The sign-in screen stays, and nothing opens after signing in.
  *   - Something being written (compose, New Area, a reminder): nothing. The link never puts
  *     typed words away, and never opens a sheet under the one on screen.
- *   - The capture sheet is inside a step: nothing, also when a picture was handed over. The
- *     picture waits (see `holdsHandover`).
+ *   - The capture sheet is inside a step, or is open to add to a save (M14): nothing, also when
+ *     a picture was handed over. The picture waits (see `holdsHandover`). A link never joins what
+ *     is being added, and what it opens is a save of its own.
  *   - A picture was handed over: the compose sheet, whatever the mode.
  *   - The capture sheet is open on its sources: go on to the named one.
  *   - A recording is running: `record` and `voice` show it. A link never starts a second one,

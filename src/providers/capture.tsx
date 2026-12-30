@@ -747,15 +747,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const openCompose: CaptureApi['openCompose'] = (attachments, options) => {
+  /** `forAdding`: what the sheet holds is added to the save "Add to this save" is on (M14). */
+  const composeOn = (attachments: readonly ComposeInput[], options: Parameters<CaptureApi['openCompose']>[1], forAdding: boolean) => {
     if (!userId || attachments.length === 0) return;
     // Whatever card is showing is settled, and the capture sheet steps aside for the compose sheet.
     if (review) closeReview(review);
     setBatch(null);
     toast.dismiss();
     setSheet((current) => ({ ...current, open: false }));
-    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options), adding: adding !== null });
+    if (!forAdding) setAdding(null);
+    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options), adding: forAdding });
   };
+  const openCompose: CaptureApi['openCompose'] = (attachments, options) => composeOn(attachments, options, adding !== null);
 
   /**
    * Add on the compose sheet (M14): each thing picked is sent as its own capture, saying which
@@ -800,7 +803,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const saveCompose: CaptureApi['saveCompose'] = (state) => {
     setCompose(null);
     if (!userId || state.attachments.length === 0) return;
-    if (adding) return saveAdded(adding, state);
+    // Only a sheet that was opened to add (M14): a picture handed over is never added to a save.
+    if (adding && compose?.adding) return saveAdded(adding, state);
     const plan = composePlan(state);
     const asOne = plan.mode === 'together';
     const now = Date.now();
@@ -879,6 +883,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // Read from the store as well: a sheet that opened since this was last drawn counts already.
     sheetAbove: sheetAbove || sheetsAbove.any(),
     recording: recorder.activeId() !== null,
+    adding: adding !== null,
     handovers,
   });
 
@@ -894,7 +899,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // over it: with more than twenty pictures handed over, that would replace the first twenty.
     composeAsked.current = true;
     setTimeout(() => (composeAsked.current = false), 2000);
-    openCompose(waiting.inputs, waiting.context ? { context: waiting.context } : undefined);
+    // A save of its own, never an addition to one (M14): `holdsHandover` waited for adding to end.
+    composeOn(waiting.inputs, waiting.context ? { context: waiting.context } : undefined, false);
   };
 
   /** The pictures "Save to Scribe" left become the attachments of a compose sheet. */
@@ -971,7 +977,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (composing) composeAsked.current = false;
   }, [composing]);
-  const holding = holdsHandover({ signedIn: Boolean(userId), sheetOpen: sheet.open, step: sheet.step, composeOpen: composing, formOpen: areaForm !== null, sheetAbove, recording: false, handovers: 0 });
+  const holding = holdsHandover({ signedIn: Boolean(userId), sheetOpen: sheet.open, step: sheet.step, composeOpen: composing, formOpen: areaForm !== null, sheetAbove, recording: false, adding: adding !== null, handovers: 0 });
   useEffect(() => {
     if (!holding) quick.current.look();
   }, [holding]);

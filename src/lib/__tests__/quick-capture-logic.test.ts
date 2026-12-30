@@ -304,10 +304,10 @@ describe('a capture link while something is being added to a save (M14)', () => 
     expect(quickAction({ mode: null }, { ...waiting, adding: false })).toEqual({ kind: 'compose' });
   });
 
-  it('waits through every step of adding: the compose sheet with Add, a note, a voice note, the camera', () => {
+  it('waits through every step of adding: the compose sheet with Add, a note, a voice note (the recorder), the camera', () => {
     const waiting = { ...idle, adding: true, handovers: 1 };
     expect(holdsHandover({ ...waiting, composeOpen: true })).toBe(true);
-    for (const step of ['note', 'voice', 'record', 'camera'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
+    for (const step of ['note', 'record', 'camera'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
     // Adding is over (the sheet closed, or what was picked was added): the picture is taken then.
     expect(holdsHandover({ ...waiting, adding: false })).toBe(false);
   });
