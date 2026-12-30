@@ -563,6 +563,12 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     ['[a][r]\n\n[r]: < javascript:alert(1)>', '[a][r]\n\n[r] : < javascript:alert(1)>'],
     ['[r]: <\tdata:text/html,x >', '[r] : <\tdata:text/html,x >'],
     ['[r]:\n  < vbscript:x>', '[r] :\n  < vbscript:x>'],
+    // A line can end the Windows way, or the old Mac way, and room can be made of other things than spaces.
+    ['[r]:\r\n  javascript:alert(1)', '[r] :\r\n  javascript:alert(1)'],
+    ['[r]:\rjavascript:alert(1)', '[r] :\rjavascript:alert(1)'],
+    ['[r]: \r\n\t< javascript:alert(1)>', '[r] : \r\n\t< javascript:alert(1)>'],
+    ['[r]:\u00a0javascript:alert(1)', '[r] :\u00a0javascript:alert(1)'],
+    ['[r]:\fdata:text/html,x', '[r] :\fdata:text/html,x'],
   ];
   for (const [written, read] of stopped) assertEquals(shown(written), read, written);
   // What a person would follow knowingly is left as it was written.
@@ -582,6 +588,7 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     '[1]: < https://example.com/source>',
     '[two\nwords]: https://example.com/source',
     'list[0]: none, list[1]: #first',
+    '[1]:\r\n  https://example.com/source',
   ]) {
     assertEquals(shown(kept), kept, kept);
   }
