@@ -5,8 +5,10 @@ import UniformTypeIdentifiers
 
 // A shared picture, made ready to send (M15). The app does the same to a photo picked in it
 // (src/lib/image.ts): a JPEG no longer than 2048 pixels, a 256-pixel thumbnail and a 640-pixel
-// copy for triage. Here it is done with ImageIO, which makes the small pictures without ever
-// holding the full one in memory: a share extension is given far less memory than an app.
+// copy for triage. Here it is done with ImageIO, which reads a large photo down to 2048 pixels
+// without ever holding it whole: a share extension is given far less memory than an app. What
+// was shared is decoded once; the two small pictures are made from the 2048-pixel JPEG.
+// Not built or run yet: docs/verify/m15.md has a step with a 48-megapixel photo for this.
 
 struct PreparedPicture {
   /// What the picture is called, with `.jpg`, since that is what it now is.
@@ -87,17 +89,28 @@ enum SharePicture {
   }
 
   private static func convert(_ source: CGImageSource, target: URL, name: String, screenshot: Bool) -> PreparedPicture? {
-    guard CGImageSourceGetCount(source) > 0, let side = longestSide(source) else { return nil }
-    guard let full = scaled(source, to: min(longest, side)), let original = jpeg(full, quality: 0.8), original.count <= maxOriginalBytes else { return nil }
-    guard let small = scaled(source, to: min(thumbEdge, side)), let middle = scaled(source, to: min(triageEdge, side)) else { return nil }
-    // Nearly always well under the server's limits. A picture that is all fine detail is squeezed harder.
-    guard let thumb = fitting(small, quality: 0.7, limit: maxThumbBytes), let triage = fitting(middle, quality: 0.6, limit: maxTriageBytes) else { return nil }
-    do {
-      try original.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    } catch {
-      return nil
+    // Everything ImageIO makes on the way (the decoded pictures, the encoders' buffers) is let go
+    // when this block ends, before the next picture is started: ten photos shared together are
+    // made ready one after another, and what one leaves behind must not add up.
+    return autoreleasepool { () -> PreparedPicture? in
+      guard CGImageSourceGetCount(source) > 0, let side = longestSide(source) else { return nil }
+      // The one time what was shared is decoded. A 48-megapixel photo is read down to 2048 pixels
+      // by ImageIO itself; the extension never holds it whole.
+      guard let full = scaled(source, to: min(longest, side)), let original = jpeg(full, quality: 0.8), original.count <= maxOriginalBytes else { return nil }
+      // The two small pictures are made from that 2048-pixel JPEG, not from what was shared again:
+      // reading a large photo three times is three times the memory, in a process that is given little.
+      guard let smaller = CGImageSourceCreateWithData(original as CFData, nil) else { return nil }
+      let made = max(full.width, full.height)
+      guard let small = scaled(smaller, to: min(thumbEdge, made)), let middle = scaled(smaller, to: min(triageEdge, made)) else { return nil }
+      // Nearly always well under the server's limits. A picture that is all fine detail is squeezed harder.
+      guard let thumb = fitting(small, quality: 0.7, limit: maxThumbBytes), let triage = fitting(middle, quality: 0.6, limit: maxTriageBytes) else { return nil }
+      do {
+        try original.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      } catch {
+        return nil
+      }
+      return PreparedPicture(name: name, screenshot: screenshot, bytes: original.count, width: full.width, height: full.height, thumb: thumb, triage: triage)
     }
-    return PreparedPicture(name: name, screenshot: screenshot, bytes: original.count, width: full.width, height: full.height, thumb: thumb, triage: triage)
   }
 
   /// The longer side of the picture as stored, in pixels.
