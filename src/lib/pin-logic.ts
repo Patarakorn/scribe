@@ -102,3 +102,29 @@ export function tappedPin(event: MarkerReport, chosen: { id: string; lat: number
   const sameSpot = typeof at?.latitude === 'number' && typeof at.longitude === 'number' && Math.abs(at.latitude - chosen.lat) < SAME_SPOT_DEGREES && Math.abs(at.longitude - chosen.lng) < SAME_SPOT_DEGREES;
   return sameSpot ? null : event.id;
 }
+
+export type MapSelects = {
+  selectMarker: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
+  selectAnnotation: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
+};
+
+/** A call to the map that may find no native view yet: expo-maps then rejects (or throws), and there is nothing to do. */
+function quietly(call: () => unknown) {
+  try {
+    const answer = call();
+    if (answer && typeof (answer as Promise<unknown>).catch === 'function') void (answer as Promise<unknown>).catch(() => undefined);
+  } catch {
+    // The map is not drawn yet. It starts with nothing chosen, which is what an early call would ask for.
+  }
+}
+
+/**
+ * Tells the map which place is chosen, or that none is (see `selectPin`). Markers and annotations
+ * share one selection on the map, so clearing either clears it. The maps call this from an effect
+ * that also runs as the map mounts, before its native view exists, so a refusal is swallowed.
+ */
+export function selectOnMap(map: MapSelects | null, id: string | null, style: PinStyle = PIN_STYLE) {
+  if (!map) return;
+  if (id === null) quietly(() => map.selectAnnotation(undefined));
+  else if (style === 'marker') quietly(() => map.selectMarker(id, { moveCamera: false }));
+}

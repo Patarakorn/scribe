@@ -2,7 +2,7 @@
 // native markers, or (the fallback, one constant away) annotations with the emoji as text.
 import { describe, expect, it } from 'vitest';
 
-import { NO_AREA_EMOJI, PIN_STYLE, pinEmojis, pinTint, placeEmoji, singlePins, tappedPin } from '@/lib/pin-logic';
+import { NO_AREA_EMOJI, PIN_STYLE, pinEmojis, pinTint, placeEmoji, selectOnMap, singlePins, tappedPin } from '@/lib/pin-logic';
 
 const AREAS = [
   { id: 'fun', emoji: '🎈', sort: 2, created_at: '2026-01-01T00:00:00Z' },
@@ -147,5 +147,56 @@ describe('a tap on a marker, as the map reports it', () => {
     expect(tappedPin({}, null)).toBeNull();
     expect(tappedPin({ id: 'first' }, SECOND)).toBe('first');
     expect(tappedPin({ id: 'second' }, SECOND)).toBeNull();
+  });
+});
+
+// Found on the Mac (M11 V1): the maps tell the map which pin is chosen in an effect that runs when
+// the map mounts, before its native view exists. expo-maps answers that call with a promise that
+// rejects ("Unable to find the 'AppleMapsViewWrapper' view with tag …"), which nobody caught.
+describe('selectOnMap', () => {
+  const recorder = (answer: () => unknown) => {
+    const calls: string[] = [];
+    const map = {
+      selectMarker: (id?: string, options?: { moveCamera?: boolean }) => {
+        calls.push(`marker ${id} ${options?.moveCamera}`);
+        return answer() as void;
+      },
+      selectAnnotation: (id?: string) => {
+        calls.push(`annotation ${id}`);
+        return answer() as void;
+      },
+    };
+    return { calls, map };
+  };
+
+  it('selects a marker without moving the camera, and clears through the annotations', () => {
+    const { calls, map } = recorder(() => undefined);
+    selectOnMap(map, 'nami', 'marker');
+    selectOnMap(map, null, 'marker');
+    selectOnMap(map, 'nami', 'annotation');
+    expect(calls).toEqual(['marker nami false', 'annotation undefined']);
+  });
+
+  it('does nothing without a map', () => {
+    expect(() => selectOnMap(null, 'nami', 'marker')).not.toThrow();
+  });
+
+  it('swallows a map that is not drawn yet, whether it rejects or throws', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const rejecting = recorder(() => Promise.reject(new Error("Unable to find the 'AppleMapsViewWrapper' view with tag '2106'")));
+      selectOnMap(rejecting.map, null, 'marker');
+      selectOnMap(rejecting.map, 'nami', 'marker');
+      const throwing = recorder(() => {
+        throw new Error('not mounted');
+      });
+      expect(() => selectOnMap(throwing.map, 'nami', 'marker')).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 });

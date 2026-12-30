@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { CLUSTER_PICTURE_MORE, CLUSTER_PICTURES } from '@/components/save/views/pin-pictures';
-import { PIN_STYLE, singlePins } from '@/lib/pin-logic';
+import { type MapSelects, selectOnMap, singlePins } from '@/lib/pin-logic';
 import type { Palette } from '@/lib/tokens';
 import { useTheme } from '@/providers/theme';
 
@@ -88,22 +88,14 @@ export function mapPins({ singles, clusters = [], chosenId, emojiOf, pictures = 
   return { markers: single.markers, annotations: [...clusters.map((cluster) => bubbleAnnotation(cluster, pictures, colors)), ...single.annotations] };
 }
 
-type Selects = {
-  selectMarker: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
-  selectAnnotation: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
-};
-
 /**
  * Tells the map which place is chosen, or that none is. A marker is drawn chosen by the map
  * itself, so a place chosen from the list has to be handed to it; the camera is moved by the
  * caller, to where the place's card leaves room. With none chosen the map's own selection is
  * cleared: without that, a second tap on the same pin says nothing.
  */
-export function selectPin(map: Selects | null, id: string | null) {
-  if (!map) return;
-  // Markers and annotations share one selection on the map, so clearing either clears it.
-  if (id === null) map.selectAnnotation(undefined);
-  else if (PIN_STYLE === 'marker') map.selectMarker(id, { moveCamera: false });
+export function selectPin(map: MapSelects | null, id: string | null) {
+  selectOnMap(map, id);
 }
 
 /** A place's emoji in the list, on a round badge: filled when the place was found, an outline when only its neighbourhood is known. */
