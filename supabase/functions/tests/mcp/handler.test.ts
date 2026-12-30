@@ -546,6 +546,14 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     ['[click][1]\n\n[1]: javascript:alert(1)', '[click][1]\n\n[1] : javascript:alert(1)'],
     ['  [evil]:   data:text/html;base64,PHNjcmlwdD4=', '  [evil] :   data:text/html;base64,PHNjcmlwdD4='],
     ['![pixel](javascript:alert(1))', '[pixel] (javascript:alert(1))'],
+    // Each link is judged by itself: an unfinished one in front does not cover for the next.
+    ['see ](https://ok.example and then [x](javascript:alert(1))', 'see ](https://ok.example and then [x] (javascript:alert(1))'],
+    ['[a](https://ok.example [b](data:text/html,x) [c](vbscript:x)', '[a](https://ok.example [b] (data:text/html,x) [c] (vbscript:x)'],
+    ['[x](\n  javascript:alert(1))', '[x] (\n  javascript:alert(1))'],
+    // A link's address can be given on a line of its own, also inside a quote or a list.
+    ['[go][r]\n\n> [r]: javascript:alert(1)', '[go][r]\n\n> [r] : javascript:alert(1)'],
+    ['- [r]: data:text/html,x', '- [r] : data:text/html,x'],
+    ['[r]:\n   javascript:alert(1)', '[r] :\n   javascript:alert(1)'],
   ];
   for (const [written, read] of stopped) assertEquals(shown(written), read, written);
   // What a person would follow knowingly is left as it was written.
@@ -560,6 +568,8 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     '[1]: https://example.com/source',
     'Note: buy milk (2 cartons). See a] (b).',
     'Ratio 3:1 [as measured] (twice)',
+    '[Speaker 1]: hello there',
+    '> [1]: https://example.com/source "Title"',
   ]) {
     assertEquals(shown(kept), kept, kept);
   }
