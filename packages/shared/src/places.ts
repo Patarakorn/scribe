@@ -53,6 +53,22 @@ export function samePlace(a: Named, b: Named): boolean {
   return name !== '' && name === placeNameKey(b.name) && placeWhereKey(a) === placeWhereKey(b);
 }
 
+/** Both name a city, and not the same one. A place that names none could be in either. */
+export function citiesDiffer(a: { city?: string | null }, b: { city?: string | null }): boolean {
+  const [one, two] = [tidy(a.city ?? ''), tidy(b.city ?? '')];
+  return one !== '' && two !== '' && one !== two;
+}
+
+/**
+ * Two saved rows are the same real place without the model having said so: the same name in the
+ * same neighbourhood (or city, when no neighbourhood is named), and not in two different cities.
+ * A name with neither a neighbourhood nor a city is not enough to go by: a chain has one name
+ * everywhere.
+ */
+export function sameSavedPlace(a: Named, b: Named): boolean {
+  return samePlace(a, b) && placeWhereKey(a) !== '' && !citiesDiffer(a, b);
+}
+
 /** "p1: Ember & Oak Steakhouse · Thonglor · Bangkok", one line for each place. */
 export function knownPlaceLines(places: readonly Pick<KnownPlace, 'name' | 'neighborhood' | 'city'>[]): string {
   const clean = (text: string | null) => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -129,12 +145,17 @@ export function knownPlaces(rows: readonly StoredPlace[], options: { itemId: str
 
 /** Two located rows of one name further apart than this are two places (a chain, a namesake). */
 const TOO_FAR_KM = 100;
+/** Rows that name neither a neighbourhood nor a city are one place only when they are pinned this close. */
+const SAME_SPOT_KM = 1;
 
 function apartKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const rad = (degrees: number) => (degrees * Math.PI) / 180;
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+/** A row as the clean-up shows it to a person, before anything is written. */
+export type MergeRow = { id: string; item_id: string; merge_id: string; name: string; neighborhood: string | null; city: string | null; location: PlaceLocation | null };
 
 export type PlaceMerge = {
   /** The name and the place the rows share, as they are compared. */
@@ -144,49 +165,87 @@ export type PlaceMerge = {
   merge_id: string;
   /** Every row of the place, first written first. */
   ids: string[];
+  /** The same rows as they are now, for the dry run. */
+  rows: MergeRow[];
   /** Where the place is afterwards, when any row was located. */
   location: PlaceLocation | null;
   /** What to write, row by row. A row that is already right is not listed. */
   changes: { id: string; patch: Record<string, unknown> }[];
 };
 
+const shown = (row: StoredPlace): MergeRow => ({ id: row.id, item_id: row.item_id, merge_id: row.merge_id, name: row.name, neighborhood: row.neighborhood ?? null, city: row.city ?? null, location: positionOf(row) });
+
+/** Two rows that could not be one place whatever else is true: two cities, or pins far from each other. */
+function cannotBeOne(a: StoredPlace, b: StoredPlace): boolean {
+  if (citiesDiffer(a, b)) return true;
+  const [here, there] = [positionOf(a), positionOf(b)];
+  return Boolean(here && there && apartKm(here, there) > TOO_FAR_KM);
+}
+
+/** Two rows the clean-up takes for one place. */
+function isOne(a: StoredPlace, b: StoredPlace): boolean {
+  if (cannotBeOne(a, b)) return false;
+  if (sameSavedPlace(a, b)) return true;
+  // Neither says where it is in words: only two pins at the same spot are one place.
+  if (!samePlace(a, b)) return false;
+  const [here, there] = [positionOf(a), positionOf(b)];
+  return Boolean(here && there && apartKm(here, there) <= SAME_SPOT_KM);
+}
+
 /**
- * What the one-off clean-up does for one person's places: rows with the same tidied name and
+ * The person's places as the clean-up leaves them: every row with its real place, first written
+ * first. Rows that share a merge_id are one place already and are never taken apart; two places
+ * become one when a row of each is the same place and no two of their rows rule it out.
+ */
+function realPlacesOf(rows: readonly StoredPlace[]): StoredPlace[][] {
+  const byMerge = new Map<string, StoredPlace[]>();
+  for (const row of oldestFirst(there(rows))) byMerge.set(row.merge_id, [...(byMerge.get(row.merge_id) ?? []), row]);
+  let places = [...byMerge.values()];
+  // Joining two places can make a third one joinable, so it is done until nothing joins.
+  for (;;) {
+    const next: StoredPlace[][] = [];
+    for (const place of places) {
+      const home = next.find((other) => other.some((a) => place.some((b) => isOne(a, b))) && !other.some((a) => place.some((b) => cannotBeOne(a, b))));
+      if (home) home.push(...place);
+      else next.push([...place]);
+    }
+    if (next.length === places.length) return next.map((place) => oldestFirst(place));
+    places = next;
+  }
+}
+
+/**
+ * What the one-off clean-up does for one person's places: places with the same tidied name and
  * neighbourhood become one real place and take one position. Rows the person removed are left
  * alone, and so are rows that are one place already. Running it on its own result plans nothing.
  */
 export function mergePlan(rows: readonly StoredPlace[]): PlaceMerge[] {
-  const buckets = new Map<string, StoredPlace[]>();
-  for (const row of oldestFirst(there(rows))) {
-    const name = placeNameKey(row.name);
-    if (!name) continue;
-    const key = `${name}\n${placeWhereKey(row)}`;
-    buckets.set(key, [...(buckets.get(key) ?? []), row]);
-  }
   const plan: PlaceMerge[] = [];
-  for (const bucket of buckets.values()) {
-    // Within one name and neighbourhood, located rows far from each other are different places.
-    const groups: StoredPlace[][] = [];
-    for (const row of bucket) {
-      const at = positionOf(row);
-      const home = groups.find((group) => !at || group.every((other) => apartKm(at, positionOf(other) ?? at) <= TOO_FAR_KM));
-      if (home) home.push(row);
-      else groups.push([row]);
+  for (const group of realPlacesOf(rows)) {
+    if (new Set(group.map((row) => row.merge_id)).size < 2) continue;
+    const lead = leadRow(group);
+    const location = placeLocation(group);
+    const changes: PlaceMerge['changes'] = [];
+    for (const row of group) {
+      const patch: Record<string, unknown> = {};
+      if (row.merge_id !== lead.merge_id) patch.merge_id = lead.merge_id;
+      // One place has one position. A row the person placed themselves is never moved.
+      if (location && !row.user_edited && (row.lat !== location.lat || row.lng !== location.lng || row.geocode_status !== location.geocode_status)) Object.assign(patch, location);
+      if (Object.keys(patch).length > 0) changes.push({ id: row.id, patch });
     }
-    for (const group of groups) {
-      if (new Set(group.map((row) => row.merge_id)).size < 2) continue;
-      const lead = leadRow(group);
-      const location = placeLocation(group);
-      const changes: PlaceMerge['changes'] = [];
-      for (const row of group) {
-        const patch: Record<string, unknown> = {};
-        if (row.merge_id !== lead.merge_id) patch.merge_id = lead.merge_id;
-        // One place has one position. A row the person placed themselves is never moved.
-        if (location && !row.user_edited && (row.lat !== location.lat || row.lng !== location.lng || row.geocode_status !== location.geocode_status)) Object.assign(patch, location);
-        if (Object.keys(patch).length > 0) changes.push({ id: row.id, patch });
-      }
-      plan.push({ name: lead.name, where: placeWhereKey(lead), merge_id: lead.merge_id, ids: group.map((row) => row.id), location, changes });
-    }
+    plan.push({ name: lead.name, where: placeWhereKey(lead), merge_id: lead.merge_id, ids: group.map((row) => row.id), rows: group.map(shown), location, changes });
   }
   return plan;
+}
+
+/**
+ * The names the clean-up leaves as more than one place, each with its places: for a person to
+ * check that they are different places, and to see what it did not join.
+ */
+export function placesKeptApart(rows: readonly StoredPlace[]): { name: string; places: MergeRow[][] }[] {
+  const byName = new Map<string, StoredPlace[][]>();
+  for (const place of realPlacesOf(rows)) {
+    for (const name of new Set(place.map((row) => placeNameKey(row.name)).filter(Boolean))) byName.set(name, [...(byName.get(name) ?? []), place]);
+  }
+  return [...byName.values()].filter((places) => places.length > 1).map((places) => ({ name: leadRow(places[0]!).name, places: places.map((place) => place.map(shown)) }));
 }

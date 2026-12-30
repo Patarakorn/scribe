@@ -116,7 +116,9 @@ export function useLocatePlaces(userId: string | undefined, places: readonly Sav
 
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
 
-const remindersKey = (itemId: string) => ['place-reminders', itemId] as const;
+/** A save's reminders, as a place's card reads them. */
+export const placeRemindersKey = (itemId: string) => ['place-reminders', itemId] as const;
+const remindersKey = placeRemindersKey;
 
 /** A save's reminders: the ones "Remind me" looks at, without the save's page being open. */
 async function fetchReminders(itemId: string): Promise<SaveReminder[]> {

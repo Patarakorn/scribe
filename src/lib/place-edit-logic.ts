@@ -29,6 +29,35 @@ export function movePatch(at: { lat: number; lng: number }): { lat: number; lng:
   return fine ? { lat: at.lat, lng: at.lng, geocode_status: 'found', user_edited: true } : null;
 }
 
+// ---------------------------------------------------------------- a renamed place's reminder
+
+/** The title "Remind me" gives a place's reminder, and looks for afterwards (`placeReminder` in save-logic). */
+const goTo = (name: string) => `Go to ${name}`;
+
+/**
+ * What a rename means for the reminders "Remind me" made for the place: they are found by their
+ * title, so they take the new name. `rows` are the place's rows as they were (one for each save,
+ * and not all need have the same name); the reminders to retitle are the open ones made by hand
+ * on those saves under any of those names. Null when there is nothing to retitle.
+ */
+export function reminderRenames(rows: readonly { item_id: string; name: string }[], name: string): { itemIds: string[]; from: string[]; to: string } | null {
+  const clean = cleanPlaceName(name);
+  if (!clean || rows.length === 0) return null;
+  const to = goTo(clean);
+  const from = [...new Set(rows.map((row) => goTo(row.name)))].filter((title) => title !== to);
+  return from.length > 0 ? { itemIds: [...new Set(rows.map((row) => row.item_id))], from, to } : null;
+}
+
+// ---------------------------------------------------------------- the open pages that show a place
+
+/**
+ * The saves whose pages the app holds and that show the place: an edit made on one save's map
+ * has to reach the pages of the place's other saves too. `pages` are the cached pages, by save.
+ */
+export function savesHolding(pages: readonly (readonly [string, { places: readonly Pick<MapPlace, 'id' | 'merge_id'>[] } | null | undefined])[], mergeId: string): string[] {
+  return pages.filter(([, page]) => page?.places.some((place) => mergeKey(place) === mergeId)).map(([itemId]) => itemId);
+}
+
 // ---------------------------------------------------------------- "Move pin": looking for the right spot
 
 type Spot = { lat: number | null; lng: number | null };

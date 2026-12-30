@@ -13,7 +13,7 @@ import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
 import { saveKey } from '@/lib/library';
 import { fitCamera, focusCamera, lostPlaces, pinsOf, type Pin } from '@/lib/map-logic';
-import { placeEmoji } from '@/lib/pin-logic';
+import { placeEmoji, tappedPin } from '@/lib/pin-logic';
 import { locateItemPlaces } from '@/lib/place-resolver';
 import { usePlaces } from '@/lib/places';
 import { mergeKey, saveHeading, shownPlaces } from '@/lib/places-logic';
@@ -140,9 +140,11 @@ export function MapView({ detail, onPlayAt }: { detail: SaveDetail; onPlayAt: (s
           {...mapPins({ singles: pins, chosenId, emojiOf: () => emoji, colors })}
           uiSettings={{ compassEnabled: false, myLocationButtonEnabled: false, scaleBarEnabled: false, togglePitchEnabled: false }}
           properties={{ selectionEnabled: false }}
-          // The map also reports a marker it was told to select, which is not a tap.
+          // The map also reports a marker it was told to select, which is not a tap, and names the
+          // first marker at that spot: two places of one neighbourhood share it (`tappedPin`).
           onMarkerClick={(event) => {
-            if (event.id && event.id !== chosenId) choose(event.id);
+            const id = tappedPin(event, chosen);
+            if (id) choose(id);
           }}
           onAnnotationClick={(event) => {
             if (event.id) choose(event.id);

@@ -82,3 +82,23 @@ export function singlePins(
   const chosen = pins.find((pin) => pin.id === chosenId);
   return { markers: [], annotations: [...pins.filter((pin) => pin.id !== chosenId).map((pin) => drawn(pin, false)), ...(chosen ? [drawn(chosen, true)] : [])] };
 }
+
+export type MarkerReport = { id?: string; coordinates?: { latitude?: number; longitude?: number } };
+/** Closer than this, two coordinates are the same spot to the map (about a centimetre). */
+const SAME_SPOT_DEGREES = 1e-7;
+
+/**
+ * The place a tap on a marker chooses, or null when there is nothing to do. The map reports its
+ * selection as a tap: also a selection Scribe made itself for a place chosen from the list
+ * (`selectPin`), and it names the first marker it finds at that spot. Places known only by one
+ * neighbourhood share their coordinates, so that first marker may be another place. A report from
+ * the spot of the place already chosen is therefore never a new choice.
+ */
+export function tappedPin(event: MarkerReport, chosen: { id: string; lat: number; lng: number } | null): string | null {
+  if (!event.id) return null;
+  if (!chosen) return event.id;
+  if (event.id === chosen.id) return null;
+  const at = event.coordinates;
+  const sameSpot = typeof at?.latitude === 'number' && typeof at.longitude === 'number' && Math.abs(at.latitude - chosen.lat) < SAME_SPOT_DEGREES && Math.abs(at.longitude - chosen.lng) < SAME_SPOT_DEGREES;
+  return sameSpot ? null : event.id;
+}

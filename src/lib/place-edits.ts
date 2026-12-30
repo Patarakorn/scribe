@@ -1,9 +1,10 @@
 import { refetchLibrary, saveKey } from '@/lib/library';
 import type { MapPlace } from '@/lib/map-logic';
-import { editPlaces, movePatch, removePatch, renamePatch, restorePatch, type PlaceEdit } from '@/lib/place-edit-logic';
-import { placesKey } from '@/lib/places';
+import { editPlaces, movePatch, reminderRenames, removePatch, renamePatch, restorePatch, savesHolding, type PlaceEdit } from '@/lib/place-edit-logic';
+import { placeRemindersKey, placesKey } from '@/lib/places';
 import { mergeKey, type SavedPlace } from '@/lib/places-logic';
 import { queryClient } from '@/lib/query';
+import { refetchReminders } from '@/lib/reminders';
 import type { SaveDetail } from '@/lib/save-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -22,8 +23,17 @@ export const placeTarget = (place: { id: string; merge_id?: string | null; item_
 
 const rowsOf = (userId: string, mergeId: string): SavedPlace[] => (queryClient.getQueryData<readonly SavedPlace[]>(placesKey(userId)) ?? []).filter((place) => mergeKey(place) === mergeId);
 
-/** The target with every save the app knows the place came from: a save's own map knows only itself. */
-const whole = (userId: string, target: PlaceTarget): PlaceTarget => ({ mergeId: target.mergeId, itemIds: [...new Set([...target.itemIds, ...rowsOf(userId, target.mergeId).map((row) => row.item_id)])] });
+/** Every save page the app holds (`saveKey`), by save. */
+const pages = () => queryClient.getQueriesData<SaveDetail | null>({ queryKey: ['save'] }).map(([key, detail]) => [String(key[1]), detail] as const);
+
+/**
+ * The target with every save the app knows the place came from. A save's own map knows only
+ * itself, and the list of all places may never have been read, so the open pages are asked too.
+ */
+const whole = (userId: string, target: PlaceTarget): PlaceTarget => ({
+  mergeId: target.mergeId,
+  itemIds: [...new Set([...target.itemIds, ...rowsOf(userId, target.mergeId).map((row) => row.item_id), ...savesHolding(pages(), target.mergeId)])],
+});
 
 /** The lists the app holds: every saved place, and the places of each opened save. */
 function show(userId: string, target: PlaceTarget, edit: PlaceEdit): () => void {
@@ -45,14 +55,18 @@ function show(userId: string, target: PlaceTarget, edit: PlaceEdit): () => void 
 /** What the server now holds is read again: the maps, the saves' own pages, and which Areas offer a map. */
 function reread(userId: string, target: PlaceTarget, library: boolean) {
   void queryClient.invalidateQueries({ queryKey: placesKey(userId) });
-  for (const itemId of target.itemIds) void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+  const known = new Set(target.itemIds);
+  // The place's saves, and any other page that shows places: one read before the place was
+  // joined to this one does not know it holds it. A page that is not open reads again when it is.
+  void queryClient.invalidateQueries({ queryKey: ['save'], predicate: (query) => known.has(String(query.queryKey[1])) || ((query.state.data as SaveDetail | null | undefined)?.places.length ?? 0) > 0 });
   if (library) void refetchLibrary(userId);
 }
 
-async function write(userId: string, given: PlaceTarget, edit: PlaceEdit, patch: Record<string, unknown> | null): Promise<boolean> {
+async function write(userId: string, given: PlaceTarget, edit: PlaceEdit, patch: Record<string, unknown> | null, first?: () => Promise<void>): Promise<boolean> {
   if (!patch) return false;
   const target = whole(userId, given);
   const back = show(userId, target, edit);
+  await first?.();
   const sent = await supabase.from('places').update(patch).eq('merge_id', target.mergeId).is('removed_at', null);
   if (sent.error) {
     back();
@@ -62,8 +76,32 @@ async function write(userId: string, given: PlaceTarget, edit: PlaceEdit, patch:
   return true;
 }
 
-/** "Rename": false when the name is empty or the server refused. */
-export const renamePlace = (userId: string, target: PlaceTarget, name: string): Promise<boolean> => write(userId, target, { kind: 'rename', name }, renamePatch(name));
+/**
+ * "Rename": false when the name is empty or the server refused. The reminders "Remind me" made
+ * for the place are found by its name ("Go to …"), so the open ones take the new name with it.
+ */
+export async function renamePlace(userId: string, target: PlaceTarget, name: string): Promise<boolean> {
+  // The names the place goes by now, one for each save, read before they change.
+  let before: { item_id: string; name: string }[] = [];
+  const ok = await write(userId, target, { kind: 'rename', name }, renamePatch(name), async () => {
+    const { data } = await supabase.from('places').select('item_id,name').eq('merge_id', target.mergeId).is('removed_at', null).limit(200);
+    before = (data ?? []) as { item_id: string; name: string }[];
+  });
+  const change = ok ? reminderRenames(before, name) : null;
+  if (!change) return ok;
+  // One title at a time: a name may hold any character, and a list of them is not safe to send as one filter.
+  const sent = await Promise.all(
+    change.from.map((title) => supabase.from('reminders').update({ title: change.to }).in('source_item_id', change.itemIds).eq('created_via', 'manual').eq('status', 'open').eq('title', title).is('deleted_at', null)),
+  );
+  if (sent.some((result) => !result.error)) {
+    for (const itemId of change.itemIds) {
+      void queryClient.invalidateQueries({ queryKey: placeRemindersKey(itemId) });
+      void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+    }
+    void refetchReminders(userId);
+  }
+  return ok;
+}
 
 /** "Move pin": the place is where the person says it is. */
 export const movePlace = (userId: string, target: PlaceTarget, at: { lat: number; lng: number }): Promise<boolean> => write(userId, target, { kind: 'move', ...at }, movePatch(at));

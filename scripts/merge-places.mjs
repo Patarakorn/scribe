@@ -1,9 +1,15 @@
 // The one-off clean-up after M11: joins saved places that are the same real place but were
-// written before places were matched across saves. Rows with the same name and neighbourhood
-// (compared without case, accents or punctuation, with "&" read as "and") get one merge_id and
-// one position, per person. A shorter or longer name ("Ember & Oak", "Ember & Oak Steakhouse") is
-// not the same name to this script: rename one in the app and run it again. A place the person renamed or moved keeps what they gave it; removed
-// places are left alone; places with one name in two parts of the world stay apart.
+// written before places were matched across saves, per person.
+//
+// What it takes for one place:
+//   - rows that already share a merge_id (the model joined them): never taken apart, moved whole;
+//   - rows with the same name and the same neighbourhood (or city, when no neighbourhood is
+//     named), compared without case, accents or punctuation, with "&" read as "and";
+//   - rows that name neither, only when both are pinned within 1 km of each other.
+// What it never joins: rows that name two different cities, pins more than 100 km apart, and a
+// row with no pin and neither neighbourhood nor city. A shorter or longer name ("Ember & Oak",
+// "Ember & Oak Steakhouse") is not the same name: rename one in the app and run it again.
+// A place the person renamed or moved keeps what they gave it; removed places are left alone.
 //
 //   node scripts/merge-places.mjs                    says what it would merge on the LOCAL stack. Writes nothing.
 //   node scripts/merge-places.mjs --write            merges on the local stack
@@ -13,9 +19,15 @@
 //
 // Without --hosted it refuses any address that is not this machine. With --hosted it needs --user
 // (one person at a time), reads the project's secret key from the Supabase CLI in memory, as
-// scripts/make-acceptance-account.mjs does, and never prints or stores it. Run it without --write
-// first and read what it prints. Running it twice changes nothing the second time.
-// Place names are printed: they are the person's own data, so keep the output to yourself.
+// scripts/make-acceptance-account.mjs does, and never prints or stores it.
+//
+// A merge cannot be undone in the app. Run it without --write first and READ what it prints:
+// under each place, every row that would become it ("stays" keeps its merge_id, "joins" takes the
+// place's), with its name, neighbourhood, city, where it is pinned, how far its pin would move,
+// and the save it came from. A row that "moves" many km, or a save that is about somewhere else,
+// is a wrong merge: rename that place in the app first, then run again. "Same name, kept apart"
+// lists what it will not join. Running it twice changes nothing the second time.
+// Place names and save titles are printed: they are the person's own data, so keep the output to yourself.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -75,15 +87,14 @@ const { mergePlaces } = await bundleWorker('merge-places.ts');
 const done = await mergePlaces({ ...project, userId, write });
 
 const where = hosted ? 'the hosted project' : 'the local stack';
-const at = (location) => (location ? `${location.geocode_status} at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}` : 'not on the map yet');
 let places = 0;
 let rows = 0;
 for (const person of done) {
   console.log(`person ${person.userId}`);
+  for (const line of person.lines) console.log(line);
   for (const merge of person.merges) {
     places += 1;
     rows += merge.changes.length;
-    console.log(`  ${merge.name}${merge.where ? ` (${merge.where})` : ''}: ${merge.ids.length} rows become one place, ${at(merge.location)}; ${merge.changes.length} ${merge.changes.length === 1 ? 'row' : 'rows'} to change`);
   }
 }
 if (places === 0) console.log(`Nothing to merge on ${where}.`);

@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 
 import { findArea, nearestTo, sameName, searchQueries, type NearPlaces } from '@/lib/map-logic';
-import { locateOnce, type LocateStore, type TwinRow, type WaitingPlace } from '@/lib/place-locate-logic';
+import { locateOnce, lookAgain, type LocateStore, type TwinRow, type WaitingPlace } from '@/lib/place-locate-logic';
 import { supabase } from '@/lib/supabase';
 
 import { searchPlaces } from '../../modules/place-search/src/PlaceSearch';
@@ -73,6 +73,12 @@ const table: LocateStore = {
     if (others) await supabase.from('places').update(patch).eq('merge_id', place.merge_id).eq('geocode_status', 'pending').is('removed_at', null);
     return true;
   },
+  async better(place, patch) {
+    const own = await supabase.from('places').update(patch).eq('id', place.id);
+    if (own.error) return false;
+    await supabase.from('places').update(patch).eq('merge_id', place.merge_id).neq('id', place.id).eq('geocode_status', 'approximate').eq('user_edited', false).is('removed_at', null);
+    return true;
+  },
 };
 
 const byItem = new Map<string, Promise<number>>();
@@ -129,8 +135,9 @@ export function locateItemPlaces(itemId: string, resolver: PlaceResolver = mapsR
       const others = known.filter((at) => at.id !== lone.id);
       if (others.length >= 2) {
         region = null;
-        const again = await resolver.resolve(lone, await nearOf(others)).catch(() => null);
-        if (again) await table.keep(lone, { lat: again.lat, lng: again.lng, geocode_status: again.status }, false);
+        const near = await nearOf(others);
+        // To every row of the place, as the first guess went (M11): one place, one position.
+        await lookAgain(lone, table, () => resolver.resolve(lone, near));
       }
     }
     return placed;

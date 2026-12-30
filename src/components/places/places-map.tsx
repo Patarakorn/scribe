@@ -15,7 +15,7 @@ import { haptic } from '@/lib/haptics';
 import type { AreaRow, ItemRow } from '@/lib/library-logic';
 import { focusCamera, type Camera } from '@/lib/map-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
-import { NO_AREA_EMOJI, pinEmojis } from '@/lib/pin-logic';
+import { NO_AREA_EMOJI, pinEmojis, tappedPin } from '@/lib/pin-logic';
 import { toggleSavedPlaceReminder, usePlaceReminder } from '@/lib/places';
 import { canZoomOut, clusterCamera, clusterPins, nearCamera, placesCamera, saveHeading, spanAt, zoomOutCamera, type At, type PlacePin, type PlacesSheet as SheetModel } from '@/lib/places-logic';
 import { useOpenSave } from '@/lib/routes';
@@ -202,9 +202,11 @@ export function PlacesMap({ testID, sheet, saves, areas, links, areaId = null, l
           uiSettings={{ compassEnabled: false, myLocationButtonEnabled: false, scaleBarEnabled: false, togglePitchEnabled: false }}
           properties={{ selectionEnabled: false, isMyLocationEnabled: showsMe }}
           // A place that stands alone is a marker, a bubble an annotation. The map also reports a
-          // marker it was told to select, which is not a tap.
+          // marker it was told to select, which is not a tap, and names the first marker at that
+          // spot, which may be another place (`tappedPin`).
           onMarkerClick={(event) => {
-            if (event.id && event.id !== chosenId) tapped(event.id);
+            const id = tappedPin(event, chosen);
+            if (id) tapped(id);
           }}
           onAnnotationClick={(event) => {
             if (event.id) tapped(event.id);
