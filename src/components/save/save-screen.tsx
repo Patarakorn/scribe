@@ -27,6 +27,7 @@ import { useAsk } from '@/providers/ask';
 import { SaveMenu } from '@/components/save/save-menu';
 import { Viewer } from '@/components/save/viewer';
 import { DeckView } from '@/components/save/views/deck';
+import { LectureSlides } from '@/components/save/views/lecture-slides';
 import { EVENT_SIDE, EventView } from '@/components/save/views/event';
 import { LIST_SIDE, ListView } from '@/components/save/views/list';
 import { MapView } from '@/components/save/views/map';
@@ -43,7 +44,7 @@ import { dismissKeyboard } from '@/lib/keyboard';
 import { canEdit, canStartRewrite, contextToast, draftEdits, fittingDrafts, typedInto, type Drafts } from '@/lib/edit-logic';
 import { rewriteContext, rewriteFromOriginal, saveEdits, saveHeadline, setSaveView, useSave } from '@/lib/save';
 import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, shareMessage, shownView, type MenuId, type ViewChange } from '@/lib/save-bar-logic';
-import { availableViews, deckOf, eventOf, followOf, SAVE_VIEWS, threadOf, transcriptOf, type SaveDetail, type SaveView } from '@/lib/save-logic';
+import { availableViews, deckOf, eventOf, followOf, lectureSlidesOf, SAVE_VIEWS, threadOf, transcriptOf, type SaveDetail, type SaveView } from '@/lib/save-logic';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -138,6 +139,11 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   const transcript = transcriptOf(detail);
   const follow = followOf(detail);
   const deck = deckOf(detail);
+  /** A lecture recorded with its slides (M14): the Slides tab shows that deck, with what was said on each slide. */
+  const lecture = lectureSlidesOf(detail);
+  /** A moment asked for from a slide (it opens the transcript there), and a slide asked for from the transcript. */
+  const [moment, setMoment] = useState<number | null>(null);
+  const [slideAt, setSlideAt] = useState<number | null>(null);
   const page = useRef<KeyboardAwareScrollViewRef>(null);
   const originalY = useRef<number | null>(null);
   /** A moment asked for from another view or by the way in: played once the article and its Original are on screen. */
@@ -145,7 +151,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   /** A plain photo starts at the top of the screen, under the bar. */
   const padded = shown !== 'media_only';
   /** The transcript, the map and the deck draw their own page and their own edges. */
-  const ownPage = (shown === 'transcript' && transcript !== null) || shown === 'map' || (shown === 'deck' && deck !== null);
+  const ownPage = (shown === 'transcript' && transcript !== null) || shown === 'map' || (shown === 'deck' && (deck !== null || lecture !== null));
   const hasVideo = item.type === 'reel' || item.type === 'video';
   /** Carries out a change of view: what is on screen for this visit, and what, if anything, is stored. */
   const applyView = ({ override: next, write }: ViewChange) => {
@@ -371,9 +377,37 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
       {shown === 'map' ? (
         <MapView detail={detail} onPlayAt={jump} />
       ) : shown === 'transcript' && transcript ? (
-        <TranscriptView detail={detail} data={transcript} areas={areas} onScroll={onScroll} onOpenAttached={openSource} />
+        <TranscriptView
+          detail={detail}
+          data={transcript}
+          areas={areas}
+          onScroll={onScroll}
+          onOpenAttached={openSource}
+          openAt={moment}
+          onOpenSlide={
+            lecture
+              ? (slide) => {
+                  setMoment(null);
+                  setSlideAt(slide);
+                  flip('deck');
+                }
+              : undefined
+          }
+        />
       ) : shown === 'deck' && deck ? (
         <DeckView detail={detail} data={deck} areas={areas} />
+      ) : shown === 'deck' && lecture ? (
+        <LectureSlides
+          detail={detail}
+          slides={lecture}
+          areas={areas}
+          startAt={slideAt}
+          onMoment={(seconds) => {
+            setSlideAt(null);
+            setMoment(seconds);
+            flip('transcript');
+          }}
+        />
       ) : (
         <KeyboardAwareScrollView
           key={shown}
@@ -414,7 +448,13 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
       <GlassBar
         tabs={tabs}
         scrolls={scrolls}
-        onTab={(view) => (view === shown ? undefined : flip(view))}
+        onTab={(view) => {
+          if (view === shown) return;
+          // A tab opens a view at its top, not at a moment or a slide asked for earlier.
+          setMoment(null);
+          setSlideAt(null);
+          flip(view);
+        }}
         onShare={share}
         onAsk={() => {
           ask.store.askAbout(chipsFor({ item: { id: item.id, title: item.title ?? '' } }));

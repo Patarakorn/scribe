@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, 
 import { AppState } from 'react-native';
 
 import { adds } from '@/lib/adds';
-import { addedMessage, addingMessage, attachAdd, failedAddMessage, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addedMessage, addingMessage, attachAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
@@ -380,12 +380,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
     // A voice note that was being added leaves its journal when Scribe has it: its request is due then.
     const offJournals = journals.onChange(() => adds.flush());
+    const edited = editedAdds.current;
     return () => {
       offJournals();
       outbox.close();
       together.close();
       adds.close();
-      editedAdds.current.clear();
+      edited.clear();
       setAdding(null);
       setBecoming([]);
       setEntries([]);

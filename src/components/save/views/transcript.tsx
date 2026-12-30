@@ -151,6 +151,29 @@ function GapRow({ row }: { row: TranscriptRow }) {
   );
 }
 
+/** Where a slide came up, in a lecture with slides (M14). A tap opens the slides at that one. */
+function SlideMark({ row, onOpen }: { row: TranscriptRow; onOpen?: (slide: number) => void }) {
+  const { colors } = useTheme();
+  const slide = row.slide ?? 0;
+  return (
+    <Press
+      onPress={() => onOpen?.(slide)}
+      disabled={!onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={row.text}
+      accessibilityHint="Opens the slides"
+      testID={`transcript-slide-${slide}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 28 }}>
+      <View style={{ width: 50 }} />
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon name="slides" small color={colors.t3} />
+        <Text style={[tabular, { fontSize: 12.5, fontWeight: '600', color: colors.t3 }]}>{row.text}</Text>
+        <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+      </View>
+    </Press>
+  );
+}
+
 type TranscriptViewProps = {
   detail: SaveDetail;
   data: TranscriptData;
@@ -158,6 +181,10 @@ type TranscriptViewProps = {
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   /** Opens something that was added to the recording (M14). */
   onOpenAttached?: (itemId: string) => void;
+  /** Opens the slides of a lecture at one slide (M14). */
+  onOpenSlide?: (slide: number) => void;
+  /** A moment asked for from the slides: its line is brought into view once the lines are laid out. */
+  openAt?: number | null;
 };
 
 /**
@@ -165,7 +192,7 @@ type TranscriptViewProps = {
  * with its time. The search bar finds words in it; a chapter or a time plays the video from there,
  * in the site's own player under the search bar.
  */
-export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached }: TranscriptViewProps) {
+export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, onOpenSlide, openAt = null }: TranscriptViewProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const screen = useWindowDimensions();
@@ -174,7 +201,7 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached }
   const toast = useToast();
   const editing = useEditing().on;
   const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
-  const rowsShown = useMemo(() => transcriptRows(lines, detail.notes, data.attached), [lines, detail.notes, data.attached]);
+  const rowsShown = useMemo(() => transcriptRows(lines, detail.notes, data.attached, data.slides?.spans), [lines, detail.notes, data.attached, data.slides]);
   const later = addedLater(data.attached, lines.length);
   const openAttached = (itemId: string) => onOpenAttached?.(itemId);
 
@@ -264,8 +291,14 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached }
   const length = playback.duration;
   const share = length ? Math.min(100, Math.max(0, (playback.current / length) * 100)) : 0;
   const picture = savePicture(detail);
+  /** The line a moment asked for from the slides is on; -1 once it has been shown, or when none was asked for. */
+  const wanted = useRef(openAt === null ? -1 : chapterLine(lines, openAt));
   const place = (index: number, y: number) => {
     rows.current[index] = y;
+    if (index !== wanted.current) return;
+    wanted.current = -1;
+    // A frame later, so the blocks above the lines have said where they are too.
+    requestAnimationFrame(() => reveal(index));
   };
 
   return (
@@ -352,7 +385,9 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached }
                     <GapRow key={row.key} row={row} />
                   ) : row.kind === 'attached' && row.attached ? (
                     <AttachedRow key={row.key} text={row.text} attached={row.attached} timed onTime={playAt} onOpen={openAttached} />
-                  ) : (
+                  ) : row.kind === 'slide' ? (
+                    <SlideMark key={row.key} row={row} onOpen={onOpenSlide} />
+                  ) : row.line < 0 ? null : (
                     <LineRow key={row.key} line={lines[row.line]} index={row.line} hits={hits} current={current} spoken={row.line === spoken} onTime={playAt} onPlace={place} />
                   ),
                 )}
