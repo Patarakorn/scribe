@@ -4,7 +4,26 @@
 import { CaptureRequest } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
-import { addDue, addedMessage, addOutcome, addRequest, addsFor, addUndo, apartOfAdd, failedAddMessage, parseAdds, refuseAdd, refusedAddMessage, waitingAddMessage, withoutItem, type Add } from '@/lib/adds-logic';
+import {
+  addDue,
+  addedMessage,
+  addingMessage,
+  addOutcome,
+  addRequest,
+  addsFor,
+  addUndo,
+  apartOfAdd,
+  asUndo,
+  failedAddMessage,
+  parseAdds,
+  refuseAdd,
+  refusedAddMessage,
+  undoneMessage,
+  undoWaitingMessage,
+  waitingAddMessage,
+  withoutItem,
+  type Add,
+} from '@/lib/adds-logic';
 import { buildCreate } from '@/lib/capture-logic';
 import { addCopy, addPlan, ADD_SOURCES, startCompose, withContext } from '@/lib/compose-logic';
 import { newEntry } from '@/lib/outbox-logic';
@@ -173,6 +192,27 @@ describe('what the person is told', () => {
     // Only one thing reached the server and it was never combined: there is nothing to undo.
     expect(addUndo(add(), { combined: 'single', guide_id: null })).toBeNull();
     for (const request of [addUndo(add(), { combined: 'combining', guide_id: id(9) }), addUndo(add(), { combined: 'added', guide_id: id(3) })]) expect(CaptureRequest.safeParse(request).success).toBe(true);
+  });
+});
+
+describe('Undo while the save is being written', () => {
+  const answer = { combined: 'added' as const, guide_id: id(3) };
+
+  it('is kept like the request was, and asked again until the save can take it', () => {
+    const undo = asUndo(add(), answer);
+    expect(undo).toMatchObject({ id: id(9), into: id(3), itemIds: [id(1), id(2)], undo: { action: 'relation', op: 'undo', kind: 'combined', item_id: id(3), other_ids: [id(1), id(2)] } });
+    expect(parseAdds(JSON.stringify([undo]))).toEqual([undo]);
+    expect(addOutcome({ ok: false, status: 409, code: 'busy' })).toBe('keep');
+    // Nothing to undo: nothing is kept.
+    expect(asUndo(add(), { combined: 'single', guide_id: null })).toBeNull();
+    expect(parseAdds(JSON.stringify([{ ...add(), undo: 'yes' }]))).toEqual([]);
+  });
+
+  it('says what is happening: it is being added, it will be undone, it was taken out', () => {
+    expect(addingMessage()).toEqual({ text: 'Adding to this save' });
+    expect(undoWaitingMessage()).toEqual({ text: 'Will undo', sub: 'When Scribe has finished writing this save' });
+    expect(undoneMessage(1)).toEqual({ text: 'Taken out', sub: 'It is its own save' });
+    expect(undoneMessage(2)).toEqual({ text: 'Taken out', sub: 'Each is its own save' });
   });
 });
 
