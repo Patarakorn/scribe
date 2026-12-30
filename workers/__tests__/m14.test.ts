@@ -179,6 +179,17 @@ describe('a written guide', () => {
     expect([guide.rewriting, guide.status]).toEqual([false, 'ready']);
   });
 
+  it('has its new page out of the Area before it says it is done, so "done" means all of it', async () => {
+    const t = setup({ items: [written(), photo({ hidden_in_areas: true }), pdf({ hidden_in_areas: true }), save(NOTE, { type: 'note', title: 'To ask', raw_text: 'Ask about the exponent.' })], relations: [page(GUIDE, PHOTO), page(GUIDE, PDF), page(GUIDE, NOTE)] });
+    await runCombine(guideJob, async () => t.deps);
+    const updates = t.store.log.filter((entry) => entry.op === 'update' && entry.table === 'items');
+    const hidden = updates.findIndex((entry) => (entry.patch as Row).hidden_in_areas === true);
+    const done = updates.findIndex((entry) => (entry.patch as Row).rewriting === false);
+    expect(hidden).toBeGreaterThanOrEqual(0);
+    expect(done).toBeGreaterThan(hidden);
+    expect(t.row(NOTE).hidden_in_areas).toBe(true);
+  });
+
   it('is written again without a page that was taken out', async () => {
     const t = setup({
       items: [written({ article: { ...(written().article as object), pages: [...(written().article as { pages: unknown[] }).pages, { label: 'Note: To ask', path: null, bucket: null, item_id: NOTE, note: null }] } }), photo({ hidden_in_areas: true }), pdf({ hidden_in_areas: true }), save(NOTE, { type: 'note', raw_text: 'Ask about the exponent.' })],
@@ -242,6 +253,16 @@ describe('a recording with things added to it', () => {
     expect(chunks).toContain('(Added later. PDF: Problem set 4: Problem set 4: estimate z for the Galapagos data.)');
     expect([t.row(PHOTO).hidden_in_areas, t.row(PDF).hidden_in_areas]).toEqual([true, true]);
     expect(t.store.table('job_log')[0]).toMatchObject({ status: 'done', finished_at: NOW });
+  });
+
+  it('has what was added out of its Area before it says it is done', async () => {
+    const t = setup({ items: [lecture({ rewriting: true }), photo()], relations: [page(LECTURE, PHOTO, { t_seconds: 5 })], job });
+    await runCombine(lectureJob, async () => t.deps);
+    const updates = t.store.log.filter((entry) => entry.op === 'update' && entry.table === 'items');
+    const hidden = updates.findIndex((entry) => (entry.patch as Row).hidden_in_areas === true);
+    const done = updates.findIndex((entry) => (entry.patch as Row).rewriting === false);
+    expect(hidden).toBeGreaterThanOrEqual(0);
+    expect(done).toBeGreaterThan(hidden);
   });
 
   it('waits for what is still being read, and leaves out what could not be read, which is a save of its own again', async () => {
