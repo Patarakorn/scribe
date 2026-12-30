@@ -85,12 +85,12 @@ tags:
 - assertVisible:
     id: transcript-view
 - scrollUntilVisible:
-    element: 'Screenshot · \d+:\d\d'
+    element: 'Screenshot · \d+:\d\d.*'
     direction: DOWN
     timeout: 90000
     speed: 60
 - scrollUntilVisible:
-    element: 'PDF · \d+:\d\d'
+    element: 'PDF · \d+:\d\d.*'
     direction: DOWN
     timeout: 90000
     speed: 60

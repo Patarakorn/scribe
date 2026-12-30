@@ -72,7 +72,8 @@ tags:
     timeout: 90000
     speed: 60
 - assertVisible: 'Added later'
-- assertVisible: 'Hot pot night groceries'
+# The row is one button, read as "Screenshot, Hot pot night groceries" and whatever was written under it.
+- assertVisible: '.*Hot pot night groceries.*'
 
 # School lists the recording, and not the screenshot beside it.
 - tapOn:
