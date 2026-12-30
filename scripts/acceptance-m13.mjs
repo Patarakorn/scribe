@@ -315,7 +315,10 @@ try {
   check(typed.status === 200 && typed.body.status === 'saved', `the note typed on its card is kept for the read (${typed.status} ${typed.body.status ?? typed.body.error ?? ''})`);
   check((await itemRow(late.id))?.note_changed === true, 'and marked as newer than where the save was filed');
   await late.confirm();
-  const lateRow = await settled(late.id);
+  // The pipeline writes `ready` one step before it files by the note and takes the mark off (some
+  // tens of milliseconds). What is checked is where the save ends up, so wait for the mark, not
+  // only for `ready`: a read taken in that gap failed this check about one run in four.
+  const lateRow = await until(() => itemRow(late.id), (row) => (row?.status === 'ready' && row.note_changed === false) || row?.status === 'failed', READY_MS);
   check(lateRow?.status === 'ready' && lateRow.context_note === NOTE && lateRow.note_changed === false, `it is read with the note (${lateRow?.status})`);
   if (lateLinks.length > 0 && lateLinks.every((link) => link.assigned_by === 'ai')) check(same(await areasOf(late.id), [app.id]), 'Scribe had filed it, so the first read moves it to App Notes');
   else note('it had not been filed by Scribe, so where it is was left alone');
