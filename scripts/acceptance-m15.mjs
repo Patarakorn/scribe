@@ -4,12 +4,18 @@
 //   * the phone's capture token saves one picture: the server keeps the thumbnail, signs one
 //     upload address, the picture is PUT there with no session, the card says it is there, and
 //     the save is read like a photo picked in the app;
-//   * the address is good for that one file, once, and for nothing that is not a picture;
+//   * the address is good for that one path and never replaces a file; it takes a file whenever
+//     nothing is at the path, for two hours (Storage's rule, shown here as it is), and what it
+//     takes is whatever the bucket takes, so the server and the worker look at the file themselves;
 //   * the card's Areas and note settle the picture as they settle a link;
 //   * everything else a token could not do, it still cannot do: PDFs, photos saved as one,
 //     notes, every other action, an older picture, another person's save; and with a token
 //     alone nothing can be read, from the database or from storage;
-//   * the day's capture limit refuses a picture before anything is stored or signed.
+//   * the day's capture limit refuses a picture before anything is stored or signed, also when
+//     the same picture is sent six times at once, and whatever time zone the request names;
+//   * what the first review found (section 5): a token does not reach a save the app made, another
+//     phone's save or a deleted one; a settle teaches triage one thing per save; a thumbnail must
+//     be a small JPEG; a date in another year is not kept; a file that is not a JPEG is not read.
 //
 //   node scripts/acceptance-m15.mjs --local     the local stack, the stand-in model
 //   node scripts/acceptance-m15.mjs             the hosted project, once `capture` is deployed
@@ -188,6 +194,27 @@ async function settled(id, who = me) {
   }
 }
 const ingestJobs = async (id) => (await rest(`job_log?select=id&item_id=eq.${id}&stage=eq.ingest`)).length;
+/** When a signed upload address says it stops working, in seconds from now. Null when it does not say. */
+function addressLife(uploadPath) {
+  try {
+    const token = new URL(`${url}${uploadPath}`).searchParams.get('token') ?? '';
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    return typeof claims.exp === 'number' ? claims.exp - Date.now() / 1000 : null;
+  } catch {
+    return null;
+  }
+}
+/** The day the server counts a token's capture on: today in the zone stored for the person, not the request's. */
+const storedZone = async () => (await rest(`profiles?select=timezone&id=eq.${me.userId}`))[0]?.timezone ?? 'UTC';
+const dayIn = (zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
+const countOn = async (day) => {
+  const usage = await fetch(`${url}/rest/v1/usage_daily?select=captures&user_id=eq.${me.userId}&day=eq.${day}`, { headers: serverHeaders });
+  return (await usage.json())[0]?.captures ?? 0;
+};
+const setCount = async (day, captures) => {
+  const set = await fetch(`${url}/rest/v1/usage_daily?on_conflict=user_id,day`, { method: 'POST', headers: { ...serverHeaders, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: me.userId, day, captures }) });
+  if (!set.ok) throw new Error(`could not set the day’s count (${set.status})`);
+};
 
 const made = { items: [], strangerItems: [], devices: [], strangerDevices: [] };
 let usageBefore;
@@ -273,8 +300,22 @@ try {
   check(!noToken.ok, `and the path without its signature takes nothing (${noToken.status})`);
   const lostAnswer = await capture(asCard(mine.token), pictureBody(second, { type: 'screenshot' }));
   check(lostAnswer.status === 200 && lostAnswer.body.duplicate === true && typeof lostAnswer.body.upload_path === 'string' && !('uploaded' in lostAnswer.body), 'asked again before the file is there, the card gets an address again');
+  const life = addressLife(twoAddress);
+  check(life !== null && life > 7000 && life < 7300, `the address says how long it lasts: two hours (${life === null ? 'it does not say' : `${Math.round(life / 60)} min`})`);
   const twoSent = await put(lostAnswer.body.upload_path ?? twoAddress);
   check(twoSent.ok, `and the picture goes up, this time with nothing but the address (${twoSent.status})`);
+  // What the address is good for, as Storage has it: not once, but whenever nothing is at the path.
+  const replaced = await put(twoAddress, THUMB);
+  check(!replaced.ok, `with a file there, the first address takes nothing either (${replaced.status})`);
+  const gone = await fetch(`${url}/storage/v1/object/originals/${me.userId}/${second}/original.jpg`, { method: 'DELETE', headers: me.headers });
+  await gone.arrayBuffer().catch(() => null);
+  if (gone.ok) {
+    const reused = await put(twoAddress);
+    check(reused.ok, `with the file removed, the same address takes a file again: it is good until a file is there, for two hours, not once (${reused.status})`);
+  } else {
+    note(`the file could not be removed to show the address used again (${gone.status}); docs/verify/m15.md says what the address is good for`);
+    check(false, 'the address used again after its file was removed could not be shown');
+  }
   const twoSaid = await capture(asCard(mine.token), { action: 'uploaded', id: second });
   const twoRead = twoSaid.status === 200 ? await settled(second) : null;
   check(twoRead?.status === 'ready', `and is read (${twoRead?.status ?? twoSaid.status})`);
@@ -390,26 +431,185 @@ try {
     note('one test account on hosted: the second-person checks run locally and in the function tests');
   }
 
-  // ---------------------------------------------------------------- 5. the day's limit
+  // ---------------------------------------------------------------- 5. what the first review found
+  console.log('\n5. Only what this phone’s card saved, and only a picture');
+  const cardSees = (answer) => 'upload_path' in answer.body || 'triage' in answer.body || 'area_ids' in answer.body;
+
+  // A picture the app saved a moment ago, not yet uploaded. Its id is all a token holder has.
+  const appPicture = randomUUID();
+  made.items.push(appPicture);
+  const appMade = await capture(asApp(me), pictureBody(appPicture, { thumb: undefined, area_ids: [areas[0].id] }));
+  if (appMade.status !== 200) throw new Error(`could not save a picture as the app (${appMade.status})`);
+  const overApp = await capture(asCard(mine.token), pictureBody(appPicture));
+  check(overApp.status === 409 && !cardSees(overApp), `a token gets no address for a picture the app saved, and learns nothing about it (${overApp.status})`);
+  check((await download(me.headers, 'derived', `${me.userId}/${appPicture}/thumb.jpg`)) === null, 'and no thumbnail of the token’s is stored for it');
+  const saidApp = await capture(asCard(mine.token), { action: 'uploaded', id: appPicture });
+  check(saidApp.status === 409 && saidApp.body.error === 'not_a_share', `it cannot say that picture’s file is there (${saidApp.status}, ${saidApp.body.error ?? 'no reason'})`);
+  const settleApp = await capture(asCard(mine.token), { action: 'share_settle', id: appPicture, area_ids: [areas[1].id], note: 'not the owner’s words' });
+  check(settleApp.status === 409 && settleApp.body.error === 'not_a_link', `or settle it (${settleApp.status}, ${settleApp.body.error ?? 'no reason'})`);
+  const appAfter = await itemOf(appPicture);
+  check(appAfter?.context_note === null && appAfter.item_areas.length === 1 && appAfter.item_areas[0].area_id === areas[0].id, 'the app’s picture is as it was');
+
+  // A link the app saved.
+  const appLink = randomUUID();
+  made.items.push(appLink);
+  const linkUrl = `https://example.com/m15-review/${appLink}`;
+  const linkBody = { action: 'create', id: appLink, captured_at: new Date().toISOString(), timezone, type: 'article', url: linkUrl };
+  const linkMade = await capture(asApp(me), linkBody);
+  if (linkMade.status !== 200) throw new Error(`could not save a link as the app (${linkMade.status})`);
+  const overLink = await capture(asCard(mine.token), linkBody);
+  check(overLink.status === 409 && !cardSees(overLink), `nor is a token answered for a link the app saved (${overLink.status})`);
+  const settleLink = await capture(asCard(mine.token), { action: 'share_settle', id: appLink, area_ids: [areas[1].id], note: 'x' });
+  check(settleLink.status === 409 && settleLink.body.error === 'not_a_link', `and it cannot settle that link (${settleLink.status})`);
+
+  // A link the card itself saves still works as since M5.
+  const cardLink = randomUUID();
+  made.items.push(cardLink);
+  const cardLinkBody = { ...linkBody, id: cardLink, url: `https://example.com/m15-review/${cardLink}` };
+  const cardLinkMade = await capture(asCard(mine.token), cardLinkBody);
+  const cardLinkAgain = await capture(asCard(mine.token), cardLinkBody);
+  const cardLinkSettle = await capture(asCard(mine.token), { action: 'share_settle', id: cardLink, area_ids: [areas[1].id], note: 'For later' });
+  check(cardLinkMade.status === 200 && cardLinkAgain.status === 200 && cardLinkAgain.body.duplicate === true && cardLinkSettle.status === 200, `a link the card saves is saved, answered again and settled as before (${cardLinkMade.status}, ${cardLinkAgain.status}, ${cardLinkSettle.status})`);
+
+  // Another phone of the same person, with a token of its own.
+  const secondPhone = newToken();
+  const otherDevice = await call(me.headers, 'devices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ capture_token_hash: secondPhone.hash }) });
+  if (!otherDevice.body?.[0]?.id) throw new Error(`could not register a second phone (${otherDevice.status})`);
+  made.devices.push(otherDevice.body[0].id);
+  const onePhone = randomUUID();
+  made.items.push(onePhone);
+  const onePhoneMade = await capture(asCard(mine.token), pictureBody(onePhone));
+  if (onePhoneMade.status !== 200) throw new Error(`could not save a picture to test with (${onePhoneMade.status})`);
+  const otherPhone = await capture(asCard(secondPhone.token), pictureBody(onePhone));
+  const otherSaid = await capture(asCard(secondPhone.token), { action: 'uploaded', id: onePhone });
+  const otherSettle = await capture(asCard(secondPhone.token), { action: 'share_settle', id: onePhone, area_ids: [areas[1].id], note: null });
+  check(otherPhone.status === 409 && !cardSees(otherPhone) && otherSaid.status === 409 && otherSettle.status === 409, `another phone’s token does not reach what this phone’s card saved (${otherPhone.status}, ${otherSaid.status}, ${otherSettle.status})`);
+
+  // Settled many times: one thing taught.
+  for (const pick of [areas[1].id, areas[0].id, areas[1].id, areas[0].id, areas[1].id, areas[0].id, areas[1].id]) {
+    await capture(asCard(mine.token), { action: 'share_settle', id: onePhone, area_ids: [pick], note: null });
+  }
+  await Promise.all([areas[0].id, areas[1].id, areas[0].id, areas[1].id].map((pick) => capture(asCard(mine.token), { action: 'share_settle', id: onePhone, area_ids: [pick], note: null })));
+  const taught = await rest(`corrections?select=id&item_id=eq.${onePhone}`);
+  check(taught.length <= 1, `settled eleven times, four of them at once, the save taught triage at most one thing (${taught.length} row${taught.length === 1 ? '' : 's'})`);
+
+  // Deleted by its owner since.
+  const removedByOwner = await call(me.headers, `items?id=eq.${onePhone}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
+  if (!removedByOwner.ok) throw new Error(`could not delete a save (${removedByOwner.status})`);
+  const overDeleted = await capture(asCard(mine.token), pictureBody(onePhone));
+  check(overDeleted.status === 409 && !cardSees(overDeleted), `a save its owner deleted is not answered for, and gets no address (${overDeleted.status})`);
+
+  // What is taken as a thumbnail.
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const wide = Buffer.from(THUMB);
+  const frame = wide.findIndex((byte, index) => byte === 0xff && wide[index + 1] === 0xc0);
+  wide[frame + 7] = 0x10;
+  for (const [label, bytes] of [
+    ['a script', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
+    ['three bytes', Buffer.from('abc')],
+    ['a PNG', png],
+    ['a JPEG with something after its end', Buffer.concat([THUMB, Buffer.from('<script>')])],
+    ['a JPEG that says it is 4096 pixels wide', wide],
+  ]) {
+    const id = randomUUID();
+    made.items.push(id);
+    const answer = await capture(asCard(mine.token), pictureBody(id, { thumb: bytes.toString('base64') }));
+    const kept = await download(me.headers, 'derived', `${me.userId}/${id}/thumb.jpg`);
+    check(answer.status === 400 && (await itemOf(id)) === null && kept === null, `a thumbnail that is ${label} is refused, and nothing is saved or stored (${answer.status})`);
+  }
+
+  // A date in another year.
+  const dated = [randomUUID(), randomUUID()];
+  made.items.push(...dated);
+  await capture(asCard(mine.token), pictureBody(dated[0], { captured_at: '1970-01-01T00:00:00.000Z' }));
+  await capture(asCard(mine.token), pictureBody(dated[1], { captured_at: '2099-06-01T00:00:00.000Z' }));
+  const dates = await rest(`items?select=captured_at&id=in.(${dated.join(',')})`);
+  check(dates.length === 2 && dates.every((row) => Math.abs(Date.parse(row.captured_at) - Date.now()) < 5 * 60_000), `a token’s save dated 1970 or 2099 is dated now (${dates.map((row) => row.captured_at.slice(0, 10)).join(', ')})`);
+
+  // A batch the app made.
+  const appBatch = randomUUID();
+  const inBatch = randomUUID();
+  const joiner = randomUUID();
+  made.items.push(inBatch, joiner);
+  const batchMade = await capture(asApp(me), pictureBody(inBatch, { thumb: undefined, batch_id: appBatch }));
+  if (batchMade.status !== 200) throw new Error(`could not save a picture of a batch as the app (${batchMade.status})`);
+  const joined = await capture(asCard(mine.token), pictureBody(joiner, { batch_id: appBatch }));
+  check(joined.status === 409 && (await itemOf(joiner)) === null, `a token cannot add a picture to a batch the app made (${joined.status})`);
+
+  // A file that is not a JPEG. The address takes it (Storage checks the declared type against the bucket only).
+  const asPdf = randomUUID();
+  made.items.push(asPdf);
+  const pdfSave = await capture(asCard(mine.token), pictureBody(asPdf));
+  const pdfPut = await put(pdfSave.body.upload_path ?? '', Buffer.from('%PDF-1.7\n% not a picture\n'), 'application/pdf');
+  const pdfSaid = await capture(asCard(mine.token), { action: 'uploaded', id: asPdf });
+  check(pdfPut.ok && pdfSaid.status === 409 && pdfSaid.body.error === 'not_a_picture' && (await ingestJobs(asPdf)) === 0, `a file put at the address as a PDF is not queued to be read (${pdfPut.status}, then ${pdfSaid.status} ${pdfSaid.body.error ?? ''})`);
+  const asText = randomUUID();
+  made.items.push(asText);
+  const textSave = await capture(asCard(mine.token), pictureBody(asText));
+  const textPut = await put(textSave.body.upload_path ?? '', Buffer.alloc(200_000, 'A'), 'image/jpeg');
+  const textSaid = await capture(asCard(mine.token), { action: 'uploaded', id: asText });
+  const textRead = textSaid.status === 200 ? await settled(asText) : null;
+  check(textPut.ok && textRead?.status === 'failed' && /isn’t a picture/.test(textRead.error ?? ''), `text put there as “image/jpeg” is failed by the worker as not a picture, before a model reads it (${textRead?.status ?? textSaid.status}${textRead?.error ? `: ${textRead.error}` : ''})`);
+
+  // ---------------------------------------------------------------- 6. the day's limit
   if (serverHeaders) {
-    console.log('\n5. The day’s capture limit');
-    const day = today();
-    const usage = await fetch(`${url}/rest/v1/usage_daily?select=captures&user_id=eq.${me.userId}&day=eq.${day}`, { headers: serverHeaders });
-    usageBefore = { day, captures: (await usage.json())[0]?.captures ?? 0 };
-    const filled = await fetch(`${url}/rest/v1/usage_daily?on_conflict=user_id,day`, { method: 'POST', headers: { ...serverHeaders, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: me.userId, day, captures: CAPTURES_PER_DAY }) });
-    if (!filled.ok) throw new Error(`could not set the day’s count (${filled.status})`);
+    console.log('\n6. The day’s capture limit');
+    // A token's capture is counted on the day where the person lives: the stored zone, not the request's.
+    const zone = await storedZone();
+    const day = dayIn(zone);
+    usageBefore = { day, captures: await countOn(day) };
+    await setCount(day, CAPTURES_PER_DAY);
     const over = randomUUID();
     made.items.push(over);
     const overAnswer = await capture(asCard(mine.token), pictureBody(over));
     check(overAnswer.status === 429 && overAnswer.body.error === 'limit' && overAnswer.body.limit === 'captures' && !('upload_path' in overAnswer.body), `a picture over the limit is refused, with no address (${overAnswer.status}, ${overAnswer.body.limit ?? overAnswer.body.error ?? 'no reason'})`);
     check((await itemOf(over)) === null, 'nothing was saved for it');
     check((await download(me.headers, 'derived', `${me.userId}/${over}/thumb.jpg`)) === null, 'and its thumbnail was not kept');
+
+    // The same picture, six times at once, twenty rounds: before the review this gave out addresses and stored thumbnails.
+    let handedOut = 0;
+    let notRefused = 0;
+    const raced = [];
+    for (let round = 0; round < 20; round += 1) {
+      const id = randomUUID();
+      raced.push(id);
+      made.items.push(id);
+      const answers = await Promise.all(Array.from({ length: 6 }, () => capture(asCard(mine.token), pictureBody(id))));
+      handedOut += answers.filter((answer) => 'upload_path' in answer.body).length;
+      notRefused += answers.filter((answer) => answer.status !== 429).length;
+    }
+    const leftRows = await rest(`items?select=id&id=in.(${raced.join(',')})`);
+    const leftThumbs = (await Promise.all(raced.map((id) => download(me.headers, 'derived', `${me.userId}/${id}/thumb.jpg`)))).filter((file) => file !== null).length;
+    check(handedOut === 0 && notRefused === 0, `at the limit, one picture sent six times at once, twenty times over: every request is refused and no address is given (${handedOut} addresses, ${notRefused} not refused)`);
+    check(leftRows.length === 0 && leftThumbs === 0 && (await countOn(day)) === CAPTURES_PER_DAY, `nothing is saved, no thumbnail is stored, and the count is where it was (${leftRows.length} saves, ${leftThumbs} thumbnails)`);
+
+    // A zone where it is another day does not move the limit, and does not move the person.
+    const elsewhere = ['Pacific/Kiritimati', 'Etc/GMT+12', 'Pacific/Pago_Pago'].filter((name) => dayIn(name) !== day);
+    const moved = [];
+    for (const name of elsewhere) {
+      const id = randomUUID();
+      made.items.push(id);
+      moved.push((await capture(asCard(mine.token), pictureBody(id, { timezone: name }))).status);
+      const linkId = randomUUID();
+      made.items.push(linkId);
+      moved.push((await capture(asCard(mine.token), { ...linkBody, id: linkId, url: `https://example.com/m15-review/${linkId}`, timezone: name })).status);
+    }
+    check(elsewhere.length > 0 && moved.every((status) => status === 429), `a request that names a zone where it is another day is refused all the same (${elsewhere.join(', ')}: ${moved.join(', ')})`);
+    check((await storedZone()) === zone, 'and the person’s time zone is as it was');
+
+    // Under the limit: one save, counted once.
+    await setCount(day, CAPTURES_PER_DAY - 20);
+    const once = randomUUID();
+    made.items.push(once);
+    const together = await Promise.all(Array.from({ length: 6 }, () => capture(asCard(mine.token), pictureBody(once))));
+    const counted = await countOn(day);
+    check(together.every((answer) => answer.status === 200) && (await rest(`items?select=id&id=eq.${once}`)).length === 1 && counted === CAPTURES_PER_DAY - 19, `under the limit, one picture sent six times at once is one save, counted once (${together.map((answer) => answer.status).join(', ')}; count ${counted - (CAPTURES_PER_DAY - 20)})`);
   } else {
     note('the day’s limit needs the server’s key to set: checked locally and in the function tests');
   }
 
-  // ---------------------------------------------------------------- 6. signing out
-  console.log('\n6. After signing out (the device row is removed)');
+  // ---------------------------------------------------------------- 7. signing out
+  console.log('\n7. After signing out (the device row is removed)');
   await rest(`devices?id=eq.${deviceId}`, { method: 'DELETE', headers: quietly });
   made.devices = made.devices.filter((id) => id !== deviceId);
   const revoked = await capture(asCard(mine.token), pictureBody(randomUUID()));
