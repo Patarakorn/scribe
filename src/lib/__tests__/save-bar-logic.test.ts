@@ -2,7 +2,7 @@
 // what Share hands to the system.
 import { describe, expect, it } from 'vitest';
 
-import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
+import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
 import { SAVE_VIEWS, type Actionable, type SaveDetail } from '@/lib/save-logic';
 import type { MapPlace } from '@/lib/map-logic';
 
@@ -103,13 +103,34 @@ describe('choosing a tab and "Make this the default"', () => {
 
   it('"Make this the default" is what writes the view the save opens in', () => {
     const save = video();
-    expect(makeDefault(save, 'article')).toEqual({ override: null, write: 'article' });
+    // The view on screen stays the one chosen for this visit: the stored view reaches the screen a moment
+    // later, and a page that went back to the old default in between would be drawn twice.
+    expect(makeDefault(save, 'article')).toEqual({ override: 'article', write: 'article' });
   });
 
   it('writes nothing when the view on screen already is the default, or is one the save cannot show', () => {
     const save = video();
-    expect(makeDefault(save, 'transcript')).toEqual({ override: null, write: null });
+    expect(makeDefault(save, 'transcript')).toEqual({ override: 'transcript', write: null });
     expect(makeDefault(save, 'deck')).toEqual({ override: null, write: null });
+  });
+});
+
+describe('the edges of the tab row', () => {
+  it('do not fade when every tab is in view', () => {
+    expect(tabFade({ x: 0, content: 150, width: 150 })).toEqual({ left: false, right: false });
+    expect(tabFade({ x: 0, content: 0, width: 0 })).toEqual({ left: false, right: false });
+  });
+
+  it('fade on the side that has more tabs past it', () => {
+    expect(tabFade({ x: 0, content: 220, width: 150 })).toEqual({ left: false, right: true });
+    expect(tabFade({ x: 40, content: 220, width: 150 })).toEqual({ left: true, right: true });
+    expect(tabFade({ x: 70, content: 220, width: 150 })).toEqual({ left: true, right: false });
+  });
+
+  it('take a point or two of slack, so a row that fits does not flicker', () => {
+    expect(tabFade({ x: 1, content: 151.5, width: 150 })).toEqual({ left: false, right: false });
+    // The row bounces past its start when it is pulled.
+    expect(tabFade({ x: -12, content: 150, width: 150 })).toEqual({ left: false, right: false });
   });
 });
 

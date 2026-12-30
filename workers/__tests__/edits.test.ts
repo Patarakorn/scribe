@@ -34,7 +34,7 @@ function setup(over: Row = {}, ai: Partial<Ai> = {}, stage = 'rewrite') {
         error: null,
         raw_text: 'Hot pot Saturday: two broths, one mild and one spicy.\n\nAsk Ana about tofu.',
         context_note: 'Ana is vegetarian',
-        rewriting: stage === 'rewrite',
+        rewriting: stage !== 'reindex',
         title: 'Hot pot Saturday',
         title_edited: false,
         text_edited: true,
@@ -105,6 +105,39 @@ describe('a rewrite of a save whose words were edited', () => {
   });
 });
 
+describe('"Rewrite from the original"', () => {
+  it('writes Scribe’s words again and takes the mark off in the same write', async () => {
+    const t = setup({}, {}, 'rewrite_original');
+    expect(await runRewrite(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'ready' });
+    const article = t.item().article as { blocks: { text: string }[] };
+    expect(article.blocks[0].text).toBe('With your note in mind: Ana is vegetarian');
+    expect(article.blocks).not.toContainEqual(MINE[0]);
+    expect(t.item().dek).not.toBe('My own summary line.');
+    expect(t.item()).toMatchObject({ text_edited: false, rewriting: false, status: 'ready' });
+    // One write holds both the new article and the cleared mark: there is no moment with one and not the other.
+    const writes = t.store.log.filter((op) => op.table === 'items' && op.patch && 'text_edited' in op.patch);
+    expect(writes.length).toBe(1);
+    expect(writes[0].patch).toHaveProperty('article');
+    expect(t.chunks().some((content) => content.includes('quokka'))).toBe(false);
+  });
+
+  it('leaves the save, its mark and its chunks as they were when the run fails, so it can be asked for again', async () => {
+    const t = setup({}, { understand: async () => Promise.reject(new Error('the model answered 503')) }, 'rewrite_original');
+    expect(await runRewrite(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'failed' });
+    expect(t.item()).toMatchObject({ text_edited: true, rewriting: false, status: 'ready', dek: 'My own summary line.', article: ARTICLE });
+    expect(t.chunks()).toEqual(['old']);
+    expect(t.store.table('job_log').find((row) => row.id === JOB)?.status).toBe('failed');
+  });
+
+  it('is not what an ordinary rewrite does, whatever else is queued for the save', async () => {
+    const t = setup();
+    t.store.table('job_log').push({ id: 'another-job', user_id: USER, item_id: ITEM, stage: 'rewrite_original', status: 'done' });
+    await runRewrite(job, async () => t.deps);
+    expect(t.item()).toMatchObject({ text_edited: true });
+    expect((t.item().article as { blocks: unknown[] }).blocks).toEqual(MINE);
+  });
+});
+
 describe('the reindex job', () => {
   it('chunks an edited save again without asking the model to write anything', async () => {
     let wrote = 0;
@@ -127,6 +160,17 @@ describe('the reindex job', () => {
     const chunk = t.store.table('item_chunks').find((row) => String(row.content).includes('Kruskal'));
     expect(chunk).toBeDefined();
     expect(chunk?.t_start_seconds).toBe(0);
+  });
+
+  it('does nothing while the save is being written again: that run chunks it when it is done', async () => {
+    let embedded = 0;
+    const fake = createFakeAi();
+    const t = setup({ rewriting: true }, { embed: async (texts) => ((embedded += 1), fake.embed(texts)) }, 'reindex');
+    expect(await runReindex(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'skipped' });
+    expect(embedded).toBe(0);
+    expect(t.chunks()).toEqual(['old']);
+    expect(t.store.log.filter((op) => op.table === 'item_chunks')).toEqual([]);
+    expect(t.store.table('job_log').find((row) => row.id === JOB)).toMatchObject({ status: 'done', finished_at: NOW });
   });
 
   it('skips a save that is gone or belongs to someone else, and marks a failure', async () => {
