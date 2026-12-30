@@ -8,8 +8,11 @@
 # (it looks when it starts and when it comes forward, and for three seconds after each).
 #
 # Counts on: no earlier flow leaving a grocery list in `owner`'s Building (09, 45 and 115 leave one
-# in Fun, 112 in Career, 113 in Travel). Leaves: one grocery list in Building with the context
-# "Friction log for the building group".
+# in Fun, 112 in Career, 113 in Travel). Since the merge with M14, flow 120 leaves a grocery list
+# in Building too, but as the first page of a save made by adding ("Hot pot night, in one place"):
+# the list itself is out of the Area, as 120's last step asserts, and that save's title does not
+# match 'Hot pot night groceries.*'. 121 leaves its list in Travel. Leaves: one grocery list in
+# Building with the context "Friction log for the building group".
 appId: com.percemato.scribe
 name: 133-save-to-scribe-handover
 tags:
