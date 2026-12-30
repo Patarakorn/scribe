@@ -18,6 +18,13 @@ describe('the batch card title', () => {
     expect(batchTitle(3, 'photos', false)).toBe('Saved 3 photos');
   });
 
+  it('PDFs picked together are files, as the sheet called them (M13)', () => {
+    expect(batchNoun(['document', 'document'])).toBe('files');
+    expect(batchNoun(['photo', 'document'])).toBe('files');
+    expect(batchTitle(2, 'files', false)).toBe('Saved 2 files');
+    expect(removedMessage(2, 'files')).toBe('Removed 2 files');
+  });
+
   it('offline it says where they are', () => {
     expect(batchTitle(6, 'screenshots', true)).toBe('Saved on this iPhone: 6 screenshots');
   });

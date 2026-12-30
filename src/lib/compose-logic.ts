@@ -28,6 +28,14 @@ export type ComposeState = { attachments: ComposeAttachment[]; context: string }
 
 const clip = (text: string) => text.slice(0, MAX_CONTEXT_NOTE_CHARS);
 
+/** The most a picker hands over at once, photos or files. */
+export const PICK_LIMIT = 20;
+
+/** The PDFs picked in Files, in the order picked, each its own save (the sheet says so). */
+export function pickedFiles(assets: readonly { uri: string; name?: string | null }[]): ComposeInput[] {
+  return assets.slice(0, PICK_LIMIT).map((asset) => ({ uri: asset.uri, fileName: asset.name ?? null, type: 'document' }));
+}
+
 export function startCompose(inputs: readonly ComposeInput[], options: { context?: string } = {}): ComposeState {
   return {
     context: clip(options.context ?? ''),

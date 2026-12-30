@@ -3,7 +3,7 @@
 import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
-import { composeCopy, composePlan, composeWritten, saveGate, startCompose, togetherLabel, withContext, withNote, without } from '@/lib/compose-logic';
+import { PICK_LIMIT, composeCopy, composePlan, composeWritten, pickedFiles, saveGate, startCompose, togetherLabel, withContext, withNote, without } from '@/lib/compose-logic';
 
 const photo = (n: number) => ({ uri: `file:///photo-${n}.jpg`, type: 'photo' as const });
 const shot = (n: number) => ({ uri: `file:///shot-${n}.png`, mimeType: 'image/png' });
@@ -200,5 +200,20 @@ describe('what keeps the sheet from being thrown away or sent twice', () => {
     // The sheet opened again on something new.
     expect(first('opening-2')).toBe(true);
     expect(first('opening-2')).toBe(false);
+  });
+
+  it('takes every PDF picked in Files, up to the limit, each as a file (M13 V4: "Save 2 files")', () => {
+    const picked = [
+      { uri: 'file:///a.pdf', name: 'Lecture 14.pdf' },
+      { uri: 'file:///b.pdf', name: 'Reading pack.pdf' },
+    ];
+    expect(pickedFiles(picked)).toEqual([
+      { uri: 'file:///a.pdf', fileName: 'Lecture 14.pdf', type: 'document' },
+      { uri: 'file:///b.pdf', fileName: 'Reading pack.pdf', type: 'document' },
+    ]);
+    expect(composeCopy(startCompose(pickedFiles(picked))).save).toBe('Save 2 files');
+    const many = Array.from({ length: PICK_LIMIT + 3 }, (_, n) => ({ uri: `file:///${n}.pdf`, name: `${n}.pdf` }));
+    expect(pickedFiles(many)).toHaveLength(PICK_LIMIT);
+    expect(pickedFiles([])).toEqual([]);
   });
 });

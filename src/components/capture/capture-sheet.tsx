@@ -19,7 +19,7 @@ import { PrimaryButton } from '@/components/primary-button';
 import { PermissionSheet } from '@/components/save/permission-sheet';
 import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton, SheetTitle } from '@/components/sheet';
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
-import { ADD_SOURCES } from '@/lib/compose-logic';
+import { ADD_SOURCES, PICK_LIMIT, pickedFiles } from '@/lib/compose-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
@@ -41,7 +41,6 @@ import { clipboardHasLink } from '../../../modules/clipboard-link/src/ClipboardL
 
 const START_SCALE = 0.14;
 /** As many as iOS lets one pick comfortably in one go, and as many as one save can be made of. */
-const PICK_LIMIT = 20;
 
 function SourceTile({ source, onPress }: { source: Source; onPress: () => void }) {
   const { colors } = useTheme();
@@ -273,9 +272,10 @@ export function CaptureSheet() {
 
   const pickFile = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
-      if (result.canceled || !result.assets[0]) return;
-      capture.openCompose([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }]);
+      // Several at once, as with photos: the sheet makes each its own save.
+      const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true, multiple: true });
+      if (result.canceled || result.assets.length === 0) return;
+      capture.openCompose(pickedFiles(result.assets));
     } catch {
       toast.show({ text: 'Couldn’t open Files. Try again.' });
     }
