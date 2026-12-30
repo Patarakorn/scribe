@@ -501,6 +501,16 @@ try {
   const sought = await tool(appToken, 'search_saves', { query: 'safe code 4417' });
   counted += 1;
   check(!unseen.isError && unseen.data.items?.length === 0 && !sought.said.includes('4417') && !(sought.data.hits ?? []).some((hit) => [binned, failed, hidden].includes(hit.item_id)), 'a deleted save, a failed one and one folded into a guide are not read and not found');
+  // A save's own link leaves only as an address of the open web, read one way by everyone.
+  const handed = [];
+  for (const address of ['http://public.example.com\\@169.254.169.254/latest/meta-data/', 'http://169.254.169.254\t.example.com/latest/meta-data/', 'http://[::ffff:0:a9fe:a9fe]/latest/meta-data/', 'http://kubernetes.default.svc/api', 'HTTPS://Example.com/fine']) {
+    await must(`/rest/v1/items?id=eq.${mine}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ source_url: address }) });
+    const read = await tool(appToken, 'get_item', { ids: [mine] });
+    counted += 1;
+    handed.push(read.isError ? 'error' : (read.data.items?.[0]?.link ?? null));
+  }
+  await must(`/rest/v1/items?id=eq.${mine}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ source_url: null }) });
+  check(handed.slice(0, 4).every((link) => link === null) && handed[4] === 'https://example.com/fine', `a link to a metadata service or a cluster, however it is written, is not handed on; a public one is, as it was read (${JSON.stringify(handed)})`);
   const badArgs = await tool(appToken, 'get_item', { ids: [mine], delete: true });
   check(badArgs.isError || Boolean(badArgs.rpcError), 'an argument no tool has is refused');
   const noSuchTool = await tool(appToken, 'save_note', { text: 'x' });

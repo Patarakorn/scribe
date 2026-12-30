@@ -554,6 +554,15 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     ['[go][r]\n\n> [r]: javascript:alert(1)', '[go][r]\n\n> [r] : javascript:alert(1)'],
     ['- [r]: data:text/html,x', '- [r] : data:text/html,x'],
     ['[r]:\n   javascript:alert(1)', '[r] :\n   javascript:alert(1)'],
+    // The label can look like anything: a bracket written with a backslash, or two lines.
+    ['[a][r\\]x]\n\n[r\\]x]: javascript:alert(1)', '[a][r\\]x]\n\n[r\\]x] : javascript:alert(1)'],
+    ['[r\\]x]\n\n[r\\]x]: javascript:alert(document.domain)', '[r\\]x]\n\n[r\\]x] : javascript:alert(document.domain)'],
+    ['[b][two words]\n\n[two\nwords]: javascript:alert(2)', '[b][two words]\n\n[two\nwords] : javascript:alert(2)'],
+    ['[[nested] label]: data:text/html,x', '[[nested] label] : data:text/html,x'],
+    // And the address can sit in angle brackets with room around it.
+    ['[a][r]\n\n[r]: < javascript:alert(1)>', '[a][r]\n\n[r] : < javascript:alert(1)>'],
+    ['[r]: <\tdata:text/html,x >', '[r] : <\tdata:text/html,x >'],
+    ['[r]:\n  < vbscript:x>', '[r] :\n  < vbscript:x>'],
   ];
   for (const [written, read] of stopped) assertEquals(shown(written), read, written);
   // What a person would follow knowingly is left as it was written.
@@ -570,6 +579,9 @@ Deno.test('mcp: a markdown link in a save keeps its words and loses an address t
     'Ratio 3:1 [as measured] (twice)',
     '[Speaker 1]: hello there',
     '> [1]: https://example.com/source "Title"',
+    '[1]: < https://example.com/source>',
+    '[two\nwords]: https://example.com/source',
+    'list[0]: none, list[1]: #first',
   ]) {
     assertEquals(shown(kept), kept, kept);
   }
@@ -614,8 +626,61 @@ Deno.test('mcp get_item: a save’s link is handed on only when it is an address
     'not an address',
     '',
     ` ${'https://example.com/'.padEnd(5000, 'x')}`,
+    // What two parsers read differently is not handed on at all: a backslash, a space, a tab, a
+    // line break or a character nobody sees, anywhere in the address.
+    'http://public.example.com\\@169.254.169.254/latest/meta-data/',
+    'http://public.example.com\\@127.0.0.1:54321/rest/v1/',
+    'http:\\\\example.com\\page',
+    'http://169.254.169.254\t.example.com/latest/meta-data/',
+    'http://169.254.169.254\n.example.com/',
+    'http://127.0.0.1\r.example.com/',
+    'http://localhost\t.example.com/',
+    'ht\ttp://example.com/',
+    'https://example.com/a b',
+    'https://example.com/\t\n x',
+    'https://example.com/\u0000',
+    'https://example.com/\u202egnp.exe',
+    'https://example.com/\u200bx',
+    '\ufeffhttps://example.com/',
+    'https://example.com/\u00a0',
+    // IPv6: only addresses of the open internet.
+    'http://[::ffff:0:a9fe:a9fe]/',
+    'http://[fec0::1]/',
+    'http://[::ffff:8.8.8.8]/',
+    'http://[64:ff9b::808:808]/',
+    'http://[64:ff9b:1::a9fe:a9fe]/',
+    'http://[100::1]/',
+    'http://[2001:db8::1]/',
+    'http://[2001:0:a9fe:a9fe::1]/',
+    'http://[2001:2::1]/',
+    'http://[2002:a9fe:a9fe::1]/',
+    'http://[2002:7f00:1::1]/',
+    'http://[3fff::1]/',
+    'http://[ff02::1]/',
+    'http://[fc00::1]/',
+    'http://[::a9fe:a9fe]/',
+    // Names of a network of one's own, of a cluster, or that no public name server answers.
+    'http://kubernetes.default.svc/',
+    'http://kubernetes.default.svc.cluster.local/',
+    'http://db.consul/',
+    'http://db.service.consul./',
+    'http://router.home.arpa/',
+    'http://1.168.192.in-addr.arpa/',
+    'http://host.docker.internal/',
+    'http://nas.home/',
+    'http://wiki.corp/',
+    'http://files.private/',
+    'http://app.test/',
+    'http://nothing.invalid/',
+    'http://site.example/',
+    'http://hidden.onion/',
+    'http://box.localdomain/',
+    'http://example.c/',
+    'http://example.co-m/',
+    'http://example.123/',
+    'http://localhost../',
   ];
-  for (const address of dropped) assertEquals(publicWebAddress(address), null, address);
+  for (const address of dropped) assertEquals(publicWebAddress(address), null, JSON.stringify(address));
   const kept = [
     'https://youtube.com/watch?v=h4rness',
     'http://example.com/page',
@@ -624,10 +689,29 @@ Deno.test('mcp get_item: a save’s link is handed on only when it is an address
     'https://192.169.1.1/',
     'https://[2606:4700:4700::1111]/',
     'https://sub.example.co.uk:8443/a?b=c#d',
-    'https://xn--bcher-kva.example/',
+    'https://xn--bcher-kva.ch/',
+    'https://[2a00:1450:4001:81b::200e]/',
+    'https://example.museum/',
+    'https://example.xn--p1ai/',
+    'https://example.com./',
   ];
   for (const address of kept) assertEquals(publicWebAddress(address), address, address);
   assertEquals(publicWebAddress(null), null);
+  // What is handed on is the address as it was read here, not as it was stored, so a client
+  // that reads it again reads the same host.
+  for (const [stored, handed] of [
+    ['https://example.com', 'https://example.com/'],
+    ['HTTP://EXAMPLE.COM/Page', 'http://example.com/Page'],
+    ['https:example.com', 'https://example.com/'],
+    ['https:///example.com', 'https://example.com/'],
+    ['http://@example.com/', 'http://example.com/'],
+    ['https://example.com:443/a', 'https://example.com/a'],
+    ['https://ex\u0430mple.com/', 'https://xn--exmple-4nf.com/'],
+    ['https://example.com/caf\u00e9?q="x"', 'https://example.com/caf%C3%A9?q=%22x%22'],
+    ['https://example.com/a/../b', 'https://example.com/b'],
+  ]) {
+    assertEquals(publicWebAddress(stored), handed, stored);
+  }
 
   // And through the tool: the reviewer's address is not handed to the client.
   const b = backend();
@@ -640,6 +724,17 @@ Deno.test('mcp get_item: a save’s link is handed on only when it is an address
   assertEquals(answer.data.items[0].link, null);
   assertNotMatch(JSON.stringify(answer.raw), /169\.254|\]\((javascript|data):/);
   assertStringIncludes(answer.data.items[0].text, '[click] (javascript:alert(1))');
+
+  // The second review's addresses, which our parser and others read differently, and its links.
+  for (const address of ['http://public.example.com\\@169.254.169.254/latest/meta-data/', 'http://169.254.169.254\t.example.com/latest/meta-data/', 'http://[::ffff:0:a9fe:a9fe]/latest/meta-data/', 'http://kubernetes.default.svc/api']) {
+    save.source_url = address;
+    save.raw_text = '[a][r\\]x] and [b][two words]\n\n[r\\]x]: javascript:alert(document.domain)\n\n[two\nwords]: javascript:alert(2)\n\n[c]: < javascript:alert(3)>';
+    const again = await call(b, 'get_item', { ids: [HARNESS] });
+    assertEquals(again.data.items[0].link, null, address);
+    assertNotMatch(JSON.stringify(again.raw), /169\.254|a9fe|kubernetes|\]:\s*<?\s*javascript/, address);
+  }
+  save.source_url = 'HTTPS://Example.com';
+  assertEquals((await call(b, 'get_item', { ids: [HARNESS] })).data.items[0].link, 'https://example.com/');
 });
 
 Deno.test('mcp: a token is as long as a person’s account makes it, up to what a header carries', async () => {
