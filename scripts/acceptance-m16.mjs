@@ -19,6 +19,11 @@
 //     person left; a place merged over several saves is read only through a save the app may
 //     read, and not at all once the person took it off the map; `capture` refuses the app the
 //     actions those milestones added;
+//   * what M14 and M15 added: a recording with a photo and its slides attached is read with what
+//     was attached by label, second and note, and never the photo, the deck or their files; a
+//     save sent to join another is not an app's before the add or after it; a picture the share
+//     card saved is not an app's while it waits for its file, and is once it is read; `capture`
+//     refuses the app every action and field M14 and M15 added, also beside a valid card token;
 //   * the day's 300 calls: the 300th is answered, the next is refused, and the app cannot move
 //     the counter;
 //   * removing the app on the page stops it at the next request, its refresh token is dead, and
@@ -47,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { createConnect, readRequest } from '../connect/oauth/consent/connect-logic.js';
+import { audioPath, BUCKET_AUDIO, SEGMENT_MIME } from '../supabase/functions/_shared/shared/recording.ts';
 import { assertLocal, localStack } from './local-stack.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -258,6 +264,40 @@ async function exchange(fields, withKey = true) {
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const LAT = 13.7563;
 const LNG = 100.5018;
+
+// M14 and M15: a picture as the share card makes it (also used here as a photo the app attaches), the
+// fixture deck M14's stand-in lecture is about, and a minute of audio.
+const JPEG = readFileSync(root + 'fixtures/m15/shared.jpg');
+const JPEG_THUMB = readFileSync(root + 'fixtures/m15/shared-thumb.jpg');
+const JPEG_TRIAGE = readFileSync(root + 'fixtures/m15/shared-triage.jpg').toString('base64');
+const SLIDES = readFileSync(root + 'fixtures/m14/table-of-answers-slides.pdf');
+const CLIP = readFileSync(root + 'fixtures/m6/segment.m4a');
+/** A JPEG's size, from its own header. */
+function jpegSize(bytes) {
+  for (let at = 2; at < bytes.length && bytes[at] === 0xff; at += 2 + bytes.readUInt16BE(at + 2)) {
+    const marker = bytes[at + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+  }
+  throw new Error('fixtures/m15/shared.jpg is not a JPEG this script can read');
+}
+const JPEG_SIZE = jpegSize(JPEG);
+/** Files this run puts in storage outside `<user>/m16/`, removed when it ends: bucket, then paths. */
+const stored = { originals: [], derived: [], [BUCKET_AUDIO]: [] };
+async function put(who, bucket, path, bytes, type) {
+  const response = await fetch(`${url}/storage/v1/object/${bucket}/${path}`, { method: 'POST', headers: { ...who.headers, 'Content-Type': type, 'x-upsert': 'true' }, body: bytes });
+  await response.arrayBuffer().catch(() => null);
+  if (!response.ok) throw new Error(`upload to ${bucket} failed with ${response.status}`);
+  stored[bucket].push(path);
+}
+/** The phone asks again while a save is being written (`busy`): so does this. */
+async function patiently(who, body) {
+  const started = Date.now();
+  for (;;) {
+    const answer = await fn(who, 'capture', body);
+    if (!(answer.status === 409 && answer.body.error === 'busy') || Date.now() - started > READY_MS) return answer;
+    await sleep(local ? 400 : 4000);
+  }
+}
 
 let reader = null;
 let other = null;
@@ -809,13 +849,182 @@ try {
   const appSaves = await ask(appNow, '/rest/v1/items?select=id');
   check(rows(appSaves)?.length === appReads.size && appSaves.body.every((row) => appReads.has(row.id)), `in all, the app reads ${appReads.size} saves: the first note, the save made of two, and the restaurant’s save that is not in the bin (${rows(appSaves)?.length})`);
 
+  // ---------------------------------------------------------------- 4c. what M14 and M15 added
+  console.log('\n4c. What M14 and M15 added: a recording with its attachments, a save on its way to join, a card’s picture');
+  const LONG_MS = local ? 3 * 60_000 : 10 * 60_000;
+  const saveRow = async (id) => (await rest(me, `items?select=id,status,error,type,rewriting,hidden_in_areas,view_data,article&id=eq.${id}`))[0] ?? null;
+  /** A photo or a screenshot as the app sends it: the request, the file and its thumbnail as the person, then "the file is there". */
+  const savePhoto = async (id, extra) => {
+    const [made] = await Promise.all([
+      fn(me, 'capture', { action: 'create', id, captured_at: new Date().toISOString(), timezone, type: 'photo', original: { name: 'board.jpg', mime: 'image/jpeg', bytes: JPEG.length, ...JPEG_SIZE }, triage_image: JPEG_TRIAGE, ...extra }),
+      put(me, 'originals', `${reader.id}/${id}/original.jpg`, JPEG, 'image/jpeg'),
+      put(me, 'derived', `${reader.id}/${id}/thumb.jpg`, JPEG_THUMB, 'image/jpeg'),
+    ]);
+    const told = await fn(me, 'capture', { action: 'uploaded', id });
+    return made.status === 200 && told.status === 200;
+  };
+  const ODD = 'okapi gramophone';
+  const BOARD_NOTE = `The ${ODD} sketch from the board at the end.`;
+
+  // M14: a lecture is recorded, and a photo of the board and its slides are attached while it runs.
+  const lecture = randomUUID();
+  const board = randomUUID();
+  const deck = randomUUID();
+  const LECTURE = 'Acceptance: lecture with its slides';
+  const recordStarted = await fn(me, 'capture', { action: 'record_start', id: lecture, captured_at: new Date().toISOString(), timezone, title: LECTURE, title_edited: true });
+  const boardSent = await savePhoto(board, { joins: lecture, text: BOARD_NOTE });
+  const [deckSent] = await Promise.all([
+    fn(me, 'capture', { action: 'create', id: deck, captured_at: new Date().toISOString(), timezone, type: 'document', original: { name: 'table-of-answers-slides.pdf', mime: 'application/pdf', bytes: SLIDES.length }, joins: lecture }),
+    put(me, 'originals', `${reader.id}/${deck}/original.pdf`, SLIDES, 'application/pdf'),
+  ]);
+  const deckTold = await fn(me, 'capture', { action: 'uploaded', id: deck });
+  check(recordStarted.status === 200 && boardSent && deckSent.status === 200 && deckTold.status === 200, `the person starts a recording, and sends a photo and a deck that join it (${recordStarted.status}, ${deckSent.status})`);
+  const [boardRead, deckRead] = await Promise.all([until(() => saveRow(board), (row) => row?.status === 'ready' || row?.status === 'failed', READY_MS), until(() => saveRow(deck), (row) => row?.status === 'ready' || row?.status === 'failed', READY_MS)]);
+  check(boardRead?.status === 'ready' && deckRead?.status === 'ready' && boardRead.hidden_in_areas === true && deckRead.hidden_in_areas === true, `both are read, and are out of the Areas from the start (${boardRead?.status}, ${deckRead?.status})`);
+  const [appWhileRunning, appAttachedRows, appAttachedChunks, readWhileRunning] = await Promise.all([
+    ask(appNow, `/rest/v1/items?select=id&id=in.(${lecture},${board},${deck})`),
+    ask(appNow, `/rest/v1/items?select=id&id=in.(${board},${deck})`),
+    ask(appNow, `/rest/v1/item_chunks?select=item_id&item_id=in.(${board},${deck})`),
+    tool(appToken, 'get_item', { ids: [lecture, board, deck] }),
+  ]);
+  counted += 1;
+  check(rows(appWhileRunning)?.length === 0 && rows(appAttachedRows)?.length === 0 && rows(appAttachedChunks)?.length === 0 && !readWhileRunning.isError && readWhileRunning.data.items?.length === 0, 'while it runs, the app reads neither the recording nor what was sent to join it, nor their text');
+  const pinned = await patiently(me, { action: 'combine', id: randomUUID(), item_ids: [board, deck], into: lecture, at_seconds: [42, 5] });
+  check(pinned.status === 200 && pinned.body.combined === 'added', `the two are attached at 0:42 and 0:05 (${pinned.status} ${pinned.body.combined ?? pinned.body.error ?? ''})`);
+  let stopped = { status: 0 };
+  for (let ord = 0; ord < 3; ord++) {
+    await put(me, BUCKET_AUDIO, audioPath(reader.id, lecture, ord), CLIP, SEGMENT_MIME);
+    const told = await fn(me, 'capture', { action: 'segment', id: lecture, ord, t_start: ord * 60, t_end: ord * 60 + 60, overlap: 0, gap: 0 });
+    if (told.status !== 200) stopped = told;
+  }
+  if (stopped.status === 0) stopped = await fn(me, 'capture', { action: 'record_stop', id: lecture, duration_seconds: 180, title: LECTURE, title_edited: true });
+  const heard = await until(
+    () => saveRow(lecture),
+    (row) => row?.status === 'failed' || (row?.status === 'ready' && row.rewriting === false && (row.view_data?.attached ?? []).length === 2 && (!local || row.view_data?.slides)),
+    LONG_MS,
+  );
+  check(stopped.status === 200 && heard?.status === 'ready' && heard.type === 'recording' && (heard.view_data?.attached ?? []).length === 2, `three minutes are recorded and read, with both attached (${stopped.status}, ${heard?.status}${heard?.error ? `: ${heard.error}` : ''})`);
+  const spans = heard?.view_data?.slides?.spans ?? [];
+  if (local) check(spans.length > 0 && heard.view_data.slides.item_id === deck, `and the stand-in lecture says which slide was up when (${spans.map((span) => `${span.n} at ${span.t}`).join(', ') || 'none'})`);
+  else if (spans.length === 0) note('the real model matched no slide this time; what an app is told of the slides does not depend on it');
+  appReads.add(lecture);
+  const readLecture = await tool(appToken, 'get_item', { ids: [lecture, board, deck] });
+  counted += 1;
+  const lectureItem = readLecture.data.items?.[0];
+  check(!readLecture.isError && readLecture.data.items?.length === 1 && lectureItem?.id === lecture && lectureItem.type === 'recording' && String(lectureItem.text ?? '').length > 0, 'get_item reads the recording, and neither the photo nor the deck as a save of its own');
+  check(
+    lectureItem?.attached?.length === 2 &&
+      lectureItem.attached.every((thing) => Object.keys(thing).sort().join() === 'at_seconds,label,note' && thing.label.length > 0) &&
+      lectureItem.attached.map((thing) => thing.at_seconds).join() === '5,42' &&
+      lectureItem.attached[1].note === BOARD_NOTE &&
+      lectureItem.attached[0].note === null,
+    `what was attached is told by label, second and note (${(lectureItem?.attached ?? []).map((thing) => `${thing.label} at ${thing.at_seconds}`).join(', ')})`,
+  );
+  check(!readLecture.text.includes(board) && !readLecture.text.includes(deck) && !/original\.(jpg|pdf)|"spans"|"slides"/.test(readLecture.text), 'and not by the id or the file of the save behind it, nor the slide spans');
+  const lectureChunks = await until(() => rest(me, `item_chunks?select=content&item_id=eq.${lecture}`), (found) => found.some((row) => row.content.toLowerCase().includes('okapi')), READY_MS);
+  const foundBoard = await tool(appToken, 'search_saves', { query: ODD });
+  counted += 1;
+  check(lectureChunks.some((row) => row.content.toLowerCase().includes('okapi')) && !foundBoard.isError && foundBoard.data.hits?.some((hit) => hit.item_id === lecture) && !foundBoard.data.hits.some((hit) => [board, deck].includes(hit.item_id)), 'a search for words only the photo’s note has finds the recording, never the photo');
+  const [appLectureRow, appBoardFile, appRelationsNow] = await Promise.all([
+    ask(appNow, `/rest/v1/items?select=view_data&id=eq.${lecture}`),
+    fetch(`${url}/storage/v1/object/authenticated/originals/${reader.id}/${board}/original.jpg`, { headers: appNow.headers }).then(async (response) => (await response.arrayBuffer().catch(() => null), response.status)),
+    ask(appNow, `/rest/v1/item_relations?select=t_seconds&parent_item_id=eq.${lecture}`),
+  ]);
+  check(rows(appRelationsNow)?.length === 0 && appBoardFile >= 400, `at the Data API the app reads no row that says what was attached when, and the photo’s file is not its to open (${appBoardFile})`);
+  // Known and accepted (docs/DEVIATIONS.md, M16, "Merged with M14 and M15"): columns cannot be hidden, so the recording's own view names what was attached.
+  if (rows(appLectureRow)?.[0]?.view_data?.attached?.length === 2) note('at the Data API the app reads the recording’s whole view, which names the saves attached and their paths; neither the saves nor the files are its to read');
+
+  // M14: a note sent to join a save is that save's from the start, before the request that adds it arrives.
+  const joining = randomUUID();
+  const JOIN_TEXT = `The ${ODD} ferry timetable, the winter one.`;
+  const joinSent = await fn(me, 'capture', { action: 'create', id: joining, captured_at: new Date().toISOString(), timezone, type: 'note', text: JOIN_TEXT, joins: guideId });
+  const joinRead = await until(() => saveRow(joining), (row) => row?.status === 'ready' || row?.status === 'failed', READY_MS);
+  const [appJoining, appJoiningChunks, readJoining] = await Promise.all([
+    ask(appNow, `/rest/v1/items?select=id&id=eq.${joining}`),
+    ask(appNow, `/rest/v1/item_chunks?select=item_id&item_id=eq.${joining}`),
+    tool(appToken, 'get_item', { ids: [joining] }),
+  ]);
+  counted += 1;
+  check(joinSent.status === 200 && joinRead?.status === 'ready' && joinRead.hidden_in_areas === true && rows(appJoining)?.length === 0 && rows(appJoiningChunks)?.length === 0 && readJoining.data.items?.length === 0, `a note sent to join the save made of two is read, out of the Areas, and not the app’s, before it is added (${joinSent.status}, ${joinRead?.status})`);
+  const joinedAnswer = await patiently(me, { action: 'combine', id: randomUUID(), item_ids: [joining], into: guideId });
+  const regrown = await until(() => saveRow(guideId), (row) => row?.status === 'ready' && row.rewriting === false && (row.article?.pages ?? []).length === 3, LONG_MS);
+  const readGrown = await tool(appToken, 'get_item', { ids: [guideId, joining] });
+  counted += 1;
+  const grownItem = readGrown.data.items?.[0];
+  check(joinedAnswer.status === 200 && (regrown?.article?.pages ?? []).length === 3 && readGrown.data.items?.length === 1 && grownItem?.id === guideId && grownItem.pages?.length === 3 && !readGrown.text.includes(joining), `once added it is the save’s third page for the app, told by name, and still not a save of its own (${joinedAnswer.status} ${joinedAnswer.body.combined ?? joinedAnswer.body.error ?? ''}, ${grownItem?.pages?.length})`);
+
+  // M15: a picture the share card saves with the phone's capture token.
+  const card = randomBytes(32).toString('base64url');
+  await rest(me, 'devices', { method: 'POST', headers: quietly, body: JSON.stringify({ capture_token_hash: createHash('sha256').update(card).digest('hex') }) });
+  const asCard = { headers: { apikey: key, Authorization: `Bearer ${key}`, 'x-capture-token': card } };
+  const appAndCard = { headers: { ...appNow.headers, 'x-capture-token': card } };
+  const picture = randomUUID();
+  const pictureBody = (id) => ({ action: 'create', id, captured_at: new Date().toISOString(), timezone, type: 'photo', original: { name: 'IMG_0412.jpg', mime: 'image/jpeg', bytes: JPEG.length, ...JPEG_SIZE }, triage_image: JPEG_TRIAGE, thumb: JPEG_THUMB.toString('base64') });
+  const sneaked = randomUUID();
+  const appAsCard = await fn(appAndCard, 'capture', pictureBody(sneaked));
+  check(appAsCard.status === 403 && (await itemOf(me, sneaked)) === null, `the app’s token beside a valid card token cannot save a picture (${appAsCard.status})`);
+  const shared = await fn(asCard, 'capture', pictureBody(picture));
+  stored.derived.push(`${reader.id}/${picture}/thumb.jpg`);
+  const address = typeof shared.body.upload_path === 'string' ? shared.body.upload_path : '';
+  check(shared.status === 200 && shared.body.status === 'queued' && address.length > 0, `the card saves a picture and is given where to put it (${shared.status})`);
+  const [appQueued, readQueued] = await Promise.all([ask(appNow, `/rest/v1/items?select=id&id=eq.${picture}`), tool(appToken, 'get_item', { ids: [picture] })]);
+  counted += 1;
+  check(rows(appQueued)?.length === 0 && readQueued.data.items?.length === 0, 'while it waits for its file, the picture is not the app’s to read');
+  const [appUploaded, appSettle] = await Promise.all([fn(appAndCard, 'capture', { action: 'uploaded', id: picture }), fn(appAndCard, 'capture', { action: 'share_settle', id: picture, area_ids: [fun.id], note: 'An app’s note' })]);
+  const cardPut = await fetch(`${url}${address}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', apikey: key, Authorization: `Bearer ${key}` }, body: JPEG });
+  await cardPut.arrayBuffer().catch(() => null);
+  stored.originals.push(`${reader.id}/${picture}/original.jpg`);
+  const cardTold = await fn(asCard, 'capture', { action: 'uploaded', id: picture });
+  const pictureRead = await until(() => itemOf(me, picture), (row) => row?.status === 'ready' || row?.status === 'failed', READY_MS);
+  const pictureRow = (await rest(me, `items?select=context_note,card_device_id&id=eq.${picture}`))[0];
+  check(appUploaded.status === 403 && appSettle.status === 403 && pictureRow?.context_note === null, `beside the card token the app can neither say the file is there nor settle the picture (${appUploaded.status}, ${appSettle.status})`);
+  check(cardPut.ok && cardTold.status === 200 && pictureRead?.status === 'ready', `the card puts the file at its address and says so, and the picture is read (${cardPut.status}, ${cardTold.status}, ${pictureRead?.status})`);
+  appReads.add(picture);
+  const [appPicture, readPicture] = await Promise.all([ask(appNow, `/rest/v1/items?select=id,card_device_id&id=eq.${picture}`), tool(appToken, 'get_item', { ids: [picture] })]);
+  counted += 1;
+  check(rows(appPicture)?.length === 1 && readPicture.data.items?.length === 1 && !readPicture.text.includes(pictureRow?.card_device_id ?? 'no mark') && !/card_device_id|thumb\.jpg|original\.jpg/.test(readPicture.text), 'once read it is: get_item gives it without the phone it came from or its files');
+  if (rows(appPicture)?.[0]?.card_device_id === pictureRow?.card_device_id) note('at the Data API the app reads the mark of the phone whose card made the picture (accepted: it names a row the app cannot read, and opens nothing)');
+
+  // Every action and field M14 and M15 added, sent with the app's own token, and with a card token beside it.
+  const before4c = await Promise.all([saveRow(lecture), saveRow(board), saveRow(guideId), rest(me, 'items?select=id')]);
+  const m14m15 = [
+    { action: 'combine', id: randomUUID(), item_ids: [mine], into: lecture, at_seconds: [7] },
+    { action: 'combine', id: randomUUID(), item_ids: [mine], into: guideId },
+    { action: 'relation', op: 'undo', kind: 'combined', item_id: lecture, other_ids: [board] },
+    { action: 'apart', item_ids: [board, joining] },
+    { action: 'create', id: randomUUID(), captured_at: new Date().toISOString(), timezone, type: 'note', text: 'An app’s note that joins.', joins: lecture },
+    { action: 'record_start', id: randomUUID(), captured_at: new Date().toISOString(), timezone, title: 'An app’s voice note', joins: guideId },
+    pictureBody(randomUUID()),
+    { action: 'uploaded', id: picture },
+    { action: 'share_settle', id: picture, area_ids: [school.id], note: 'An app’s note' },
+    { action: 'retranscribe', id: lecture },
+  ];
+  const refusedPlain = await Promise.all(m14m15.map((body) => fn(appNow, 'capture', body)));
+  const refusedBeside = await Promise.all(m14m15.map((body) => fn(appAndCard, 'capture', body)));
+  const after4c = await Promise.all([saveRow(lecture), saveRow(board), saveRow(guideId), rest(me, 'items?select=id')]);
+  check(
+    [...refusedPlain, ...refusedBeside].every((answer) => answer.status === 403),
+    `capture refuses the app combine into a recording and into a save, Undo of a page, apart, joins, a voice note that joins, the card’s picture, uploaded, share_settle and retranscribe, with or without a card token (${[...refusedPlain, ...refusedBeside].map((answer) => answer.status).join(', ')})`,
+  );
+  check(
+    JSON.stringify(after4c[0]?.view_data?.attached) === JSON.stringify(before4c[0]?.view_data?.attached) && after4c[0]?.rewriting === false && after4c[1]?.hidden_in_areas === true && (after4c[2]?.article?.pages ?? []).length === 3 && after4c[3].length === before4c[3].length,
+    'and nothing moved: the recording has what it had, the photo is still its, the save still has three pages, and no save was made',
+  );
+  // Scribe may have made an Area for the lecture or the picture (the stand-in files by what a save says). From here on
+  // the person's Areas are these.
+  const areaNames = (await rest(me, 'areas?select=name&deleted_at=is.null&order=sort.asc')).map((area) => area.name);
+  const appAreasNow = await ask(appNow, '/rest/v1/areas?select=name&order=sort.asc');
+  check(areaNames.slice(0, 2).join() === 'Fun,School' && rows(appAreasNow)?.map((area) => area.name).join() === areaNames.join(), `the app reads the person’s Areas as they now are (${areaNames.join(', ')})`);
+  const appSavesNow = await ask(appNow, '/rest/v1/items?select=id');
+  check(rows(appSavesNow)?.length === appReads.size && appSavesNow.body.every((row) => appReads.has(row.id)), `in all, the app now reads ${appReads.size} saves: those above, the recording and the card’s picture (${rows(appSavesNow)?.length})`);
+
   // ---------------------------------------------------------------- 5. the day's limit
   console.log(`\n5. The day's ${CALLS_PER_DAY} calls`);
   const day = (await usageOf(reader.id))[0]?.day;
   const capturesBefore = (await usageOf(reader.id))[0]?.captures;
   await must(`/rest/v1/usage_daily?user_id=eq.${reader.id}&day=eq.${day}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ mcp_calls: CALLS_PER_DAY - 1 }) });
   const last = await tool(appToken, 'list_areas', {});
-  check(!last.isError && last.data.areas?.length === 2, `call ${CALLS_PER_DAY} of the day is answered`);
+  check(!last.isError && last.data.areas?.length === areaNames.length, `call ${CALLS_PER_DAY} of the day is answered`);
   const over = await tool(appToken, 'search_saves', { query: 'spare key neighbours' }, '2026');
   check(over.isError && over.said.includes('limit') && !over.said.includes('lighthouse') && !over.text.includes(mine), 'the next one is refused in a sentence, with nothing of the person’s in it');
   const again = await tool(appToken, 'get_item', { ids: [mine] });
@@ -832,7 +1041,7 @@ try {
   console.log('\n6. The person removes the app');
   await must(`/rest/v1/usage_daily?user_id=eq.${reader.id}&day=eq.${day}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ mcp_calls: 0 }) });
   const before = await tool(appToken, 'list_areas', {});
-  check(!before.isError && before.data.areas?.length === 2, 'the app works until then');
+  check(!before.isError && before.data.areas?.length === areaNames.length, 'the app works until then');
   const manage = await page.signIn(reader.email, reader.password);
   if (!manage.ok) throw new Error('the page could not sign in');
   const connected = await page.apps(manage.accessToken);
@@ -858,7 +1067,7 @@ try {
   check(afterTables.every((answer) => !answer.ok || (Array.isArray(answer.body) && answer.body.length === 0)), `after Remove, the token the app still holds reads no row in any table at the Data API (${afterTables.filter((answer) => answer.ok && answer.body.length > 0).length} tables answered with rows)`);
   check((!afterSearch.ok || afterSearch.body.length === 0) && !afterFile.ok && (!afterKind.ok || afterKind.body === 'app_gone'), `finds nothing by searching, opens no file, and is known as a removed app (${afterSearch.status}, ${afterFile.status}, ${JSON.stringify(afterKind.body)?.slice(0, 12)})`);
   const stillMe = await ask(me, '/rest/v1/areas?select=name&deleted_at=is.null');
-  check(stillMe.ok && stillMe.body.length === 2, 'the person’s own session is untouched');
+  check(stillMe.ok && stillMe.body.length === areaNames.length, 'the person’s own session is untouched');
 
   // ---------------------------------------------------------------- 7. a token without the claim
   console.log('\n7. An app’s session, and the person signing out everywhere');
@@ -875,7 +1084,7 @@ try {
   const secondToken = regranted.body.access_token;
   const secondApp = { headers: { apikey: key, Authorization: `Bearer ${secondToken}` } };
   const worksAgain = await ask(secondApp, '/rest/v1/areas?select=name');
-  check(worksAgain.ok && worksAgain.body.length === 2, 'which reads the person’s Areas');
+  check(worksAgain.ok && worksAgain.body.length === areaNames.length, 'which reads the person’s Areas');
 
   // The review's forgery: the app's real session in a token that lacks `client_id`. Only the project's own signing
   // secret can make one, so this is tried on the local stack, whose secret the Supabase CLI hands out.
@@ -914,7 +1123,7 @@ try {
       check(!changed(bareWrite) && !changed(bareInsert) && rows(bareFacts)?.length === 0 && !bareFile.ok && rows(bareItems)?.length === appReads.size && bareMcp.status === 401, `it changes nothing, reads no memory and no file, reads only what an app reads, and mcp does not serve it (${bareWrite.status}, ${bareInsert.status}, ${bareFile.status}, ${bareMcp.status})`);
       const stampAfter = (await must(`/rest/v1/profiles?select=delete_requested_at&id=eq.${reader.id}`))[0]?.delete_requested_at ?? null;
       const areasAfter = await rest(me, 'areas?select=name&deleted_at=is.null&order=sort.asc');
-      check((await itemOf(me, plantedId)) === null && stampAfter === null && areasAfter.map((area) => area.name).join() === 'Fun,School', 'nothing was saved, renamed or asked to be deleted');
+      check((await itemOf(me, plantedId)) === null && stampAfter === null && areasAfter.map((area) => area.name).join() === areaNames.join(), 'nothing was saved, renamed or asked to be deleted');
     }
   }
 
@@ -930,10 +1139,11 @@ try {
   // until it noticed. It reads as before until it expires.
   const meAfterSignOut = await ask(me, '/rest/v1/areas?select=name&deleted_at=is.null');
   const kindAfterSignOut = await ask(me, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' });
-  check(meAfterSignOut.ok && meAfterSignOut.body.length === 2 && kindAfterSignOut.body === 'person', `the person’s own token, still in date, reads their library as before (${meAfterSignOut.status}, ${JSON.stringify(kindAfterSignOut.body)})`);
+  check(meAfterSignOut.ok && meAfterSignOut.body.length === areaNames.length && kindAfterSignOut.body === 'person', `the person’s own token, still in date, reads their library as before (${meAfterSignOut.status}, ${JSON.stringify(kindAfterSignOut.body)})`);
 } finally {
   // Everything made here goes, however the run ended.
   if (client?.client_id) await server(`/auth/v1/admin/oauth/clients/${client.client_id}`, { method: 'DELETE' }).catch(() => {});
+  for (const [bucket, paths] of Object.entries(stored)) if (paths.length > 0) await server(`/storage/v1/object/${bucket}`, { method: 'DELETE', body: JSON.stringify({ prefixes: paths }) }).catch(() => {});
   await removeAccount(reader).catch(() => {});
   await removeAccount(other).catch(() => {});
 }
