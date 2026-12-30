@@ -7,6 +7,7 @@ import { findSimilarArea } from './areas.ts';
 import type { ChatTurn } from './chat.ts';
 import { isImageType, isVideoType, PIPELINE_VIEWS, type ItemType, type PipelineView } from './items.ts';
 import { clockSeconds } from './links.ts';
+import { SlidesData } from './slides.ts';
 import { knownPlaceForKey, placeNameKey, type KnownPlace } from './places.ts';
 import {
   areaForKey,
@@ -118,6 +119,8 @@ export const TranscriptData = z.object({
       }),
     )
     .optional(),
+  /** A lecture with its slides attached (M14): which slide of that deck was up when. See slides.ts. */
+  slides: SlidesData.optional(),
 });
 export type TranscriptData = z.infer<typeof TranscriptData>;
 

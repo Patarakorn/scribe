@@ -24,7 +24,7 @@ import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@s
 import { readSlides } from './deck';
 import { filedWhere, followReminders } from './follow';
 import { loadKnownPlaces, storePlaces } from './places';
-import { attachedView, attachedWords, chapterLong, loadAttached, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
+import { attachedView, attachedWords, chapterLong, loadAttached, loadNotes, LONG_TRANSCRIPT_CHARS, matchSlides, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
@@ -305,6 +305,10 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // What the person added to the recording (M14): shown to the model beside the transcript, each
     // thing with the second it was attached at. One still being read joins on the next write.
     const things = recording ? (await loadAttached({ item_id: job.item_id, user_id: job.user_id }, deps)).filter((thing) => thing.status === 'ready') : [];
+    // A lecture with its slides among them: which slide was up when. Asked once, kept after that.
+    const matchStarted = Date.parse(deps.now());
+    const matched = things.length > 0 ? await matchSlides(deps, { things, spoken, title: item.title, before: item.view_data }) : null;
+    if (matched?.usage) await logStage(job, deps, 'slides', matchStarted, matched.usage);
 
     // A deck is possible for a PDF of slides. On a first read its pages are counted from the
     // file; when only the article is written again, the deck is the one already drawn (its pages
@@ -380,7 +384,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? { ...recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek), ...(things.length > 0 ? { attached: attachedView(things) } : {}) } : viewData,
+      view_data: recording ? { ...recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek), ...(things.length > 0 ? { attached: attachedView(things) } : {}), ...(matched ? { slides: matched.slides } : {}) } : viewData,
       article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
       ...(options.original ? { text_edited: false } : {}),

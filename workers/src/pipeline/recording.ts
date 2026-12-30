@@ -7,7 +7,8 @@ import { clockLabel, clockSeconds, formatTimedText, type Segment } from '@scribe
 import { attachedInputs, attachedLine, type AttachedInput, MAX_GUIDE_PAGES, pagePicture } from '@scribe/shared/mixed';
 import { pageLabel } from '@scribe/shared/relate';
 import { BUCKET_AUDIO, isMarkerLine, lastSentence, NO_SPEECH, NOTHING_RECORDED, recordingRawText, stitchSegments, transcriptWindows } from '@scribe/shared/recording';
-import type { TranscriptData } from '@scribe/shared/understand';
+import { normalizeSlideSpans, slideInputs, slideLines, type SlidesData, slidesKey } from '@scribe/shared/slides';
+import { DeckData, TranscriptData } from '@scribe/shared/understand';
 
 import { type LinkPending, type PipelineDeps, PermanentError, type Usage } from './types';
 
@@ -209,6 +210,45 @@ export function attachedView(things: readonly Attached[]): NonNullable<Transcrip
 /** What the model and search are shown of them. */
 export function attachedWords(things: readonly Attached[]): AttachedInput[] {
   return attachedInputs(things.map((thing) => ({ label: pageLabel(thing), t: thing.t, text: thing.raw_text, note: thing.context_note })));
+}
+
+// ------------------------------------------------------------------ a lecture with its slides (M14)
+
+/**
+ * Which slide was up when, for a recording that has a deck among what was added to it (the first
+ * one, when there are two). Null when it has none. The answer the recording already has is kept
+ * while the deck and the transcript are what it was made from, so writing the recording again
+ * for another reason costs nothing; "Transcribe again" asks again.
+ *
+ * It never fails the recording: when the model cannot be asked or its answer cannot be used,
+ * the slides are listed with no times (`key` empty), and the next write asks again.
+ */
+export async function matchSlides(deps: PipelineDeps, input: { things: readonly Attached[]; spoken: readonly Segment[]; title: string | null; before: unknown }): Promise<{ slides: SlidesData; usage: Usage | null } | null> {
+  let found: { id: string; deck: DeckData } | null = null;
+  for (const thing of input.things) {
+    const deck = DeckData.safeParse(thing.view_data);
+    if (deck.success && deck.data.pages.length > 0) {
+      found = { id: thing.id, deck: deck.data };
+      break;
+    }
+  }
+  if (!found) return null;
+  const slides = slideInputs(found.deck.pages);
+  const lines = slideLines(input.spoken);
+  const key = slidesKey(found.id, slides, lines);
+  const before = TranscriptData.safeParse(input.before);
+  const kept = before.success ? before.data.slides : undefined;
+  if (kept && kept.item_id === found.id && kept.key === key) return { slides: kept, usage: null };
+  const untimed: SlidesData = { item_id: found.id, key: '', spans: [] };
+  if (!deps.ai.matchSlides || lines.length === 0 || slides.length === 0) return { slides: untimed, usage: null };
+  try {
+    const answer = await deps.ai.matchSlides({ title: input.title, slides, lines });
+    const spans = normalizeSlideSpans(answer.raw, { lines, slides: Math.max(...slides.map((slide) => slide.n)) });
+    return { slides: { item_id: found.id, key, spans }, usage: answer.usage };
+  } catch (error) {
+    console.warn('could not match the slides to the recording', { deck: found.id, error: error instanceof Error ? error.message : 'unknown error' });
+    return { slides: untimed, usage: null };
+  }
 }
 
 // ------------------------------------------------------------------ chapters of a long recording

@@ -3,6 +3,7 @@
 import { shortDate } from '@scribe/shared/dates';
 import { isVideoType, type ItemType, typeLabel } from '@scribe/shared/items';
 import { reminderLabels } from '@scribe/shared/reminder-labels';
+import type { SlidesData } from '@scribe/shared/slides';
 import { type Article, DeckData, EventData, FollowAlongData, ThreadData, TranscriptData } from '@scribe/shared/understand';
 
 import type { MapPlace } from '@/lib/map-logic';
@@ -97,6 +98,12 @@ export const deckOf = (detail: SaveDetail): DeckData | null => {
 };
 
 /**
+ * A lecture recorded with its slides attached (M14): the deck it was given, and which slide was
+ * up when. The deck's pages are the deck's own (a save of its own); the recording keeps the times.
+ */
+export const lectureSlidesOf = (detail: SaveDetail): SlidesData | null => (detail.item.type === 'recording' ? (transcriptOf(detail)?.slides ?? null) : null);
+
+/**
  * The views this save has something to show in ("Show as…"): its special view first, a map when
  * it names places, a list when it has actionables, and always the article. A plain photo has only itself.
  */
@@ -107,7 +114,7 @@ export function availableViews(detail: SaveDetail): SaveView[] {
   if (eventOf(detail)) views.push('event');
   if (transcriptOf(detail)) views.push('transcript');
   if (followOf(detail)) views.push('follow_along');
-  if (deckOf(detail)) views.push('deck');
+  if (deckOf(detail) || lectureSlidesOf(detail)) views.push('deck');
   if (detail.places.length > 0) views.push('map');
   if (detail.actionables.length > 0) views.push('list');
   views.push('article');

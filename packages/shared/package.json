@@ -10,6 +10,7 @@
     "./areas": "./src/areas.ts",
     "./area-summary": "./src/area-summary.ts",
     "./mixed": "./src/mixed.ts",
+    "./slides": "./src/slides.ts",
     "./moved": "./src/moved.ts",
     "./ask": "./src/ask.ts",
     "./capture": "./src/capture.ts",

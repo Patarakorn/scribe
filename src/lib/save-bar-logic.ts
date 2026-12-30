@@ -82,7 +82,8 @@ export const MENU: readonly MenuRule[] = [
   // Anything read can be added to (M14): a photo, a PDF, a note or a voice note joins it. Not a save that is a page of another: the save it is in is the one to add to.
   { id: 'add', icon: 'plus', label: () => 'Add to this save', offered: (detail, _shown, options) => settled(detail) && !options.page },
   { id: 'edit', icon: 'pencil', label: () => 'Edit', offered: (detail, shown) => canEdit(detail, shown) },
-  { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null },
+  // Not the slides of a lecture (M14): a recording always opens on its transcript, so the choice would not last.
+  { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null && !(shown === 'deck' && detail.item.type === 'recording') },
   { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail, _shown, options) => !options.page && settled(detail) && detail.item.text_edited },
   { id: 'delete', icon: 'trash', destructive: true, label: () => 'Delete', offered: (_detail, _shown, options) => !options.page },
 ];

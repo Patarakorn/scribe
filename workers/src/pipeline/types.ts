@@ -6,6 +6,7 @@ import type { Link, ResolvedLink } from '@scribe/shared/links';
 import type { AttachedInput } from '@scribe/shared/mixed';
 import type { KnownPlace } from '@scribe/shared/places';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
+import type { SlideMatchInput } from '@scribe/shared/slides';
 import type { AreaRef } from '@scribe/shared/triage';
 
 import type { PdfReader } from '../pdf/pages';
@@ -132,6 +133,11 @@ export type Ai = {
   matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Notes for one batch of a deck's slides. The answer is checked by normalizeDeckNotes. */
   deckNotes(input: DeckNotesCall): Promise<{ raw: unknown; usage: Usage }>;
+  /**
+   * Which slide of an attached deck was up when in a recording (M14). The answer is checked by
+   * normalizeSlideSpans. Optional: without it a lecture's slides are listed with no times.
+   */
+  matchSlides?(input: SlideMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** What an Area holds, written again after a save lands in it (M13). The answer is checked by normalizeAreaSummary. */
   summarizeArea(input: AreaSummaryInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */

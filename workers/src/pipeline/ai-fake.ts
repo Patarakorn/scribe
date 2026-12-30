@@ -1,5 +1,5 @@
 // The stand-in model for local runs and tests. See packages/shared/src/fake-ai.ts.
-import { fakeAreaSummaryRaw, fakeChaptersRaw, fakeCoverPick, fakeDeckNotesRaw, fakeEmbedding, fakeExtract, fakeGoalMatchRaw, fakeRelateRaw, fakeTranscript, fakeTriageRaw, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
+import { fakeAreaSummaryRaw, fakeChaptersRaw, fakeCoverPick, fakeDeckNotesRaw, fakeEmbedding, fakeExtract, fakeGoalMatchRaw, fakeRelateRaw, fakeSlideMatchRaw, fakeTranscript, fakeTriageRaw, fakeUnderstandRaw } from '@scribe/shared/fake-ai';
 import { EMBEDDING_DIMENSIONS } from '@scribe/shared/models';
 
 import { type Ai, PermanentError } from './types';
@@ -58,6 +58,9 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
     },
     async deckNotes(input) {
       return { raw: fakeDeckNotesRaw({ pages: input.pages.map((page) => ({ n: page.n, text: page.text })) }), usage };
+    },
+    async matchSlides(input) {
+      return { raw: fakeSlideMatchRaw(input), usage };
     },
     async chapter(input) {
       return { raw: fakeChaptersRaw(input), usage };

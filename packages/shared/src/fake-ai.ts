@@ -652,6 +652,27 @@ export function fakeTranscript(ord: number, overlapSeconds = 0): string {
   return `${fakeTranscript(ord - 1).split(' ').slice(-OVERLAP_WORDS).join(' ')} ${body}`;
 }
 
+/**
+ * Which slide was up when (M14): each slide at the first line, from the one before on, that says
+ * its title. The fixture deck's titles are phrases of the stand-in lecture, so a local run has
+ * slides that match and one that does not.
+ */
+export function fakeSlideMatchRaw(input: { slides: readonly { n: number; title: string; text?: string }[]; lines: readonly { t: number; text: string }[] }): unknown {
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const spoken = input.lines.filter((line) => !isMarkerLine(line.text));
+  const found: { n: number; at: string }[] = [];
+  let from = 0;
+  for (const slide of input.slides) {
+    const title = plain(slide.title);
+    if (!title) continue;
+    const at = spoken.findIndex((line, index) => index >= from && plain(line.text).includes(title));
+    if (at < 0) continue;
+    found.push({ n: slide.n, at: clockLabel(spoken[at].t) });
+    from = at;
+  }
+  return { slides: found };
+}
+
 /** Chapters for one part of a long transcript: where it starts and, when it is long enough, its middle. */
 export function fakeChaptersRaw(input: { text: string; max: number }): unknown {
   const lines = parseTimedText(input.text).filter((line) => !isMarkerLine(line.text));
