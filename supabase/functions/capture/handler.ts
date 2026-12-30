@@ -45,6 +45,11 @@
 // is not near it. A card's picture is counted before it is saved, so a save over the day's limit
 // never exists for a second request to find; its thumbnail must be a small whole JPEG.
 //
+// With M14. A token never sends `joins`, `combine`, `apart`, an Undo that names pages, or a
+// voice note: what the card saves is a save of its own, never added to one. A card's save the
+// person has since added to in the app is a page from that moment, and the token no longer
+// settles it; it may still say its file is there, which only queues the read the new save waits for.
+//
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
 import { coverJob, ingestJob, reindexJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
@@ -80,7 +85,7 @@ import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
-import { apart } from './apart.ts';
+import { apart, insideGuide } from './apart.ts';
 import { moved } from './moved.ts';
 import { combineNow, relation } from './relations.ts';
 
@@ -321,7 +326,9 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
 
   if (deviceId !== null) {
     const data = parsed.data;
-    const allowed = data.action === 'share_settle' || data.action === 'uploaded' || (data.action === 'create' && (data.url !== undefined || cardPicture(data)));
+    // A save the card makes is a save of its own: it never names one to join (M14's `joins`), and
+    // every action that adds to a save, takes a page out or gives one back is the app's alone.
+    const allowed = data.action === 'share_settle' || data.action === 'uploaded' || (data.action === 'create' && data.joins === undefined && (data.url !== undefined || cardPicture(data)));
     if (!allowed) return json({ error: 'not allowed with a capture token' }, 403);
     const used = await server.update(`devices?id=eq.${deviceId}`, { last_used_at: deps.now().toISOString() });
     if (!used.ok) console.error('could not note the capture token’s use', { status: used.status });
@@ -1086,7 +1093,9 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
   if (!item) return json({ error: 'not found' }, 404);
   // A token settles what its own phone's card saved: not a save the app made, and not one that has
   // become a page of another save since (hidden in its Area). Answered as any save that is not the card's.
-  if (context.card && (item.card_device_id !== context.deviceId || item.hidden_in_areas === true)) return json({ error: 'not_a_link' }, 409);
+  // Since M14 a save is a page from the moment it is added to another, and hidden only once that
+  // save has been written: both count.
+  if (context.card && (item.card_device_id !== context.deviceId || item.hidden_in_areas === true || (await insideGuide(context, [id])).has(id))) return json({ error: 'not_a_link' }, 409);
   // What the card saves: a link, or since M15 a picture. (The error keeps its M5 name; the card reads it.)
   const picture = typeof item.original_path === 'string' && item.original_mime === 'image/jpeg';
   if (typeof item.source_url !== 'string' && !picture) return json({ error: 'not_a_link' }, 409);
