@@ -21,7 +21,7 @@ import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/share
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
-import { followReminders, personMoved } from './follow';
+import { filedWhere, followReminders } from './follow';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -37,7 +37,14 @@ const LINK_READER = 'link-reader';
 const FALLBACK_AREA: ProposedArea = { name: 'Unsorted', emoji: '📁' };
 
 /** `deck_pages` is how many pages the deck stages have to draw: 0 for anything that is not a deck. */
-export type Understood = { area_ids: string[]; new_area: ProposedArea | null; context: string; deck_pages: number };
+export type Understood = {
+  area_ids: string[];
+  new_area: ProposedArea | null;
+  context: string;
+  deck_pages: number;
+  /** The save was moved away while the model was reading, so its suggestion was left for a read that knows where it is. */
+  unsettled: boolean;
+};
 export type StageResult<T = object> = ({ ok: true } & T) | { skipped: true } | { failed: string };
 
 type Item = {
@@ -69,13 +76,15 @@ type Item = {
   thumb_path: string | null;
   /** A page of a guide (M7, M13): not shown in its Areas as a save, and so not filed or painted for by itself. */
   hidden_in_areas: boolean | null;
+  /** The context note changed after Scribe filed the save: the next read files it again by the note (M13). */
+  note_changed: boolean | null;
   triage: { areas?: { area_id?: string }[]; new_area?: unknown } | null;
   captured_at: string;
   created_at: string;
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -112,7 +121,7 @@ async function guarded<T>(body: () => Promise<StageResult<T>>): Promise<StageRes
 }
 
 /** A short fingerprint of the context note, to notice a note typed while the save was being read. */
-function fingerprint(text: string | null): string {
+export function fingerprint(text: string | null): string {
   let hash = 2166136261;
   for (const char of text ?? '') hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   return `${(text ?? '').length}:${hash.toString(36)}`;
@@ -241,7 +250,12 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
 
 // ------------------------------------------------------------------ understand
 
-export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean } = {}): Promise<StageResult<Understood>> {
+/**
+ * `again`: the save has been read before (a rewrite, or a second read by the pipeline), so what
+ * only a first read does is skipped and its suggestion is this read's to decide. `last`: no read
+ * follows this one, so a suggestion it cannot vouch for is dropped rather than left open.
+ */
+export function understand(job: Job, deps: PipelineDeps, options: { again?: boolean; last?: boolean } = {}): Promise<StageResult<Understood>> {
   return guarded<Understood>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
@@ -293,7 +307,8 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const deckPages = oldDeck?.page_count ?? slides?.count ?? null;
 
     // Where the person moved the save, if they did (M13): the read is told, so what it suggests fits a save that belongs there.
-    const movedTo = await personMoved(job, deps);
+    const before = await filedWhere(job, deps);
+    const movedTo = before.moved;
     const filed = areas.filter((area) => movedTo.includes(area.id)).map((area) => area.name);
 
     const answer = await deps.ai.understand({
@@ -375,34 +390,43 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // A reminder that came from this save belongs to the goal the save helps, unless it has one.
     const goalId = result.goal_ids[0] ?? null;
     if (goalId) await deps.db.update('reminders', { user_id: job.user_id, source_item_id: job.item_id, goal_id: null }, { goal_id: goalId });
-    // Read again (the note changed, or something was added): a reminder that is still only a
-    // suggestion was made for the save as it read before. It is dropped, and made again below
-    // or not at all (M13). One the person added or dismissed is theirs and stays.
-    const stillSuggested = { user_id: job.user_id, source_item_id: job.item_id, status: 'suggested', created_via: 'suggestion', deleted_at: null };
-    if (options.again) await deps.db.remove('reminders', stillSuggested);
     // A photo that is a page of a save to come is suggested nothing: that one save gets the suggestion.
+    const stillSuggested = { user_id: job.user_id, source_item_id: job.item_id, status: 'suggested', created_via: 'suggestion', deleted_at: null };
     const [shown] = await deps.db.select<{ hidden_in_areas: boolean | null }>('items', owned(job), { columns: 'hidden_in_areas', limit: 1 });
-    // Moved while the model was reading: it was not told where the save is now, so what it suggests is not used.
-    const movedNow = await personMoved(job, deps);
-    const reminder = movedNow.join() === movedTo.join() && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false ? result.reminder : null;
-    // The person moved the save before it was read (M13): what triage suggested was for where
-    // Scribe had put it. It becomes this read's suggestion, under the same id (the card that
-    // follows a capture may still be showing it), or goes when nothing fits where the save is.
-    if (!options.again && movedNow.length > 0) {
-      if (reminder) await deps.db.update('reminders', stillSuggested, { ...reminder });
-      else await deps.db.remove('reminders', stillSuggested);
-    }
-    if (reminder) {
-      const suggested = await deps.db.select('reminders', { user_id: job.user_id, source_item_id: job.item_id }, { columns: 'id', limit: 1 });
-      if (suggested.length === 0) {
-        await deps.db.insert('reminders', { user_id: job.user_id, ...reminder, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
-      }
+    // What the read suggests, it suggests for a save that is where the read took it to be: where
+    // it was told the person put it, else where Scribe first filed it. The suggestion is decided
+    // by where the save is now that the read has ended: it still fits when the save is still
+    // there, whatever else happened meanwhile (an Area added beside it).
+    const after = await filedWhere(job, deps);
+    const assumed = movedTo.length > 0 ? movedTo : before.first;
+    const fits = after.moved.join() === movedTo.join() || assumed.every((areaId) => after.all.includes(areaId));
+    const reminder = fits && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false ? result.reminder : null;
+    // A suggestion that is still only a suggestion is this read's to decide when the save was
+    // read before (the note changed, or something was added), when the person moved it before it
+    // was read (what triage suggested was for where Scribe had put it), and when its note arrived
+    // after triage had filed it (M13). It is changed where it is, under the same id (the card
+    // that follows a capture may still be showing it), or goes when nothing fits. One the person
+    // added or dismissed is theirs and stays. Otherwise triage's suggestion is left alone.
+    const decide = options.again === true || after.moved.length > 0 || item.note_changed === true;
+    const suggest = async (proposed: NonNullable<typeof reminder>) => {
+      const known = await deps.db.select('reminders', { user_id: job.user_id, source_item_id: job.item_id }, { columns: 'id', limit: 1 });
+      if (known.length === 0) await deps.db.insert('reminders', { user_id: job.user_id, ...proposed, status: 'suggested', created_via: 'suggestion', source_item_id: job.item_id, goal_id: goalId });
+    };
+    if (!fits && !options.last) {
+      // Moved away while the model was reading: it did not know where the save is. The suggestion
+      // is left as it is, and the pipeline reads once more, telling the model (see `finish`).
+    } else if (decide || !fits) {
+      if (!reminder) await deps.db.remove('reminders', stillSuggested);
+      else if ((await deps.db.update('reminders', stillSuggested, { ...reminder })) === 0) await suggest(reminder);
+    } else if (reminder) {
+      // One suggestion per save. If triage already made one, or the person dealt with it, leave it.
+      await suggest(reminder);
     }
 
     await logStage(job, deps, options.again ? 'understand-again' : 'understand', started, answer.usage);
     // Only a first read draws pages: a deck that is kept has them already.
     const toDraw = result.view === 'deck' && !oldDeck ? (result.view_data as DeckData).page_count : 0;
-    return { ok: true, area_ids: result.area_ids, new_area: result.new_area, context: fingerprint(item.context_note), deck_pages: toDraw };
+    return { ok: true, area_ids: result.area_ids, new_area: result.new_area, context: fingerprint(item.context_note), deck_pages: toDraw, unsettled: !fits };
   });
 }
 
@@ -440,12 +464,15 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
 
 // ------------------------------------------------------------------ finish
 
-/** Marks the save ready, unless the context note changed since it was read: then it asks for another read. */
-export function finish(job: Job, deps: PipelineDeps, readWith: string | null): Promise<StageResult<{ reread: boolean }>> {
+/**
+ * Marks the save ready, unless it has to be read once more: the context note changed since it was
+ * read, or the person moved the save away while the model was reading (`unsettled`).
+ */
+export function finish(job: Job, deps: PipelineDeps, readWith: string | null, unsettled = false): Promise<StageResult<{ reread: boolean }>> {
   return guarded<{ reread: boolean }>(async () => {
     const item = await loadItem(job, deps);
     if (!item) return { skipped: true };
-    if (readWith !== null && fingerprint(item.context_note) !== readWith) return { ok: true, reread: true };
+    if (readWith !== null && (unsettled || fingerprint(item.context_note) !== readWith)) return { ok: true, reread: true };
     await deps.db.update('items', owned(job), { status: 'ready', error: null });
     await deps.db.update('job_log', { id: job.job_id }, { status: 'done', finished_at: deps.now() });
     return { ok: true, reread: false };

@@ -655,3 +655,57 @@ Deno.test('moved: another person’s save is not found, and nothing of theirs ch
   assertEquals(b.tables.reminder_areas, [{ reminder_id: 'r-follows', area_id: FUN, user_id: USER_A }]);
   assertEquals(b.openaiCalls().length, 0);
 });
+
+// ------------------------------------------------------------------ a note that changed (review round 1)
+
+Deno.test('rewrite: a note typed before the save is read is marked, so the first read files by it', async () => {
+  for (const status of ['queued', 'extracting', 'understanding']) {
+    const b = withApp();
+    b.tables.items.push(saved(ONE, { status, note_changed: false }));
+    assertEquals(await json(await handleCapture(post({ action: 'rewrite', id: ONE, note: NOTE }), b.deps)), { id: ONE, status: 'saved' });
+    assertEquals([status, item(b, ONE).context_note, item(b, ONE).note_changed], [status, NOTE, true]);
+    assertEquals(b.sqsCalls().length, 0);
+  }
+});
+
+Deno.test('rewrite: the note the save already has is not a change (the app sends it again after a create)', async () => {
+  const unread = withApp();
+  unread.tables.items.push(saved(ONE, { status: 'queued', context_note: NOTE, note_changed: false }));
+  await handleCapture(post({ action: 'rewrite', id: ONE, note: `  ${NOTE} ` }), unread.deps);
+  assertEquals(item(unread, ONE).note_changed, false);
+
+  // A ready save is still written again (the person asked), and stays where it is filed.
+  const ready = withApp();
+  ready.tables.items.push(saved(ONE, { context_note: NOTE, note_changed: false }));
+  assertEquals((await json(await handleCapture(post({ action: 'rewrite', id: ONE, note: NOTE }), ready.deps))).status, 'rewriting');
+  assertEquals([item(ready, ONE).rewriting, item(ready, ONE).note_changed], [true, false]);
+});
+
+Deno.test('rewrite: a changed note on a ready save is marked with the same statement that claims it', async () => {
+  const b = withApp();
+  b.tables.items.push(saved(ONE, { context_note: 'Old words', note_changed: false }));
+  assertEquals((await json(await handleCapture(post({ action: 'rewrite', id: ONE, note: NOTE }), b.deps))).status, 'rewriting');
+  assertEquals([item(b, ONE).context_note, item(b, ONE).rewriting, item(b, ONE).note_changed], [NOTE, true, true]);
+  // Cleared notes count: the save was filed by words that are gone.
+  const cleared = withApp();
+  cleared.tables.items.push(saved(ONE, { context_note: 'Old words', note_changed: false }));
+  await handleCapture(post({ action: 'rewrite', id: ONE, note: '  ' }), cleared.deps);
+  assertEquals([item(cleared, ONE).context_note, item(cleared, ONE).note_changed], [null, true]);
+  // A mark that is waiting is not taken off by sending the same note again.
+  const waiting = withApp();
+  waiting.tables.items.push(saved(ONE, { context_note: NOTE, note_changed: true }));
+  await handleCapture(post({ action: 'rewrite', id: ONE, note: NOTE }), waiting.deps);
+  assertEquals(item(waiting, ONE).note_changed, true);
+});
+
+Deno.test('share_settle: a note typed in the share card for a link still being read is marked too', async () => {
+  const b = withApp();
+  b.tables.items.push(saved(ONE, { type: 'link', status: 'queued', source_url: 'https://example.com/a', created_at: NOW.toISOString(), note_changed: false }));
+  b.tables.item_areas.push(filed(ONE, FUN));
+  b.tables.devices.push({ id: 'device-a', user_id: USER_A, capture_token_hash: await sha256(CAPTURE_TOKEN), last_used_at: null });
+  const response = await handleCapture(share({ action: 'share_settle', id: ONE, area_ids: [FUN], note: NOTE }), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals([item(b, ONE).context_note, item(b, ONE).note_changed], [NOTE, true]);
+  // The chips were left alone, so the save is still Scribe's to file.
+  assertEquals(b.tables.item_areas.map((row) => row.assigned_by), ['ai']);
+});

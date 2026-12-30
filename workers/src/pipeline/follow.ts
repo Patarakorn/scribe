@@ -27,22 +27,35 @@ export async function followReminders(job: Job, deps: PipelineDeps, was: readonl
   return follow.length;
 }
 
+export type Filed = {
+  /** The Areas the person moved the save to, when that is not where Scribe first filed it; empty otherwise. */
+  moved: string[];
+  /** Where Scribe first filed it (triage's confident Areas). Empty when it was unsure. */
+  first: string[];
+  /** Every Area the save is in now. */
+  all: string[];
+};
+
 /**
- * The Areas the person moved the save to, when that is not where Scribe first filed it; empty
- * otherwise. What triage suggested, it suggested for the save where it had filed it, so a save
- * that was moved has its suggestion decided again by a read that is told where it is now. A save
- * Scribe was unsure about, which the person then put somewhere, was not moved: its suggestion
- * was never tied to a place.
+ * Where the save is, and whether the person moved it there. What triage suggested, it suggested
+ * for the save where it had filed it, so a save that was moved has its suggestion decided again
+ * by a read that is told where it is now. A save Scribe was unsure about, which the person then
+ * put somewhere, was not moved: its suggestion was never tied to a place.
  */
-export async function personMoved(job: Job, deps: PipelineDeps): Promise<string[]> {
+export async function filedWhere(job: Job, deps: PipelineDeps): Promise<Filed> {
   const [links, items] = await Promise.all([
     deps.db.select<{ area_id: string; assigned_by: string }>('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id,assigned_by' }),
     deps.db.select<{ triage: unknown }>('items', { id: job.item_id, user_id: job.user_id }, { columns: 'triage', limit: 1 }),
   ]);
+  const all = links.map((link) => link.area_id).sort();
   const chosen = links.filter((link) => link.assigned_by === 'user').map((link) => link.area_id).sort();
-  if (chosen.length === 0) return [];
   const triage = TriageResult.safeParse(items[0]?.triage);
   const first = triage.success ? confidentAreaIds(triage.data).sort() : [];
-  if (first.length === 0 || first.join() === chosen.join()) return [];
-  return chosen;
+  const moved = chosen.length === 0 || first.length === 0 || first.join() === chosen.join() ? [] : chosen;
+  return { moved, first, all };
+}
+
+/** The Areas the person moved the save to, when that is not where Scribe first filed it; empty otherwise. */
+export async function personMoved(job: Job, deps: PipelineDeps): Promise<string[]> {
+  return (await filedWhere(job, deps)).moved;
 }

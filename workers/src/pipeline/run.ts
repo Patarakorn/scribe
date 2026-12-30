@@ -7,6 +7,7 @@ import { areaSummaries } from './area-summary';
 import { firstCovers } from './cover';
 import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
 import { relate } from './relate';
+import { refileByNote } from './rewrite';
 import { embed, extract, extractPoll, fail, FAILED, finish, type Job, settle, SETTLE_AFTER_SECONDS, type StageResult, understand } from './stages';
 import type { PipelineDeps } from './types';
 
@@ -67,12 +68,17 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
       }
     }
     passed(await stage('embed', (deps) => embed(job, deps)));
-    const finished = passed(await stage('finish', (deps) => finish(job, deps, understood.context)));
+    const finished = passed(await stage('finish', (deps) => finish(job, deps, understood.context, understood.unsettled)));
     if (finished.reread) {
-      // A context note was added while the save was being read. Read it once more with the note.
-      understood = passed(await stage('understand-again', (deps) => understand(job, deps, { again: true })));
+      // A context note was added while the save was being read, or the person moved the save
+      // away meanwhile. Read it once more, with the note and told where it is. No read follows
+      // this one, so it settles the suggestion either way.
+      understood = passed(await stage('understand-again', (deps) => understand(job, deps, { again: true, last: true })));
       passed(await stage('finish-again', (deps) => finish(job, deps, null)));
     }
+    // A note that arrived after triage had filed the save, and before this read ended, files it
+    // the way a note sent with the save does (M13).
+    await stage('refile', (deps) => refileByNote(job, deps, understood));
 
     const first = await stage('settle', (deps) => settle(job, deps, understood, false));
     if (first.wait_seconds > 0) {

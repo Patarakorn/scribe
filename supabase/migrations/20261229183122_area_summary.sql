@@ -68,3 +68,22 @@ where r.id in (
 );
 
 create unique index item_relations_one_guide_idx on public.item_relations (child_item_id) where in_guide;
+
+-- A context note that changed since Scribe filed the save.
+--
+-- A note can say where a save belongs. One sent with the save is read by triage, which files by
+-- it. One that arrives later (typed on a link's card while the link is still being read, or
+-- changed on a save that is ready) has not been filed by: the capture function sets
+-- `note_changed` in the same statement that writes the note, and the worker's next read of the
+-- save files a save Scribe filed by the note, once, and takes the mark off. A save written again
+-- for another reason (a linked chat accepted or undone) has no mark and stays where it is.
+--
+-- Added without rewriting the table (a boolean with a constant default). No new grant and no new
+-- policy: `authenticated` holds select, insert, update and delete on the whole table (M0), and
+-- the items_*_own policies keep every row to its owner. The mark only ever asks for a save to be
+-- filed again among the owner's own Areas, which the owner can do by hand anyway.
+
+alter table public.items
+  add column note_changed boolean not null default false;
+
+comment on column public.items.note_changed is 'True while the context note is newer than the filing: the next read files the save by it (if Scribe filed it) and clears this.';

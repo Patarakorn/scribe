@@ -4,10 +4,12 @@
 --
 -- And a save is a page of at most one guide: item_relations.in_guide marks the rows that list a
 -- guide's pages, a unique index allows one such row a save, and only the server can set it.
+--
+-- And items.note_changed marks a context note that is newer than the save's filing.
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(29);
+select plan(34);
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data)
 values
@@ -23,6 +25,10 @@ insert into public.items (id, user_id, type, status, title, captured_at) values
   ('00000000-0000-4000-8000-0000000013e9', '00000000-0000-4000-8000-00000000013a', 'document', 'ready', 'M13 guide two', now());
 
 -- ---------------------------------------------------------------- one guide a save
+select col_type_is('public', 'items', 'note_changed', 'boolean', 'items.note_changed is a flag');
+select col_not_null('public', 'items', 'note_changed', 'items.note_changed is always set');
+select col_default_is('public', 'items', 'note_changed', 'false', 'a new save''s note is the one it is filed by');
+
 select col_type_is('public', 'item_relations', 'in_guide', 'boolean', 'item_relations.in_guide is a flag');
 select col_not_null('public', 'item_relations', 'in_guide', 'item_relations.in_guide is always set');
 select col_default_is('public', 'item_relations', 'in_guide', 'false', 'a row is an offer or a link unless the server says it lists a guide''s page');
@@ -105,6 +111,13 @@ select is((select count(*)::int from u), 1, 'the owner hands the summary back to
 update public.areas set summary = 'Friction logs and ideas for my app Scribe.', summary_edited = true
  where id = 'a1300000-0000-4000-8000-000000000001';
 
+-- The capture function writes a changed note and its mark with the person's own key.
+with u as (
+  update public.items set context_note = 'friction log for my app', note_changed = true
+   where id = '00000000-0000-4000-8000-0000000013e3' returning 1
+)
+select is((select count(*)::int from u), 1, 'the owner''s changed note is marked in one statement');
+
 -- ---------------------------------------------------------------- a second person
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000013b","role":"authenticated"}', true);
 
@@ -122,6 +135,12 @@ with u as (
    where id = 'a1300000-0000-4000-8000-000000000001' returning 1
 )
 select is((select count(*)::int from u), 0, 'a second person cannot write it');
+
+with u as (
+  update public.items set note_changed = false
+   where id = '00000000-0000-4000-8000-0000000013e3' returning 1
+)
+select is((select count(*)::int from u), 0, 'nor take the mark off another person''s save');
 
 -- ---------------------------------------------------------------- the worker (server key)
 reset role;

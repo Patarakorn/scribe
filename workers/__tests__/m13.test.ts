@@ -95,12 +95,13 @@ const job = (itemId = ITEM) => ({ job_id: JOB, item_id: itemId, user_id: USER })
 // ------------------------------------------------------------------ suggestions follow the save
 
 describe('a suggestion when the save is read again', () => {
-  it('is dropped and made again from what the save says now', async () => {
+  it('is made again from what the save says now, under the same id', async () => {
     const t = setup({ reminders: [suggestion()] });
     expect(await runRewrite(job(), async () => t.deps)).toEqual({ item_id: ITEM, status: 'ready' });
     const reminders = t.store.table('reminders');
     expect(reminders.map((entry) => [entry.title, entry.status, entry.created_via, entry.source_item_id])).toEqual([['Buy groceries', 'suggested', 'suggestion', ITEM]]);
-    expect(reminders[0].id).not.toBe('r-old');
+    // Changed where it is: a card or a save page that shows it can still add it.
+    expect(reminders[0].id).toBe('r-old');
   });
 
   it('is dropped and not made again when the note says the save is something else', async () => {
@@ -192,21 +193,119 @@ describe('a suggestion for a save the person filed before it was read', () => {
     expect(t.store.table('reminders').map((entry) => [entry.id, entry.title, entry.status])).toEqual([['r-old', 'Buy groceries', 'open']]);
   });
 
-  it('a save moved while it was being read is suggested nothing: the read did not know', async () => {
+  // Review round 1: the suggestion is decided by where the save is when the read ends, not by whether it moved meanwhile.
+  const movedDuring = (moves: Row[][], seed: Record<string, Row[]> = {}, suggests: (Row | undefined)[] = []) => {
     const base = createFakeAi();
-    const t = setup({ items: [unread()], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest });
+    const told: unknown[] = [];
+    const t = setup({ items: [unread()], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest, ...seed });
     t.deps.ai = {
       ...base,
       understand: async (input) => {
-        // The person moves the save to School while the model is thinking.
-        const links = t.store.table('item_areas');
-        links.splice(0, links.length, filed(ITEM, SCHOOL.id, 'user'));
+        told.push((input as { filed?: unknown }).filed ?? null);
+        // The person moves the save while the model is thinking.
+        const move = moves.shift();
+        if (move) {
+          const links = t.store.table('item_areas');
+          links.splice(0, links.length, ...move);
+        }
+        const answer = await base.understand(input);
+        const reminder = suggests[told.length - 1];
+        return reminder ? { ...answer, raw: { ...(answer.raw as Row), reminder } } : answer;
+      },
+    };
+    return { t, told };
+  };
+
+  it('an Area only added while it was being read: the suggestion still fits where the save is, and stays', async () => {
+    const { t, told } = movedDuring([[filed(ITEM, FUN.id, 'user'), filed(ITEM, SCHOOL.id, 'user')]]);
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.row(ITEM).status).toBe('ready');
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.title, entry.status])).toEqual([['r-old', 'Buy groceries', 'suggested']]);
+    // The read was right about where the save is, so it is not read again.
+    expect(told).toEqual([null]);
+  });
+
+  it('moved away while it was being read: it is read once more, told where it is now, and that read decides', async () => {
+    const { t, told } = movedDuring([[filed(ITEM, SCHOOL.id, 'user')]]);
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.row(ITEM).status).toBe('ready');
+    expect(told).toEqual([null, ['School']]);
+    // "Buy groceries" does not fit a save the person put in School.
+    expect(t.store.table('reminders')).toEqual([]);
+
+    // When the second read has something for School, the suggestion becomes that, under the same id.
+    // A second Area added beside School during that read does not make it wrong about where the save is.
+    const homework = { title: 'Hand in the worksheet', due_date: null, due_time: null };
+    const kept = movedDuring([[filed(ITEM, SCHOOL.id, 'user')], [filed(ITEM, SCHOOL.id, 'user'), filed(ITEM, FUN.id, 'user')]], {}, [undefined, homework]);
+    await runPipeline(job(), async () => kept.t.deps, runner);
+    expect(kept.told).toEqual([null, ['School']]);
+    expect(kept.t.store.table('reminders').map((entry) => [entry.id, entry.title, entry.status])).toEqual([['r-old', 'Hand in the worksheet', 'suggested']]);
+  });
+
+  it('moved away twice, during the read and during the one that followed: nobody knows, so nothing is suggested', async () => {
+    const { t, told } = movedDuring([[filed(ITEM, SCHOOL.id, 'user')], [filed(ITEM, APP.id, 'user')]]);
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(told).toEqual([null, ['School']]);
+    expect(t.store.table('reminders')).toEqual([]);
+    expect(t.row(ITEM).status).toBe('ready');
+  });
+
+  it('one the person added meanwhile is theirs, however the save moved', async () => {
+    const { t } = movedDuring([[filed(ITEM, SCHOOL.id, 'user')]], { reminders: [suggestion({ title: 'Buy groceries', status: 'open' })] });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.status])).toEqual([['r-old', 'open']]);
+  });
+});
+
+// Review round 1: a note typed on a link's card after the save was filed, and before it was read.
+describe('a note that arrives before the save has been read', () => {
+  const triage = { kind: 'screenshot', areas: [{ area_id: FUN.id, confidence: 0.86 }], new_area: null, reminder: null };
+  const ingest = [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }];
+  const runner = { step: <T>(_name: string, run: () => Promise<T>) => run(), wait: async () => undefined };
+  const unread = (over: Row = {}) => shot(ITEM, { status: 'queued', title: null, raw_text: null, triage, context_note: NOTE, ...over });
+
+  it('takes part in the first read: the save Scribe filed goes where the note points, and its suggestion is made again', async () => {
+    const t = setup({ items: [unread({ note_changed: true })], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest });
+    expect(await runPipeline(job(), async () => t.deps, runner)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect(t.areasOf(ITEM)).toEqual([APP.id]);
+    // Groceries are not what a friction log is for.
+    expect(t.store.table('reminders')).toEqual([]);
+    expect(t.row(ITEM).note_changed).toBe(false);
+  });
+
+  it('typed while the model was reading: the read that follows does the same', async () => {
+    const base = createFakeAi();
+    const t = setup({ items: [unread({ context_note: null })], reminders: [suggestion({ title: 'Buy groceries' })], job_log: ingest });
+    let calls = 0;
+    t.deps.ai = {
+      ...base,
+      understand: async (input) => {
+        // The note lands while the first read is with the model (the capture function writes both columns).
+        if (calls++ === 0) Object.assign(t.row(ITEM), { context_note: NOTE, note_changed: true });
         return base.understand(input);
       },
     };
     await runPipeline(job(), async () => t.deps, runner);
-    expect(t.row(ITEM).status).toBe('ready');
+    expect(calls).toBe(2);
+    expect(t.areasOf(ITEM)).toEqual([APP.id]);
     expect(t.store.table('reminders')).toEqual([]);
+    expect(t.row(ITEM)).toMatchObject({ status: 'ready', note_changed: false });
+  });
+
+  it('a note triage already read when it filed the save changes nothing on the first read', async () => {
+    // Sent with the create: triage filed by it, and what it suggested was suggested with the note in hand.
+    const t = setup({ items: [unread()], reminders: [suggestion()], job_log: ingest });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.areasOf(ITEM)).toEqual([FUN.id]);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.title])).toEqual([['r-old', 'Old suggestion']]);
+  });
+
+  it('never moves a save the person filed, and a suggestion they added stays', async () => {
+    const t = setup({ items: [unread({ note_changed: true })], item_areas: [filed(ITEM, FUN.id, 'user')], reminders: [suggestion({ status: 'open' })], job_log: ingest });
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.areasOf(ITEM)).toEqual([FUN.id]);
+    expect(t.store.table('reminders').map((entry) => [entry.id, entry.status])).toEqual([['r-old', 'open']]);
+    expect(t.row(ITEM).note_changed).toBe(false);
   });
 });
 
@@ -215,7 +314,7 @@ describe('a suggestion for a save the person filed before it was read', () => {
 describe('a note changed on a ready save', () => {
   it('moves a save Scribe filed to the Area the note points at, and its added reminder follows', async () => {
     const t = setup({
-      items: [shot(ITEM, { context_note: NOTE, rewriting: true })],
+      items: [shot(ITEM, { context_note: NOTE, rewriting: true, note_changed: true })],
       reminders: [suggestion({ id: 'r-added', status: 'open', title: 'Buy groceries' }), suggestion({ id: 'r-elsewhere', status: 'open', title: 'Call Ana' })],
       reminder_areas: [
         { reminder_id: 'r-added', area_id: FUN.id, user_id: USER },
@@ -227,23 +326,30 @@ describe('a note changed on a ready save', () => {
     const areasOf = (reminderId: string) => t.store.table('reminder_areas').filter((entry) => entry.reminder_id === reminderId).map((entry) => entry.area_id);
     expect(areasOf('r-added')).toEqual([APP.id]);
     expect(areasOf('r-elsewhere')).toEqual([SCHOOL.id]);
-    expect(t.row(ITEM)).toMatchObject({ status: 'ready', rewriting: false });
+    expect(t.row(ITEM)).toMatchObject({ status: 'ready', rewriting: false, note_changed: false });
+  });
+
+  it('is the only thing that files a save again: one written again for another reason stays where it is', async () => {
+    // A linked chat was accepted or undone: the save is written again, and its note is the one it was filed with.
+    const t = setup({ items: [shot(ITEM, { context_note: NOTE, rewriting: true })] });
+    expect(await runRewrite(job(), async () => t.deps)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect(t.store.table('item_areas')).toEqual([filed(ITEM, FUN.id)]);
   });
 
   it('never moves a save the person filed', async () => {
-    const t = setup({ items: [shot(ITEM, { context_note: NOTE, rewriting: true })], item_areas: [filed(ITEM, FUN.id, 'user')] });
+    const t = setup({ items: [shot(ITEM, { context_note: NOTE, rewriting: true, note_changed: true })], item_areas: [filed(ITEM, FUN.id, 'user')] });
     await runRewrite(job(), async () => t.deps);
     expect(t.store.table('item_areas')).toEqual([filed(ITEM, FUN.id, 'user')]);
   });
 
   it('never moves a save whose note says nothing about where it goes', async () => {
-    const t = setup({ items: [shot(ITEM, { context_note: 'Ana is vegetarian.', rewriting: true })] });
+    const t = setup({ items: [shot(ITEM, { context_note: 'Ana is vegetarian.', rewriting: true, note_changed: true })] });
     await runRewrite(job(), async () => t.deps);
     expect(t.store.table('item_areas')).toEqual([filed(ITEM, FUN.id)]);
   });
 
   it('never makes an Area: a note about one the person does not have leaves the save where it is', async () => {
-    const t = setup({ areas: [SCHOOL, FUN], items: [shot(ITEM, { context_note: NOTE, rewriting: true })] });
+    const t = setup({ areas: [SCHOOL, FUN], items: [shot(ITEM, { context_note: NOTE, rewriting: true, note_changed: true })] });
     await runRewrite(job(), async () => t.deps);
     expect(t.store.table('item_areas')).toEqual([filed(ITEM, FUN.id)]);
     expect(t.store.table('areas').map((entry) => entry.name)).toEqual(['School', 'Fun']);
@@ -251,7 +357,7 @@ describe('a note changed on a ready save', () => {
 
   it('leaves another person’s rows alone', async () => {
     const t = setup({
-      items: [shot(ITEM, { context_note: NOTE, rewriting: true }), shot(TWO, { user_id: OTHER })],
+      items: [shot(ITEM, { context_note: NOTE, rewriting: true, note_changed: true }), shot(TWO, { user_id: OTHER })],
       item_areas: [filed(ITEM, FUN.id), { item_id: TWO, area_id: 'other-area', user_id: OTHER, assigned_by: 'ai' }],
       reminders: [suggestion({ id: 'r-theirs', user_id: OTHER, source_item_id: TWO })],
     });

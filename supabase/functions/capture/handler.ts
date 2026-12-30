@@ -747,18 +747,31 @@ async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cov
   return false;
 }
 
+/** The note as it is stored: trimmed, and no note at all rather than an empty one. */
+const storedNote = (value: unknown): string | null => (typeof value === 'string' ? value.trim() || null : null);
+
+/**
+ * What a new note writes. A note that differs from the one the save has is marked
+ * (`note_changed`): the read that follows files a save Scribe filed by it, once, and takes the
+ * mark off (M13). The same note sent again changes nothing, and leaves a mark that is waiting.
+ */
+const notePatch = (before: unknown, text: string | null) => (storedNote(before) === text ? { context_note: text } : { context_note: text, note_changed: true });
+
 async function rewrite(context: Context, id: string, note: string): Promise<Response> {
   const { user, userId, deps } = context;
   const text = note.trim() || null;
+  const found = await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
   // One statement marks the save, so two taps on Save cannot queue two rewrites.
-  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { context_note: text, rewriting: true }, true);
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { ...notePatch(item.context_note, text), rewriting: true }, true);
   if (claimed.rows.length === 0) {
-    const found = await user.select(`items?select=id,rewriting&id=eq.${id}&deleted_at=is.null`);
-    const item = found.rows[0];
-    if (!item) return json({ error: 'not found' }, 404);
-    if (item.rewriting === true) return json({ id, status: 'rewriting' });
-    // Still being read: the pipeline reads the note itself when it gets there.
-    await user.update(`items?id=eq.${id}`, { context_note: text });
+    const now = (await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`)).rows[0];
+    if (!now) return json({ error: 'not found' }, 404);
+    if (now.rewriting === true) return json({ id, status: 'rewriting' });
+    // Still being read: the pipeline reads the note itself when it gets there, and files by it
+    // when it is not the note triage filed the save with.
+    await user.update(`items?id=eq.${id}`, notePatch(now.context_note, text));
     return json({ id, status: 'saved' });
   }
   const jobId = deps.uuid();
@@ -779,7 +792,7 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
 async function shareSettle(context: Context, input: CaptureShareSettle): Promise<Response> {
   const { user, userId, deps } = context;
   const id = input.id;
-  const found = await user.select(`items?select=id,status,source_url,created_at&id=eq.${id}&deleted_at=is.null`);
+  const found = await user.select(`items?select=id,status,source_url,created_at,context_note&id=eq.${id}&deleted_at=is.null`);
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
   if (typeof item.source_url !== 'string') return json({ error: 'not_a_link' }, 409);
@@ -811,7 +824,7 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
   if (note) {
     // Usually the link is still being read and the pipeline picks the note up. A page already written is written again.
     if (item.status === 'ready') await (await rewrite(context, id, note)).body?.cancel();
-    else await user.update(`items?id=eq.${id}`, { context_note: note });
+    else await user.update(`items?id=eq.${id}`, notePatch(item.context_note, note));
   }
   return json({ id, area_ids: wanted });
 }
