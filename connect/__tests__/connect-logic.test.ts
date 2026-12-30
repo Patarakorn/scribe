@@ -2,6 +2,8 @@
 // drawn in a browser, which these tests do not have; every decision it makes is in
 // connect-logic.js and is tested here: which address it accepts, what it shows before asking,
 // where it will and will not send the browser, and what it sends to Auth.
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { configProblem, consentModel, createConnect, readRequest, safeRedirect, WORDS } from '../oauth/consent/connect-logic.js';
@@ -132,9 +134,42 @@ describe('what the person is shown before they decide', () => {
     }
   });
 
-  it('goes straight on when Auth says the person approved this app before', () => {
-    expect(consentModel({ redirect_url: `${CALLBACK}?code=x&state=s1` })).toEqual({ kind: 'go', url: `${CALLBACK}?code=x&state=s1` });
+  it('asks again, and says where it leads, when the person allowed this app before', () => {
+    // Auth answers with the address alone, the code already in it. The page still waits for a tap.
+    expect(consentModel({ redirect_url: `${CALLBACK}?code=x&state=s1` })).toEqual({ kind: 'again', url: `${CALLBACK}?code=x&state=s1`, returnsTo: 'claude.ai' });
+    expect(consentModel({ redirect_url: 'http://127.0.0.1:53682/callback?code=x' })).toEqual({ kind: 'again', url: 'http://127.0.0.1:53682/callback?code=x', returnsTo: 'this computer (127.0.0.1:53682)' });
     expect(consentModel({ redirect_url: 'javascript:alert(1)' })).toEqual({ kind: 'broken' });
+    expect(consentModel({ redirect_url: 'http://evil.example/callback?code=x' })).toEqual({ kind: 'broken' });
+    expect(WORDS.again('claude.ai')).toBe('You allowed this app before. If you continue, you go back to claude.ai.');
+    expect([WORDS.goOn, WORDS.cancel, WORDS.stopped]).toEqual(['Continue', 'Cancel', 'Nothing was sent. You can close this page.']);
+  });
+
+  it('refuses a request that asks for more than Scribe gives an app', () => {
+    // Reading the library comes with the account's email address, and with nothing else.
+    for (const scope of ['email', '', ' email ', 'email email', 'email\n']) expect(consentModel(details({ scope })), JSON.stringify(scope)).toMatchObject({ kind: 'ask' });
+    expect(consentModel(details({ scope: 'openid email profile phone' }))).toEqual({
+      kind: 'refuse',
+      appName: 'Claude',
+      returnsTo: 'claude.ai',
+      email: 'perce@example.com',
+      redirectUri: CALLBACK,
+      asked: 'a sign-in token, your name and picture, your phone number',
+    });
+    expect(consentModel(details({ scope: 'email offline_access' }))).toMatchObject({ kind: 'refuse', asked: '“offline_access”' });
+    // Scopes are told apart by their exact letters.
+    expect(consentModel(details({ scope: 'EMAIL' }))).toMatchObject({ kind: 'refuse', asked: '“EMAIL”' });
+    expect(consentModel(details({ scope: 'profile profile phone' }))).toMatchObject({ kind: 'refuse', asked: 'your name and picture, your phone number' });
+    // What an app wrote there is shown as words, cut to a length, never as markup or hidden characters.
+    const odd = consentModel(details({ scope: `<img\u202esrc=x> ${'x'.repeat(500)} ${Array.from({ length: 40 }, (_, n) => `s${n}`).join(' ')}` }));
+    expect(odd.kind).toBe('refuse');
+    if (odd.kind === 'refuse') {
+      expect(odd.asked.length).toBeLessThanOrEqual(400);
+      expect(odd.asked).not.toMatch(/[\u202a-\u202e]/);
+    }
+    // Not knowing what was asked is no reason to ask the person.
+    for (const scope of [undefined, null, 7, ['email'], { email: true }]) expect(consentModel(details({ scope })), JSON.stringify(scope)).toEqual({ kind: 'broken' });
+    expect(WORDS.tooMuch('Claude', 'your phone number')).toBe('Claude asks for more than Scribe gives to other apps: your phone number. It cannot be connected this way.');
+    expect(WORDS.back).toBe('Go back to the app');
   });
 
   it('shows an app’s name as the app wrote it, cut to a length, never as markup', () => {
@@ -148,7 +183,7 @@ describe('what the person is shown before they decide', () => {
 
   it('says what allowing means, in the words chosen for it', () => {
     expect(WORDS.title).toBe('Connect an app to Scribe');
-    expect(WORDS.asks('Claude')).toBe('Claude wants to read your saves, Areas and reminders. It cannot add, change or delete anything.');
+    expect(WORDS.asks('Claude')).toBe('Claude wants to read your saves, Areas and reminders. It will see your email address. It cannot add, change or delete anything.');
     expect([WORDS.allow, WORDS.deny, WORDS.apps, WORDS.remove]).toEqual(['Allow', 'Don’t allow', 'Connected apps', 'Remove']);
   });
 });
@@ -184,6 +219,14 @@ describe('what the page sends to Auth', () => {
     expect(await connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: true, model: { kind: 'ask', appName: 'Claude', returnsTo: 'claude.ai', email: 'perce@example.com', redirectUri: CALLBACK } });
     expect(sent[0]).toMatchObject({ url: `${URL_}/auth/v1/oauth/authorizations/${AUTHORIZATION}`, method: 'GET' });
     expect(sent[0].headers).toMatchObject({ apikey: KEY, Authorization: `Bearer ${ACCESS}` });
+
+    // The two other answers reach the page as they are: one to ask again, one to refuse.
+    const before = recorder(() => ({ status: 200, body: { redirect_url: `${CALLBACK}?code=x` } }));
+    expect(await before.connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: true, model: { kind: 'again', url: `${CALLBACK}?code=x`, returnsTo: 'claude.ai' } });
+    const greedy = recorder(() => ({ status: 200, body: details({ scope: 'openid email' }) }));
+    expect(await greedy.connect.authorization(AUTHORIZATION, ACCESS)).toMatchObject({ ok: true, model: { kind: 'refuse', asked: 'a sign-in token' } });
+    const unknown = recorder(() => ({ status: 200, body: details({ scope: undefined }) }));
+    expect(await unknown.connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: false, reason: 'broken' });
 
     const gone = recorder(() => ({ status: 404 }));
     expect(await gone.connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: false, reason: 'expired' });
@@ -275,5 +318,24 @@ describe('the page’s settings', () => {
     expect(configProblem({ supabaseUrl: URL_, publishableKey: serviceRole })).toBe('publishableKey');
     const anon = `x.${Buffer.from(JSON.stringify({ role: 'anon' })).toString('base64url')}.y`;
     expect(configProblem({ supabaseUrl: URL_, publishableKey: anon })).toBeNull();
+  });
+});
+
+describe('the headers the page is served with', () => {
+  it('keep it out of frames, apart from the window that opened it, and out of caches', () => {
+    const headers = Object.fromEntries(
+      readFileSync(new URL('../_headers', import.meta.url), 'utf8')
+        .split('\n')
+        .map((line) => line.match(/^\s+([A-Za-z-]+):\s*(.+)$/))
+        .filter((match): match is RegExpMatchArray => match !== null)
+        .map((match) => [match[1].toLowerCase(), match[2]]),
+    );
+    expect(headers['x-frame-options']).toBe('DENY');
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    // A page that opened this one (or that this one opens) gets no handle on its window.
+    expect(headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(headers['referrer-policy']).toBe('no-referrer');
+    expect(headers['cache-control']).toBe('no-store');
+    expect(headers['x-content-type-options']).toBe('nosniff');
   });
 });

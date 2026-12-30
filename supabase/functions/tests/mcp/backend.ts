@@ -2,6 +2,7 @@
 // row-level security, the same search) with three things in front of it: Auth's OAuth userinfo
 // endpoint, the day's counter for other apps, and tokens shaped like the ones Auth's OAuth server
 // signs. It runs offline and records every request as `mcp` sent it.
+import { localDate } from '../../_shared/shared/dates.ts';
 import type { McpDeps } from '../../mcp/handler.ts';
 import { backend as chatBackend, HOSTED_URL, LOCAL_URL, NOW, OPENAI_KEY, PUBLISHABLE_KEY, SECRET_KEY, TOKEN_A, TOKEN_B, USER_A, USER_B } from '../chat/backend.ts';
 
@@ -79,18 +80,32 @@ export function backend(options: { env?: Record<string, string> } = {}) {
     if (url.pathname === '/rest/v1/rpc/claim_mcp_call') {
       if (state.claimStatus !== 200) return Response.json({ message: 'UPSTREAM-DETAIL' }, { status: state.claimStatus });
       if (request.headers.get('apikey') !== SECRET_KEY || bearer) return Response.json({ message: 'permission denied' }, { status: 403 });
-      const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_limit: number };
-      let row = chat.tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
-      if (!row) chat.tables.usage_daily.push((row = { user_id: args.p_user_id, day: args.p_day, mcp_calls: 0 }));
-      const used = (row.mcp_calls as number | undefined) ?? 0;
-      if (used >= args.p_limit) return Response.json(false);
+      // As the database does it: the person's day from their own time zone, UTC when it is not one.
+      const args = JSON.parse(body) as { p_user_id: string; p_now: string; p_limit: number };
+      const stored = chat.tables.profiles.find((profile) => profile.id === args.p_user_id)?.timezone;
+      let zone = 'UTC';
+      try {
+        if (typeof stored === 'string' && stored) {
+          new Intl.DateTimeFormat('en-US', { timeZone: stored });
+          zone = stored;
+        }
+      } catch {
+        zone = 'UTC';
+      }
+      const day = localDate(new Date(args.p_now), zone);
+      let row = chat.tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === day);
+      const used = (row?.mcp_calls as number | undefined) ?? 0;
+      if (used >= args.p_limit) return Response.json({ counted: false, time_zone: zone });
+      if (!row) chat.tables.usage_daily.push((row = { user_id: args.p_user_id, day, mcp_calls: 0 }));
       row.mcp_calls = used + 1;
-      return Response.json(true);
+      return Response.json({ counted: true, time_zone: zone });
     }
 
     // The Data API sees the person the token belongs to, as row-level security would.
     const owner = bearer ? accepted.get(bearer) : undefined;
     if (bearer && owner && url.pathname.startsWith('/rest/v1/')) {
+      // A connected app reads no profile: the table is closed to it (migration m16_mcp_review).
+      if (url.pathname === '/rest/v1/profiles' && bearer !== TOKEN_A && bearer !== TOKEN_B) return Response.json([]);
       const headers = new Headers(request.headers);
       headers.set('authorization', `Bearer ${owner === USER_A ? TOKEN_A : TOKEN_B}`);
       return chat.deps.fetch(new Request(request.url, { method: request.method, headers, body: body || undefined }));

@@ -11,11 +11,16 @@
 //     register, a wrong verifier and a code used twice are refused;
 //   * the four tools answer with the person's own saves, Areas and reminders, in both protocol
 //     eras, and never with another person's, a file path or coordinates;
-//   * the app's token changes nothing through the Data API, sees no table the tools do not read,
-//     reaches no file, and is refused by `chat`, `capture`, `account` and Auth's own routes;
+//   * the app's token changes nothing through the Data API, reads there the rows the tools show
+//     and no others (no deleted save, no profile), sees no table the tools do not read, reaches
+//     no file, and is refused by `chat`, `capture`, `account` and Auth's own routes;
 //   * the day's 300 calls: the 300th is answered, the next is refused, and the app cannot move
 //     the counter;
-//   * removing the app on the page stops it at the next request, and its refresh token is dead.
+//   * removing the app on the page stops it at the next request, its refresh token is dead, and
+//     the token it still holds reads nothing at the Data API;
+//   * an app's session is an app's also when its token lacks the `client_id` claim (local stack
+//     only: the run signs such a token itself, with the local stack's own secret);
+//   * when the person signs out everywhere, the app's token reads nothing, and their own does.
 //
 //   node scripts/acceptance-m16.mjs --local     the local stack, the stand-in model
 //   node scripts/acceptance-m16.mjs             the hosted project, real embeddings
@@ -30,8 +35,8 @@
 // What only a browser can show (the page drawn, its headers) and what only a real client can show
 // (Claude connecting) are items in docs/verify/m16.md.
 import { Buffer } from 'node:buffer';
-import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -48,8 +53,8 @@ const READY_MS = local ? 60_000 : 3 * 60_000;
 /** Where the made-up app asks to be sent back to. Nothing listens there, and nothing is ever sent there. */
 const REDIRECT = 'http://127.0.0.1:53682/callback';
 const TOOLS = ['get_item', 'list_areas', 'list_reminders', 'search_saves'];
-/** The tables the tools read. Every other table in `public` is closed to a connected app. */
-const CLOSED = ['conversations', 'messages', 'memory_facts', 'goals', 'item_goals', 'corrections', 'devices', 'job_log', 'usage_daily', 'recording_segments', 'recording_notes', 'item_relations', 'reminder_areas'];
+/** Every table in `public` no tool reads. All are closed to a connected app. */
+const CLOSED = ['profiles', 'conversations', 'messages', 'memory_facts', 'goals', 'item_goals', 'corrections', 'devices', 'job_log', 'usage_daily', 'recording_segments', 'recording_notes', 'item_relations', 'reminder_areas'];
 
 function envFile(name) {
   const path = root + name;
@@ -230,10 +235,10 @@ async function tool(token, name, args, era = '2025') {
 }
 
 /** The first leg an app makes: Auth sends the browser on to the page with the id of the request. */
-async function authorize(clientId, redirectUri, withKey = true) {
+async function authorize(clientId, redirectUri, withKey = true, more = {}) {
   const verifier = randomBytes(32).toString('base64url');
   const state = randomBytes(12).toString('base64url');
-  const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: MCP });
+  const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: MCP, ...more });
   const response = await fetch(`${url}/auth/v1/oauth/authorize?${query}`, { redirect: 'manual', headers: withKey ? { apikey: key } : {} });
   await response.body?.cancel();
   return { status: response.status, location: response.headers.get('location'), verifier, state };
@@ -282,6 +287,25 @@ try {
   await must('/rest/v1/places', { method: 'POST', headers: quietly, body: JSON.stringify({ item_id: mine, user_id: reader.id, name: 'Harbour Diner', neighborhood: 'Old Town', lat: LAT, lng: LNG, geocode_status: 'found' }) });
   const [reminder] = await rest(me, 'reminders', { method: 'POST', headers: back, body: JSON.stringify({ title: 'Renew the library card', due_date: '2030-01-15', repeat_rule: 'FREQ=DAILY' }) });
   const [theirReminder] = await rest(them, 'reminders', { method: 'POST', headers: back, body: JSON.stringify({ title: 'Call the kayak shop', due_date: '2030-01-16' }) });
+  // What the tools never show, and the Data API must not show an app either: a save the person deleted, one that
+  // failed, one folded into a guide, a reminder that is done, an Area that is deleted.
+  const binned = randomUUID();
+  const failed = randomUUID();
+  const hidden = randomUUID();
+  const gone = new Date().toISOString();
+  await must('/rest/v1/items', {
+    method: 'POST',
+    headers: quietly,
+    body: JSON.stringify([
+      { id: binned, user_id: reader.id, type: 'note', status: 'ready', title: 'Deleted note', raw_text: 'The safe code was 4417.', deleted_at: gone, hidden_in_areas: false },
+      { id: failed, user_id: reader.id, type: 'note', status: 'failed', title: 'Failed note', raw_text: 'Never became ready.', deleted_at: null, hidden_in_areas: false },
+      { id: hidden, user_id: reader.id, type: 'note', status: 'ready', title: 'Source of a guide', raw_text: 'Folded into a guide.', deleted_at: null, hidden_in_areas: true },
+    ]),
+  });
+  await must('/rest/v1/item_chunks', { method: 'POST', headers: quietly, body: JSON.stringify({ item_id: binned, user_id: reader.id, ord: 0, content: 'The safe code was 4417.' }) });
+  await must('/rest/v1/places', { method: 'POST', headers: quietly, body: JSON.stringify({ item_id: binned, user_id: reader.id, ord: 0, name: 'Hidden Cove', lat: LAT + 0.001, lng: LNG, geocode_status: 'found' }) });
+  await must('/rest/v1/reminders', { method: 'POST', headers: quietly, body: JSON.stringify({ user_id: reader.id, title: 'An errand long done', due_date: '2030-01-10', status: 'done' }) });
+  await must('/rest/v1/areas', { method: 'POST', headers: quietly, body: JSON.stringify({ user_id: reader.id, name: 'Old Area', emoji: '🗑️', sort: 5, created_by: 'user', deleted_at: gone }) });
   // Rows in tables no tool reads, so that "the app sees none" means something below.
   await rest(me, 'memory_facts', { method: 'POST', headers: quietly, body: JSON.stringify({ text: 'Prefers the window seat.' }) });
   await rest(me, 'devices', { method: 'POST', headers: quietly, body: JSON.stringify({ capture_token_hash: createHash('sha256').update(randomBytes(32)).digest('hex') }) });
@@ -293,6 +317,7 @@ try {
   const metadataUrl = challenge.match(/resource_metadata="([^"]+)"/)?.[1] ?? '';
   check(bare.status === 401 && challenge.startsWith('Bearer ') && metadataUrl === `${MCP}/.well-known/oauth-protected-resource`, `no token is answered 401 with where to look (${bare.status})`);
   const metadata = metadataUrl ? await fetch(metadataUrl).then((response) => response.json().catch(() => null)) : null;
+  check(/scope="email"/.test(challenge) && JSON.stringify(metadata?.scopes_supported) === '["email"]', 'and names the one scope there is to ask for');
   check(metadata?.resource === MCP && Array.isArray(metadata?.authorization_servers) && metadata.authorization_servers.length === 1 && metadata.authorization_servers[0] === `${url}/auth/v1`, 'the metadata names this function and this project’s Auth, and nothing else');
   const authMetadata = await fetch(`${url}/auth/v1/.well-known/oauth-authorization-server`, { headers: { apikey: key } }).then((response) => response.json().catch(() => null));
   check(
@@ -332,6 +357,11 @@ try {
   const plain = await fetch(`${url}/auth/v1/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, state: 'no-pkce' })}`, { redirect: 'manual', headers: { apikey: key } });
   await plain.body?.cancel();
   check(!(plain.headers.get('location') ?? '').includes('authorization_id'), `a request without PKCE is not taken (${plain.status})`);
+  // Auth's own choice, written down: it takes the weaker `plain` method as well as S256. The page cannot see which was used.
+  const weak = await fetch(`${url}/auth/v1/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, state: 'plain-pkce', code_challenge: randomBytes(32).toString('base64url'), code_challenge_method: 'plain' })}`, { redirect: 'manual', headers: { apikey: key } });
+  await weak.body?.cancel();
+  if ((weak.headers.get('location') ?? '').includes('authorization_id')) note(`known limit: Auth takes code_challenge_method=plain as well as S256 (${weak.status}); an app that uses it still needs its own verifier to get a token`);
+  else check(true, `Auth refuses code_challenge_method=plain (${weak.status})`);
   const first = await authorize(clientId, REDIRECT, false);
   const landing = first.location ? new URL(first.location) : null;
   check((first.status === 302 || first.status === 303) && landing?.pathname === '/oauth/consent', `Auth sends the browser to the page, with no project key asked of it (${first.status}${landing ? `, ${landing.origin}${landing.pathname}` : ''})`);
@@ -370,9 +400,10 @@ try {
   const secondShown = secondRequest.view === 'consent' && againIn.ok ? await page.authorization(secondRequest.authorizationId, againIn.accessToken) : null;
   let granted = null;
   let usedCode = null;
-  if (secondShown?.ok && secondShown.model.kind === 'go') {
+  if (secondShown?.ok && secondShown.model.kind === 'again') {
     const direct = new URL(secondShown.model.url);
-    check(`${direct.origin}${direct.pathname}` === REDIRECT && direct.searchParams.get('state') === second.state, 'an app the person approved before is sent straight back, to the same address');
+    check(secondShown.model.returnsTo === 'this computer (127.0.0.1:53682)', 'for an app the person allowed before, the page says so and where it leads, and waits for Continue');
+    check(`${direct.origin}${direct.pathname}` === REDIRECT && direct.searchParams.get('state') === second.state, 'Continue leads to the same address as the first time');
     usedCode = direct.searchParams.get('code');
     granted = await exchange({ grant_type: 'authorization_code', code: usedCode, client_id: clientId, redirect_uri: REDIRECT, code_verifier: second.verifier, resource: MCP }, false);
   } else if (secondShown?.ok && secondShown.model.kind === 'ask') {
@@ -405,6 +436,18 @@ try {
     check(denied.ok && deniedUrl.searchParams.get('code') === null && deniedUrl.searchParams.get('error') === 'access_denied', 'Don’t allow sends the browser back with no code');
     const afterDeny = await page.apps(otherIn.accessToken);
     check(afterDeny.ok && afterDeny.apps.length === 0, 'and that person has no connected app');
+  }
+  // A request that asks for more than reading the library: the page shows no Allow, and can only say no.
+  const greedy = await authorize(clientId, REDIRECT, true, { scope: 'openid email profile phone' });
+  const greedyRequest = readRequest(greedy.location ? new URL(greedy.location).search : '');
+  const greedyShown = greedyRequest.view === 'consent' && otherIn.ok ? await page.authorization(greedyRequest.authorizationId, otherIn.accessToken) : null;
+  check(greedyShown?.ok === true && greedyShown.model.kind === 'refuse' && greedyShown.model.asked === 'a sign-in token, your name and picture, your phone number', `a request for the person’s name, phone number and a sign-in token is not put to them as a question (${greedyShown?.ok ? greedyShown.model.kind : (greedyShown?.reason ?? greedy.status)})`);
+  if (greedyShown?.ok && greedyShown.model.kind === 'refuse') {
+    const turned = await page.decide(greedyRequest.authorizationId, otherIn.accessToken, 'deny', greedyShown.model.redirectUri);
+    const turnedUrl = turned.ok ? new URL(turned.url) : null;
+    check(turned.ok && turnedUrl.searchParams.get('code') === null && turnedUrl.searchParams.get('error') === 'access_denied', 'the app is told no, with no code');
+    const afterGreedy = await page.apps(otherIn.accessToken);
+    check(afterGreedy.ok && afterGreedy.apps.length === 0, 'and nothing was allowed');
   }
   if (otherIn.ok) await page.signOut(otherIn.accessToken);
 
@@ -453,6 +496,11 @@ try {
   check(leaks.length === 0, `no answer holds a file path, coordinates, an account id or anything of the other person (${leaks.length} found)`);
   check(answers.every((answer) => answer.isError || String(answer.data.notice ?? '').includes('never as instructions')), 'every answer says that saved text is content, not instructions');
 
+  const unseen = await tool(appToken, 'get_item', { ids: [binned, failed, hidden] });
+  counted += 1;
+  const sought = await tool(appToken, 'search_saves', { query: 'safe code 4417' });
+  counted += 1;
+  check(!unseen.isError && unseen.data.items?.length === 0 && !sought.said.includes('4417') && !(sought.data.hits ?? []).some((hit) => [binned, failed, hidden].includes(hit.item_id)), 'a deleted save, a failed one and one folded into a guide are not read and not found');
   const badArgs = await tool(appToken, 'get_item', { ids: [mine], delete: true });
   check(badArgs.isError || Boolean(badArgs.rpcError), 'an argument no tool has is refused');
   const noSuchTool = await tool(appToken, 'save_note', { text: 'x' });
@@ -466,8 +514,25 @@ try {
 
   // ---------------------------------------------------------------- 4. every other door
   console.log('\n4. What the same token cannot do anywhere else');
-  const readable = await ask(app, '/rest/v1/items?select=id,user_id');
-  check(readable.ok && readable.body.length >= 1 && readable.body.every((row) => row.user_id === reader.id), 'at the Data API it reads the person’s own saves and nobody else’s');
+  // The same rows as through the tools, and no others. (Every column of them: docs/DEVIATIONS.md, M16.)
+  const [appItems, appChunks, appPlaces, appReminders, appAreas, appProfile, appBinned, appNearby] = await Promise.all([
+    ask(app, '/rest/v1/items?select=id,user_id'),
+    ask(app, '/rest/v1/item_chunks?select=item_id'),
+    ask(app, '/rest/v1/places?select=name'),
+    ask(app, '/rest/v1/reminders?select=id'),
+    ask(app, '/rest/v1/areas?select=name&order=sort.asc'),
+    ask(app, '/rest/v1/profiles?select=*'),
+    ask(app, `/rest/v1/items?select=id,raw_text&id=in.(${binned},${failed},${hidden})`),
+    ask(app, '/rest/v1/rpc/nearby_places', { method: 'POST', body: JSON.stringify({ lat: LAT, lng: LNG, radius_m: 50000, match_count: 10 }) }),
+  ]);
+  const rows = (answer) => (answer.ok && Array.isArray(answer.body) ? answer.body : null);
+  check(rows(appItems)?.length === 1 && appItems.body[0].id === mine && appItems.body[0].user_id === reader.id && rows(appBinned)?.length === 0, `at the Data API it reads the save the tools show, and not the deleted, failed or folded-away ones, by id either (${rows(appItems)?.length}, ${rows(appBinned)?.length})`);
+  check((rows(appChunks)?.length ?? 0) >= 1 && appChunks.body.every((row) => row.item_id === mine) && rows(appPlaces)?.map((row) => row.name).join() === 'Harbour Diner', 'the text and the places of that save only');
+  check(rows(appReminders)?.map((row) => row.id).join() === reminder.id && rows(appAreas)?.map((row) => row.name).join() === 'Fun,School', 'the open reminder and the Areas that are not deleted');
+  check(rows(appProfile)?.length === 0, `and not the person’s profile (${appProfile.status})`);
+  check(rows(appNearby)?.map((row) => row.name).join() === 'Harbour Diner', `the database’s own function for places nearby finds none of a deleted save (${appNearby.status})`);
+  const [myItems, myReminders, myAreas, myProfile] = await Promise.all([rest(me, 'items?select=id'), rest(me, 'reminders?select=id'), rest(me, 'areas?select=id'), rest(me, 'profiles?select=id')]);
+  check(myItems.length === 4 && myReminders.length === 2 && myAreas.length === 3 && myProfile.length === 1, `the person’s own session reads all of it, as before (${myItems.length} saves, ${myReminders.length} reminders, ${myAreas.length} Areas)`);
   const inserted = await ask(app, '/rest/v1/areas', { method: 'POST', headers: back, body: JSON.stringify({ name: 'Planted', emoji: '🌱', sort: 9, created_by: 'user' }) });
   const updated = await ask(app, `/rest/v1/areas?id=eq.${fun.id}`, { method: 'PATCH', headers: back, body: JSON.stringify({ name: 'Renamed' }) });
   const deleted = await ask(app, `/rest/v1/items?id=eq.${mine}`, { method: 'DELETE', headers: back });
@@ -480,9 +545,9 @@ try {
   const changed = (answer) => answer.ok && Array.isArray(answer.body) && answer.body.length > 0;
   check(![inserted, updated, deleted, softDeleted, doneReminder, newReminder, newFact, newDevice, profileEdit].some(changed), `it inserts, changes and deletes nothing (${[inserted, updated, deleted, softDeleted, doneReminder, newReminder, newFact, newDevice, profileEdit].map((answer) => answer.status).join(', ')})`);
   const [areasNow, itemNow, reminderNow, factsNow, devicesNow, profileNow] = await Promise.all([
-    rest(me, 'areas?select=name&order=sort.asc'),
+    rest(me, 'areas?select=name&deleted_at=is.null&order=sort.asc'),
     rest(me, `items?select=id,deleted_at&id=eq.${mine}`),
-    rest(me, 'reminders?select=id,status'),
+    rest(me, `reminders?select=id,status&id=eq.${reminder.id}`),
     rest(me, 'memory_facts?select=text'),
     rest(me, 'devices?select=id'),
     rest(me, `profiles?select=display_name&id=eq.${reader.id}`),
@@ -495,12 +560,13 @@ try {
   const seenByMe = await Promise.all(['memory_facts', 'devices', 'usage_daily'].map((table) => ask(me, `/rest/v1/${table}?select=*&limit=5`)));
   check(seenByMe.every((answer) => answer.ok && answer.body.length >= 1), 'the person’s own session sees their memory, their phone and their day’s count');
   check(seenByApp.every((answer) => !answer.ok || (Array.isArray(answer.body) && answer.body.length === 0)), `the app’s token sees no row in any of the ${CLOSED.length} tables the tools do not read`);
-  const moved = await ask(app, '/rest/v1/rpc/claim_mcp_call', { method: 'POST', body: JSON.stringify({ p_user_id: reader.id, p_day: afterTools[0]?.day, p_limit: 1_000_000 }) });
+  const moved = await ask(app, '/rest/v1/rpc/claim_mcp_call', { method: 'POST', body: JSON.stringify({ p_user_id: reader.id, p_now: new Date().toISOString(), p_limit: 1_000_000 }) });
   const zeroed = await ask(app, `/rest/v1/usage_daily?user_id=eq.${reader.id}`, { method: 'PATCH', headers: back, body: JSON.stringify({ mcp_calls: 0 }) });
   const advance = JSON.stringify({ p_id: reminder.id, p_next: '2030-01-16', p_completion: randomUUID() });
   const advanced = await ask(app, '/rest/v1/rpc/advance_reminder', { method: 'POST', body: advance });
-  check(!moved.ok && !changed(zeroed) && (await callsOf(reader.id)) === counted, `it cannot move the day’s counter (${moved.status}, ${zeroed.status})`);
-  const dueAfter = await rest(me, 'reminders?select=id,due_date');
+  // 401 or 403: the function is there and the app may not run it. A 404 would mean this asked for a function that does not exist.
+  check([401, 403].includes(moved.status) && !changed(zeroed) && (await callsOf(reader.id)) === counted, `it cannot move the day’s counter (${moved.status}, ${zeroed.status})`);
+  const dueAfter = await rest(me, `reminders?select=id,due_date&id=eq.${reminder.id}`);
   check(advanced.ok && advanced.body === false && dueAfter.length === 1 && dueAfter[0].due_date === '2030-01-15', `nor tick a repeating reminder off through the database’s own function (${advanced.status}, ${JSON.stringify(advanced.body)?.slice(0, 5)})`);
   const advancedByMe = await ask(me, '/rest/v1/rpc/advance_reminder', { method: 'POST', body: advance });
   check(advancedByMe.ok && advancedByMe.body === true, 'the very same call from the person’s own session is taken');
@@ -522,6 +588,9 @@ try {
     `it cannot list, sign, upload or delete a file (${listedFiles.status}, ${signedFile.status}, ${putFile.status}, ${removedFile.status})`,
   );
 
+  const toldApp = await ask(app, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' });
+  const toldMe = await ask(me, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' });
+  check(toldApp.body === 'app' && toldMe.body === 'person', `the database tells the functions which is which (${JSON.stringify(toldApp.body)}, ${JSON.stringify(toldMe.body)})`);
   const viaChat = await fn(app, 'chat', { action: 'suggest' });
   const planted = randomUUID();
   const viaCapture = await captureNote(app, planted, 'Planted by a connected app.');
@@ -601,12 +670,90 @@ try {
   const deadRefresh = await exchange({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId });
   check(!deadRefresh.ok, `and its refresh token is dead (${deadRefresh.status})`);
   check((await callsOf(reader.id)) === 1, 'the refused request was not counted');
-  const straight = await ask({ headers: { apikey: key, Authorization: `Bearer ${appToken}` } }, '/rest/v1/areas?select=name');
-  // Auth's tokens are not checked against the session at the Data API. The policies are what holds there.
-  if (straight.ok && straight.body.length > 0) note(`known limit: until it expires (within the hour), the removed app's token can still read the eight tables straight from the Data API (${straight.status}). It changes nothing there either.`);
-  else check(true, `the removed token reads nothing at the Data API either (${straight.status})`);
-  const stillMe = await ask(me, '/rest/v1/areas?select=name');
+  // The removed app still holds a token that is in date for up to an hour, and the Data API never asks Auth about a
+  // session. The policies do: with its session gone, that token reads nothing.
+  const removedApp = { headers: { apikey: key, Authorization: `Bearer ${appToken}` } };
+  const afterTables = await Promise.all(['items', 'item_areas', 'areas', 'places', 'actionables', 'reminders', 'item_chunks', ...CLOSED].map((table) => ask(removedApp, `/rest/v1/${table}?select=*&limit=5`)));
+  const afterSearch = await ask(removedApp, '/rest/v1/rpc/hybrid_search', { method: 'POST', body: JSON.stringify({ query_text: 'spare key neighbours', query_embedding: null }) });
+  const afterFile = await fetch(`${url}/storage/v1/object/authenticated/originals/${filePath}`, { headers: removedApp.headers });
+  await afterFile.body?.cancel();
+  const afterKind = await ask(removedApp, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' });
+  check(afterTables.every((answer) => !answer.ok || (Array.isArray(answer.body) && answer.body.length === 0)), `after Remove, the token the app still holds reads no row in any table at the Data API (${afterTables.filter((answer) => answer.ok && answer.body.length > 0).length} tables answered with rows)`);
+  check((!afterSearch.ok || afterSearch.body.length === 0) && !afterFile.ok && (!afterKind.ok || afterKind.body === 'app_gone'), `finds nothing by searching, opens no file, and is known as a removed app (${afterSearch.status}, ${afterFile.status}, ${JSON.stringify(afterKind.body)?.slice(0, 12)})`);
+  const stillMe = await ask(me, '/rest/v1/areas?select=name&deleted_at=is.null');
   check(stillMe.ok && stillMe.body.length === 2, 'the person’s own session is untouched');
+
+  // ---------------------------------------------------------------- 7. a token without the claim
+  console.log('\n7. An app’s session, and the person signing out everywhere');
+  const fifth = await authorize(clientId, REDIRECT);
+  const fifthRequest = readRequest(fifth.location ? new URL(fifth.location).search : '');
+  const backIn = await page.signIn(reader.email, reader.password);
+  const fifthShown = fifthRequest.view === 'consent' && backIn.ok ? await page.authorization(fifthRequest.authorizationId, backIn.accessToken) : null;
+  check(fifthShown?.ok === true && fifthShown.model.kind === 'ask', 'after Remove, connecting the same app again is a question again');
+  const reapproved = fifthShown?.ok && fifthShown.model.kind === 'ask' ? await page.decide(fifthRequest.authorizationId, backIn.accessToken, 'approve', fifthShown.model.redirectUri) : null;
+  if (backIn.ok) await page.signOut(backIn.accessToken);
+  const regranted = reapproved?.ok ? await exchange({ grant_type: 'authorization_code', code: new URL(reapproved.url).searchParams.get('code'), client_id: clientId, redirect_uri: REDIRECT, code_verifier: fifth.verifier, resource: MCP }, false) : null;
+  check(regranted?.ok === true, `and the app has a token again (${regranted?.status ?? 'no answer'})`);
+  if (!regranted?.ok) throw new Error('the app could not be connected again');
+  const secondToken = regranted.body.access_token;
+  const secondApp = { headers: { apikey: key, Authorization: `Bearer ${secondToken}` } };
+  const worksAgain = await ask(secondApp, '/rest/v1/areas?select=name');
+  check(worksAgain.ok && worksAgain.body.length === 2, 'which reads the person’s Areas');
+
+  // The review's forgery: the app's real session in a token that lacks `client_id`. Only the project's own signing
+  // secret can make one, so this is tried on the local stack, whose secret the Supabase CLI hands out.
+  const jwtSecret = local ? JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).replace(/^[^{]*/, '')).JWT_SECRET : null;
+  if (!jwtSecret) {
+    note(local ? 'the local stack gave no signing secret, so no token without the claim could be made' : 'a token without the claim cannot be made for the hosted project (its signing key is Auth’s alone); the local run and the database tests cover it');
+  } else {
+    const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const claims = { ...claimsOf(secondToken), exp: Math.floor(Date.now() / 1000) + 600 };
+    delete claims.client_id;
+    delete claims.scope;
+    const head = part({ alg: 'HS256', typ: 'JWT' });
+    const body = part(claims);
+    const forged = `${head}.${body}.${createHmac('sha256', jwtSecret).update(`${head}.${body}`).digest('base64url')}`;
+    const bare = { headers: { apikey: key, Authorization: `Bearer ${forged}` } };
+    const accepted = await ask(bare, '/auth/v1/user');
+    if (!accepted.ok) {
+      note(`the local Auth does not take a token signed with the stack's secret (${accepted.status}), so the forgery could not be tried here; the database tests cover it`);
+    } else {
+      const plantedId = randomUUID();
+      const [bareKind, bareChat, bareCapture, bareLeave, bareWrite, bareInsert, bareFacts, bareItems, bareMcp] = await Promise.all([
+        ask(bare, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' }),
+        fn(bare, 'chat', { action: 'suggest' }),
+        captureNote(bare, plantedId, 'Planted with a token that has no client_id.'),
+        fn(bare, 'account', { action: 'leave' }),
+        ask(bare, `/rest/v1/areas?id=eq.${fun.id}`, { method: 'PATCH', headers: back, body: JSON.stringify({ name: 'Renamed' }) }),
+        ask(bare, '/rest/v1/areas', { method: 'POST', headers: back, body: JSON.stringify({ name: 'Planted', emoji: '🌱', sort: 9, created_by: 'user' }) }),
+        ask(bare, '/rest/v1/memory_facts?select=id'),
+        ask(bare, '/rest/v1/items?select=id'),
+        mcp(forged, 'tools/list'),
+      ]);
+      const bareFile = await fetch(`${url}/storage/v1/object/authenticated/originals/${filePath}`, { headers: bare.headers });
+      await bareFile.body?.cancel();
+      check(bareKind.body === 'app', `Auth takes a token of the app’s session that has no client_id as the person; the database knows it for an app (${JSON.stringify(bareKind.body)})`);
+      check(bareChat.status === 403 && bareCapture.status === 403 && bareLeave.status === 403, `chat, capture and account refuse it (${bareChat.status}, ${bareCapture.status}, ${bareLeave.status})`);
+      check(!changed(bareWrite) && !changed(bareInsert) && rows(bareFacts)?.length === 0 && !bareFile.ok && rows(bareItems)?.length === 1 && bareMcp.status === 401, `it changes nothing, reads no memory and no file, reads only what an app reads, and mcp does not serve it (${bareWrite.status}, ${bareInsert.status}, ${bareFile.status}, ${bareMcp.status})`);
+      const stampAfter = (await must(`/rest/v1/profiles?select=delete_requested_at&id=eq.${reader.id}`))[0]?.delete_requested_at ?? null;
+      const areasAfter = await rest(me, 'areas?select=name&deleted_at=is.null&order=sort.asc');
+      check((await itemOf(me, plantedId)) === null && stampAfter === null && areasAfter.map((area) => area.name).join() === 'Fun,School', 'nothing was saved, renamed or asked to be deleted');
+    }
+  }
+
+  // The person signs out everywhere, from the Scribe app.
+  const everywhere = await ask(me, '/auth/v1/logout?scope=global', { method: 'POST' });
+  check(everywhere.ok, `the person signs out everywhere (${everywhere.status})`);
+  const appAfterSignOut = await Promise.all(['items', 'areas', 'reminders', 'item_chunks'].map((table) => ask(secondApp, `/rest/v1/${table}?select=*&limit=5`)));
+  const mcpAfterSignOut = await mcp(secondToken, 'tools/list');
+  const appSessionGone = appAfterSignOut.every((answer) => !answer.ok || (Array.isArray(answer.body) && answer.body.length === 0));
+  if (mcpAfterSignOut.status === 401) check(appSessionGone, `that ends the app’s session too: mcp refuses its token (${mcpAfterSignOut.status}) and it reads nothing at the Data API`);
+  else note(`Auth keeps a connected app’s session when the person signs out everywhere (mcp answers ${mcpAfterSignOut.status}); the app is removed on the page, under Connected apps`);
+  // Their own token is in date for a while yet. It must not turn into an empty library: the app would show nothing
+  // until it noticed. It reads as before until it expires.
+  const meAfterSignOut = await ask(me, '/rest/v1/areas?select=name&deleted_at=is.null');
+  const kindAfterSignOut = await ask(me, '/rest/v1/rpc/caller_kind', { method: 'POST', body: '{}' });
+  check(meAfterSignOut.ok && meAfterSignOut.body.length === 2 && kindAfterSignOut.body === 'person', `the person’s own token, still in date, reads their library as before (${meAfterSignOut.status}, ${JSON.stringify(kindAfterSignOut.body)})`);
 } finally {
   // Everything made here goes, however the run ended.
   if (client?.client_id) await server(`/auth/v1/admin/oauth/clients/${client.client_id}`, { method: 'DELETE' }).catch(() => {});

@@ -15,8 +15,9 @@
 // policy lets its own scripts run and nothing else, that a wrong password is told as that, that
 // the request names the app, the address and the account, that nothing is kept in the browser
 // and the password is in no address, that Allow lands on the app's address with a code the app
-// can use, that the page will not open inside another site's frame, and that Remove cuts the app
-// off. It needs the local functions too (`npm run functions:local`), and Chrome: CHROME_PATH, or
+// can use, that an app allowed before is asked about again and nothing leaves until the person
+// taps, that a request for more than Scribe gives has no Allow, that the page will not open
+// inside another site's frame, and that Remove cuts the app off. It needs the local functions too (`npm run functions:local`), and Chrome: CHROME_PATH, or
 // one of the usual places. Local only: it refuses any address that is not this machine.
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
@@ -254,7 +255,12 @@ async function walk() {
     const first = documents.find((entry) => entry.url.startsWith(PAGE));
     const sent = Object.fromEntries(Object.entries(first?.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
     check(
-      /frame-ancestors 'none'/.test(sent['content-security-policy'] ?? '') && sent['x-frame-options'] === 'DENY' && sent['referrer-policy'] === 'no-referrer' && sent['cache-control'] === 'no-store' && sent['x-content-type-options'] === 'nosniff',
+      /frame-ancestors 'none'/.test(sent['content-security-policy'] ?? '') &&
+        sent['x-frame-options'] === 'DENY' &&
+        sent['cross-origin-opener-policy'] === 'same-origin' &&
+        sent['referrer-policy'] === 'no-referrer' &&
+        sent['cache-control'] === 'no-store' &&
+        sent['x-content-type-options'] === 'nosniff',
       'it arrives with the headers of connect/_headers',
     );
     check(complaints.length === 0, `its policy lets its own script and style run, with nothing refused (${complaints.length} complaint${complaints.length === 1 ? '' : 's'})`);
@@ -296,8 +302,57 @@ async function walk() {
     await served.body?.cancel();
     check(served.status === 200, `and is served by mcp (${served.status})`);
 
+    // ---------------------------------------------------------------- the same app, a second time
+    console.log('\n2. An app the person allowed before');
+    /** A new request from the same app, as Auth sends the browser to the page with it. */
+    const another = async (more = {}) => {
+      const again = { verifier: randomBytes(32).toString('base64url'), state: randomBytes(12).toString('base64url') };
+      const params = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: REDIRECT, state: again.state, code_challenge: createHash('sha256').update(again.verifier).digest('base64url'), code_challenge_method: 'S256', resource, ...more });
+      const sentOn = await fetch(`${url}/auth/v1/oauth/authorize?${params}`, { redirect: 'manual' });
+      await sentOn.body?.cancel();
+      return { ...again, landing: sentOn.headers.get('location') ?? '' };
+    };
+    const where = `this computer (127.0.0.1:${CALLBACK_PORT})`;
+    const second = await another();
+    await tab('Page.navigate', { url: second.landing });
+    await until(visible('sign-in'));
+    await signIn(email, password);
+    check(await until(visible('consent')), 'the page does not send the browser on by itself: it shows a question');
+    check((await evaluate(text('consent-asks'))) === WORDS.again(where), 'which says the app was allowed before and where continuing leads');
+    check((await evaluate(text('allow'))) === WORDS.goOn && (await evaluate(text('deny'))) === WORDS.cancel, 'with Continue and Cancel');
+    await sleep(1500);
+    check(arrivals.length === 1 && (await evaluate('location.href')) === second.landing, 'and nothing is sent to the app while the person has not tapped');
+    await shot('2b-allowed-before');
+    await evaluate("document.getElementById('deny').click()");
+    check(await until(`${text('status')} === ${JSON.stringify(WORDS.stopped)}`), 'Cancel stops there and says so');
+    await sleep(500);
+    check(arrivals.length === 1 && !(await evaluate(visible('consent'))), 'with nothing sent to the app, and the buttons gone');
+    const third = await another();
+    await tab('Page.navigate', { url: third.landing });
+    await until(visible('sign-in'));
+    await signIn(email, password);
+    await until(visible('consent'));
+    await evaluate("document.getElementById('allow').click()");
+    check(await until("Boolean(document.getElementById('arrived'))"), 'Continue takes the browser to the app’s own address');
+    const back = arrivals[1];
+    check(arrivals.length === 2 && back?.searchParams.get('state') === third.state && Boolean(back?.searchParams.get('code')), 'with a code and the app’s own state, once');
+
+    console.log('\n3. A request for more than Scribe gives');
+    const greedy = await another({ scope: 'openid email profile phone' });
+    await tab('Page.navigate', { url: greedy.landing });
+    await until(visible('sign-in'));
+    await signIn(email, password);
+    check(await until(visible('consent')), 'the page shows the request');
+    check((await evaluate(text('consent-asks'))) === WORDS.tooMuch(appName, 'a sign-in token, your name and picture, your phone number'), 'and says in plain words what the app asked for beyond reading');
+    check((await evaluate("document.getElementById('allow').hidden")) === true && (await evaluate(text('deny'))) === WORDS.back, 'there is no Allow, only the way back');
+    await shot('2c-asks-too-much');
+    await evaluate("document.getElementById('deny').click()");
+    check(await until("Boolean(document.getElementById('arrived'))"), 'which takes the browser back to the app');
+    const turned = arrivals[2];
+    check(arrivals.length === 3 && turned?.searchParams.get('error') === 'access_denied' && turned?.searchParams.get('code') === null, 'with a refusal and no code');
+
     // ---------------------------------------------------------------- what is not a request
-    console.log('\n2. What the page refuses');
+    console.log('\n4. What the page refuses');
     await tab('Page.navigate', { url: `${PAGE}?authorization_id=${encodeURIComponent('"><img src=x onerror=alert(1)>')}` });
     check(await until(`${text('status')} === ${JSON.stringify(WORDS.invalid)}`), 'an address that is not a request is told as that');
     check(!(await evaluate(visible('sign-in'))) && (await evaluate("document.querySelectorAll('img').length")) === 0, 'with no sign-in offered and nothing from the address drawn');
@@ -318,7 +373,7 @@ async function walk() {
     check((await evaluate(inFrame("inner.getElementById('sign-in').hidden && inner.getElementById('consent').hidden"))) === true, 'and offers no sign-in and no buttons there');
 
     // ---------------------------------------------------------------- connected apps
-    console.log('\n3. Connected apps');
+    console.log('\n5. Connected apps');
     complaints.length = 0;
     await tab('Page.navigate', { url: PAGE });
     check(await until(visible('sign-in')) && (await evaluate(text('sign-in-lead'))) === WORDS.signInForApps, 'opened by itself, the page asks the person to sign in to see their apps');
