@@ -45,9 +45,11 @@ select is(
   0,
   'every storage policy is for a signed-in person: none for a caller without a session');
 select is(
-  (select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'scribe_objects_%'),
+  -- Those that let a caller in. M16 adds one restrictive policy (scribe_objects_app_only), which
+  -- can only take away: 20_m16_mcp_test.sql pins it.
+  (select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'scribe_objects_%' and permissive = 'PERMISSIVE'),
   4,
-  'the four policies of M0 are the only ones Scribe has on files');
+  'the four policies of M0 are the only ones Scribe has on files that let a caller in');
 
 -- The server keeps the thumbnail with its own key (which no policy holds back, so that it can is
 -- no test). What is tested: it lies in its owner's folder, so the owner's app shows it and nobody else's does.
