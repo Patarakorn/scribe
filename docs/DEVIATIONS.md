@@ -1427,7 +1427,79 @@ Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this secti
 
 ## M13 Capture with context, and better filing
 
-Not merged yet. Built in a cloud session from `docs/PLAN-M10-M16.md`; this section is written by its pull request, and what is still to check on the Mac is in `docs/verify/m13.md`.
+Perce's logs of 29 Dec 2026 had four points that are one problem: the note he wrote about a save never reached the step that picks its Area (so a screenshot of his own app, logged as friction, was filed as a restaurant and given a reminder to book a table), there was little room to write that note, several photos about one thing became several saves, and Scribe named Areas after the medium. M13 moves the note to before the save, sends it with the save, lets photos saved together be one save, makes reminders follow what the person does with a save, and gives every Area a line about what it holds.
+
+Built in a Claude Code cloud session from `docs/PLAN-M10-M16.md`: no simulator, no phone, no hosted project, no real model. The server and the logic are tested there; the screens were written from the code and have never been drawn, and the new screen tests have never run. What is still to check on the Mac is in `docs/verify/m13.md`. No board draws these states.
+
+### Decisions taken without Perce (the cloud session could not ask)
+
+1. **The review card asks for context only after a link.** M10 left the field on the card for a link, a photo and a file. A photo and a file are now asked in the compose sheet, before the save, so asking again on the card would be the same question twice. A link is saved the moment it is pasted, so its card keeps the field.
+2. **The shared context is the switch.** Several photos with something written in the context field become one save; with the field empty each is its own save. The hint and the button say which before Save is pressed ("These 3 photos will be saved as one." and "Save as one", or "Save 3 photos"). There is no separate toggle.
+3. **The sheet's shape.** As tall as the screen allows. Context first, then the photos, each with a thumbnail, its own note and an x to leave it out; Cancel and Save at the bottom, above the keyboard. With one attachment the context field has the cursor; with several nothing is focused, so the photos can be seen. Once something is written the sheet no longer closes on a swipe down, only on Cancel. Cancel after a camera shot throws the photo away.
+4. **One photo left is one save.** If all but one are taken out, what was written as context and what was written under that photo are both kept, as its note.
+5. **A photo that will be a page shows nowhere by itself and is suggested nothing.** It is filed by the shared context, kept out of its Area from the start, and its own reminder suggestion is not made; the save the photos become gets the one suggestion. The photos stay in Files.
+6. **If only one of the photos reaches the server**, it becomes an ordinary save with the shared context as its note.
+7. **When a changed note moves a save.** Only a save that has a note, is in at least one Area, and was put in every one of them by Scribe. It moves to Areas the person already has, two at most; a note about an Area that does not exist creates nothing. A save the person filed never moves.
+8. **A new server action, `moved`.** The plan names the effect, not the mechanism. When the person changes a save's Areas the app tells the server where the save was. The server gives the save's new Areas to each reminder the person added whose Areas were exactly the save's old ones, and asks triage again about the still-suggested reminder, telling it where the person put the save. A save not read yet keeps its suggestion until the read, which is told the same thing and replaces it under the same id or removes it.
+9. **What counts as moved before the read.** Only a save triage had confidently filed somewhere else. Picking an Area for a save Scribe was unsure about is an answer, not a correction, and its suggestion stays.
+10. **The Area's line.** At most 280 characters, written by the triage model in one small call after a save finishes its first read, for each Area the save is in (two at most), and after a save made of photos is written. A page of such a save does not count on its own. Areas that exist start with no line and get one with their next save; there is no backfill. A line the person writes is theirs; emptying it hands it back to Scribe.
+11. **No Area named after the medium: the prompt rule and a guard in code.** The rule is in the triage prompt with the three real names. The guard (`isMediumAreaName`, inside `normalizeNewArea`) drops a proposed Area whose name is one of about thirty medium names or ends in one of fifteen words ("screenshots", "recordings", "photos", "PDFs"). It was cheap, it covers triage, the full read and re-filing with one check, and a prompt rule alone is a request. It is never applied to a name the person types.
+12. **The stand-in model reads a note three ways**: it names an Area, it shares three words with an Area's name and line, or it says "friction log" or "for my app" (App Notes). Every note the earlier tests and scripts use points nowhere, so they behave as before. It also makes the real model's mistake on purpose, for a note about a "screenshot pile", so that the guard can be seen working.
+13. **The hosted run's screenshots are drawn, not Perce's.** `scripts/make-fixtures-m13.py` draws two screens of an app (a places list with one steakhouse four times and a "Book a table" suggestion; a map with numbered pins), so nothing of his is in the repository.
+
+### What it set out to do, and where each stands
+
+| # | The plan | Now |
+| --- | --- | --- |
+| 1 | Compose before saving, for photos, camera and PDFs | The compose sheet (decisions 2 to 4). Photos, the camera and Files all open it through one function, `openCompose`. Logic tested; never drawn |
+| 2 | The note reaches triage | `buildCreate` sends it as the create's `text` for a file as for a link, and `context` for photos saved together; `triage()` reads both and puts the note in the prompt apart from what was saved. Local acceptance: the grocery screenshot goes to Fun with "Buy groceries" by itself, and to App Notes with no reminder when the note says "friction log for my app Scribe" |
+| 3 | A note changed after the save is ready goes through `rewrite` | `saveContext` sends the `rewrite` action. The save is written again, re-filed under decision 7, and its still-suggested reminder dropped and made again |
+| 4 | Photos together | The `combine` action: one save, a page per photo in the order picked, each photo's note beside it, the shared context as its note. It also takes a save to add to (`into`), which is the way in for M14 |
+| 5 | Suggestions follow the save | Decisions 8 and 9. On the review card, on the save's page and after a rewrite |
+| 6 | Rolling Area summaries | Migration `area_summary`; decision 10; "What goes here" in the Area menu; triage, the full read and re-filing see the line beside the Area's name |
+| 7 | No Areas named after the medium | Decision 11 |
+| 8 | Hosted acceptance, three runs | Not run: there is no hosted project in a cloud session. The script's hosted half and its fixtures are ready (`docs/verify/m13.md`, V10). Its local half passed three times in a row |
+
+### Technical differences with no visible effect
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The capture provider's `savePictures` and `saveDocument` are gone. The pickers, the camera and the test strip call `openCompose(attachments, options?)`, and the sheet calls `saveCompose(state)`. | One way in, which M15 can call from outside the app with an image attached |
+| 2 | Photos saved as one are remembered on the phone (`src/lib/together.ts`, kept in storage like the outbox) until every photo has been confirmed, and only then is `combine` sent, with retries. The card is keyed to the save they will become. | The photos are sent as before, so one may be slow, offline or refused. A group whose every photo failed is forgotten |
+| 3 | The combine job waits for photos that are still being read: up to 60 waits of 3 seconds, as durable timers on Lambda and inline locally. A photo that could not be read is left out; with fewer than two left the guide is taken away and the photos come back as saves. | `combine` is sent the moment the uploads are confirmed, which is before the reads finish |
+| 4 | A guide the person puts together has no offer behind it, so what makes a save a guide is now "it lists accepted `combined` sources and is not itself a source" (`guideParts`), not "it came from an accepted offer". Undo of either kind goes through the same code. | M7 knew only guides made from an offer |
+| 5 | Adding to a guide (`into` naming a guide) marks it `rewriting` and runs the combine job again over all its pages; a title the person edited is kept. `into` naming an ordinary save makes a new guide whose first page is that save. | The shape M14 will use. Both are tested on the server and in the local acceptance; nothing in the app sends `into` yet |
+| 6 | `OutboxEntry.note` moved to `CaptureInput.note`, with `context` beside it. A note typed on a link's card before the server has the link is still sent after the create (`noteAfterCreate`). | The note is part of what is sent now |
+| 7 | `acceptReminder` reports failure when the suggestion is no longer there, and the card uses `acceptSuggestion`, which says which way it went. | A suggestion can be removed by the read while its card is up |
+| 8 | An open save reads itself again when the server answers that its suggestion was made again or dropped. | Its page would otherwise offer a reminder that is gone |
+| 9 | The worker's update of an Area's line asks for `summary_edited = false` in the same statement. | A line typed while the model was answering is never written over |
+| 10 | A summary that cannot be written does not fail the save: it is a step after the save is ready, like the cover and the offers. | It is a convenience |
+| 11 | Existing tests changed, each because what it described changed: `review-logic.test.ts` (the card asks for context after a link only), `packages/shared/__tests__/m7.test.ts` and `workers/__tests__/combine.test.ts` (a page now carries `note`, null when there is none; a guide waits for its sources), `workers/__tests__/cover.test.ts` (the pipeline has one more step, `area-summary`). The Edge Function test backend gained the `reminder_areas` table. | Not weakened: each still checks what it checked, in the new shape |
+| 12 | Flows 08, 09, 12, 45 and 74 tap Save on the compose sheet after the test picker or the shutter. Flow 12 also cancels once. | The sheet is in the way by design |
+| 13 | The Area menu is 510 points tall, for the new field. | Flows 14 and 90 close it with taps that were not re-measured (V7) |
+| 14 | The test strip has a seventh button, "Test: two" (the grocery list and the trivia poster). | Flows 111 and 112 |
+
+### For Perce to confirm (visible choices made in M13)
+
+1. **Words nobody chose.** On the sheet: "Add context" with "What is this, or what is it for?" and "Optional. It helps Scribe file this and write it up."; for several, "3 photos" with "What are these, or what are they for?", "With context, these are saved as one. Without it, each photo is its own save.", "These 3 photos will be saved as one.", "A note on this one (optional)", "Save as one", "Save 3 photos". On the card: "3 photos as one · just now". In the Area menu: "What goes here" with "Scribe fills this in as you save. Write your own to steer it." And "That reminder no longer fits where this save is."
+2. **Decisions 1 to 7 and 9 above**, each of which changes what is seen: above all that writing a shared context is what makes photos one save (2), and that a changed note can move a save Scribe filed (7).
+3. **A save made of photos is named by the model**, from what the photos say, not from the context. With the stand-in it reads "Hot pot night, in one place".
+4. **Each photo's note sits under its page** in the pager, not in the article's text. The model is shown the notes and may use them in what it writes.
+5. **The context of a save made of photos is edited on the save**, as "Your context". The line under one photo cannot be changed after saving.
+6. **Scribe's own line for an Area is shown in the menu** before the person has written one, so they can see what it thinks the Area is for.
+
+### Known limits
+
+- **Never drawn, never run on a screen.** The compose sheet, the Area menu's new field and the note under a page were written from the code. Flows 110 to 115 and the changes to five others have not run. `docs/verify/m13.md` lists every check that is open.
+- **No real model has seen any of it.** That a note wins over what a picture looks like, what an Area's line reads like, and whether the medium rule holds are checked with the stand-in only until the hosted run (V10, V11).
+- **A save without a note has nowhere on its page to be given one.** "Your context" shows only when there is a note. M12's menu adds the way in and calls `saveContext`, which now does the right thing.
+- **A group held by the day's capture limit waits.** If the hundredth capture of the day falls inside a group, the photos already sent stay out of their Area until the rest can be sent the next day.
+- **If `combine` is never sent** (the app is deleted between the photos and the request), the photos stay in Files and out of their Area. Nothing is lost, but nothing puts them back in the Area.
+- **Offline, photos saved as one are listed as separate waiting rows** until they are sent.
+- **A suggestion on the card can be stale for a moment.** Moved before the save is read, the card keeps the suggestion until the read removes it; Add then says it no longer fits and the row goes.
+- **An Area's line follows saves, not moves.** It is written after a save's first read and after a save made of photos is written; a save moved into an Area by hand, or rewritten, does not update it until the next save lands.
+- **The medium guard is a list of English words**, and a list can be wrong both ways: it would refuse "Field Recordings" as a proposal (the person can still make that Area by hand), and it does not know a medium word in another language.
+- **Four earlier acceptance scripts need macOS `sips`** (M1, M2, M3, M7). In the cloud they ran with a stand-in for it outside the repository; `acceptance-m13.mjs` uses `sips` on a Mac and Pillow elsewhere.
 
 ## M14 Mixed-source saves
 
