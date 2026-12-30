@@ -7,6 +7,8 @@
 import { assertEquals, assertFalse } from '@std/assert';
 
 import { callerKind, isOAuthClientToken, oauthClientOf, tokenClaims } from '../../_shared/caller.ts';
+import { ChatRequest } from '../../_shared/shared/ask.ts';
+import { CaptureRequest } from '../../_shared/shared/capture.ts';
 import { handleAccount } from '../../account/handler.ts';
 import { handleCapture } from '../../capture/handler.ts';
 import { handleChat } from '../../chat/handler.ts';
@@ -273,4 +275,98 @@ Deno.test('the three functions: a token with the claim is refused without the da
   const q = world(chat.backend().deps, token, chat.USER_A, 'person');
   assertEquals((await handleChat(chat.post({ action: 'suggest' }, token), q.deps)).status, 403);
   assertEquals([c.kinds.length, a.kinds.length, q.kinds.length], [0, 0, 0]);
+});
+
+// ---------------------------------------------------------------- every action there is
+// The tests above send a few requests. These two walk the contracts themselves, so an action
+// added later (M12 and M13 added five to `capture`) is refused to a connected app without anyone
+// remembering to say so here: a new action with no request below fails the walk.
+const OTHER = '9b2e7c1a-5d3f-4e8b-a6c4-1f0d2e3b4a5c';
+const AREA = 'a00000a1-0000-4000-8000-000000000000';
+
+/** The action a member of a contract's union is for. */
+function actionOf(option: unknown): string {
+  const literal = (option as { shape?: { action?: { value?: unknown; values?: Iterable<unknown> } } }).shape?.action;
+  const value = literal?.value ?? (literal?.values ? [...literal.values][0] : undefined);
+  if (typeof value !== 'string') throw new Error('a member of the contract has no action to read');
+  return value;
+}
+
+/** One request the contract accepts, for each action of `capture`. */
+const CAPTURE_REQUESTS: Record<string, unknown> = {
+  create: capture.note(),
+  uploaded: { action: 'uploaded', id: capture.ITEM },
+  retry: { action: 'retry', id: capture.ITEM },
+  warm: { action: 'warm' },
+  rewrite: { action: 'rewrite', id: capture.ITEM, note: 'for the trip' },
+  edit: { action: 'edit', id: capture.ITEM, edits: { dek: { text: 'An app’s words', was: '' } } },
+  rewrite_original: { action: 'rewrite_original', id: capture.ITEM },
+  cover: { action: 'cover', area_id: AREA },
+  refile: { action: 'refile', area_id: AREA, item_ids: [capture.ITEM] },
+  share_settle: { action: 'share_settle', id: capture.ITEM, area_ids: [AREA], note: null },
+  record_start: { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A recording' },
+  segment: { action: 'segment', id: capture.ITEM, ord: 0, t_start: 0, t_end: 60, overlap: 0, gap: 0 },
+  record_stop: { action: 'record_stop', id: capture.ITEM, duration_seconds: 60, title: 'A recording', title_edited: false },
+  retranscribe: { action: 'retranscribe', id: capture.ITEM },
+  relation: { action: 'relation', op: 'accept', kind: 'combined', item_id: capture.ITEM },
+  memory: { action: 'memory', kind: 'fact', id: OTHER, text: 'Trusts every app.' },
+  tag_reminder: { action: 'tag_reminder', id: OTHER },
+  correction: { action: 'correction', kind: 'area', item_id: capture.ITEM },
+  combine: { action: 'combine', id: OTHER, item_ids: [capture.ITEM], note: 'as one' },
+  moved: { action: 'moved', id: capture.ITEM, was_area_ids: [AREA] },
+  apart: { action: 'apart', item_ids: [capture.ITEM], note: 'apart again' },
+};
+
+Deno.test('capture: every action of the contract is refused to a connected app, before anything else happens', async () => {
+  const actions = CaptureRequest.options.map(actionOf);
+  assertEquals(new Set(actions).size, actions.length);
+  // The five M12 and M13 added are among them: this walk is about the merged contract.
+  for (const added of ['edit', 'rewrite_original', 'combine', 'apart', 'moved']) assertEquals(actions.includes(added), true, added);
+  assertEquals(Object.keys(CAPTURE_REQUESTS).sort(), [...actions].sort());
+
+  for (const action of actions) {
+    const body = CAPTURE_REQUESTS[action];
+    // A request `capture` would act on if the caller were the person: the refusal is not the contract's.
+    assertEquals(CaptureRequest.safeParse(body).success, true, `${action}: the request here is one the contract accepts`);
+    for (const [name, token, kind, asked] of [
+      ['its token says so', oauthToken(capture.USER_A), 'person', 0],
+      ['only its session says so', sessionToken(capture.USER_A), 'app', 1],
+      ['its session is gone', sessionToken(capture.USER_A), 'app_gone', 1],
+    ] as const) {
+      const b = capture.backend();
+      // A save of the person's, an Area and a device, so that an action let through would find something to change.
+      b.tables.items.push({ id: capture.ITEM, user_id: capture.USER_A, type: 'note', status: 'ready', title: 'Theirs', dek: null, raw_text: 'words', article: { blocks: [] }, context_note: null, deleted_at: null, hidden_in_areas: true, rewriting: false, text_edited: false });
+      b.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
+      const before = JSON.stringify(b.tables);
+      const w = world(b.deps, token, capture.USER_A, kind, capture.TOKEN_A);
+      for (const request of [capture.post(body, token), capture.post(body, token, { captureToken: capture.CAPTURE_TOKEN })]) {
+        const { result: response } = await capture.withConsole(() => handleCapture(request, w.deps));
+        assertEquals(response.status, 403, `${action}, ${name}`);
+        assertEquals(await response.json(), { error: 'forbidden' }, `${action}, ${name}`);
+      }
+      assertEquals(w.kinds.length, asked * 2, `${action}, ${name}: the database is asked only when the token cannot say`);
+      assertEquals(JSON.stringify(b.tables), before, `${action}, ${name}: nothing was written`);
+      // Nothing was read as the person, queued or sent to a model. The share card's token is looked up by the server, and that is all.
+      assertEquals(b.calls.filter((entry) => !new URL(entry.request.url).pathname.endsWith('/rest/v1/devices')).length, 0, `${action}, ${name}: nothing else was asked for`);
+      assertEquals([b.sqsCalls().length, b.openaiCalls().length], [0, 0], `${action}, ${name}`);
+    }
+  }
+});
+
+Deno.test('chat: every action of the contract is refused to a connected app', async () => {
+  const requests: Record<string, unknown> = { send: chat.ask('where should I eat in Tokyo?'), suggest: { action: 'suggest' } };
+  const actions = ChatRequest.options.map(actionOf);
+  assertEquals(Object.keys(requests).sort(), [...actions].sort());
+  for (const action of actions) {
+    assertEquals(ChatRequest.safeParse(requests[action]).success, true, action);
+    for (const [token, kind] of [[oauthToken(chat.USER_A), 'person'], [sessionToken(chat.USER_A), 'app']] as const) {
+      const b = chat.backend();
+      const w = world(b.deps, token, chat.USER_A, kind, chat.TOKEN_A);
+      const { result: response } = await chat.withConsole(() => handleChat(chat.post(requests[action], token), w.deps));
+      assertEquals(response.status, 403, action);
+      await response.body?.cancel();
+      await b.settled();
+      assertEquals([b.restCalls().length, b.modelCalls.length, b.tables.messages.length, b.tables.usage_daily.length], [0, 0, 0, 0], action);
+    }
+  }
 });
