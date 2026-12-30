@@ -1,0 +1,81 @@
+# Something added to a recording (M14): the recording stays a recording, and what was added is
+# listed under its transcript. Never run where it was written (docs/verify/m14.md, V2).
+#
+# The recording's title is this flow's own. It leaves that recording in School, with a screenshot
+# added to it.
+appId: com.percemato.scribe
+name: 122-add-to-recording
+tags:
+  - saves
+  - recording
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- tapOn:
+    id: recorder-title
+- inputText: 'Tide pool seminar'
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Tide pool seminar, A short recording, transcribed\..*'
+    timeout: 40000
+- tapOn: 'Tide pool seminar, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+
+# A screenshot is added from the menu. The compose sheet says Add, not Save.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-add
+- assertVisible:
+    id: add-header
+- tapOn:
+    id: e2e-grocery
+- assertVisible:
+    id: compose-sheet
+- assertVisible: 'Add to this save'
+- tapOn:
+    id: compose-save
+- assertVisible: 'Adding to this save'
+- extendedWaitUntil:
+    visible: 'Added'
+    timeout: 60000
+
+# It is still the recording, on its transcript, with its audio. What was added is under the transcript.
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: audio-bar
+- scrollUntilVisible:
+    element:
+      id: transcript-added
+    direction: DOWN
+    timeout: 90000
+    speed: 60
+- assertVisible: 'Added later'
+- assertVisible: 'Hot pot night groceries'
+
+# School lists the recording, and not the screenshot beside it.
+- tapOn:
+    id: save-back
+- assertVisible: 'Tide pool seminar.*'
+- assertNotVisible: 'Hot pot night groceries.*'

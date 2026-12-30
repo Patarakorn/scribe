@@ -39,14 +39,14 @@ function RoundButton({ icon, label, onPress, testID }: { icon: IconName; label: 
 function TestStrip() {
   const { colors } = useTheme();
   const { attach, clockNow } = useRecorder();
-  const attachFixture = async (set: 'grocery' | 'pdf') => {
+  const attachFixture = async (set: 'grocery' | 'pdf' | 'table') => {
     const [file] = await fixtureFiles(set);
-    if (file) attach([set === 'pdf' ? { uri: file.uri, fileName: file.name, type: 'document' } : { uri: file.uri, fileName: file.name, mimeType: 'image/png' }], clockNow());
+    if (file) attach([set === 'grocery' ? { uri: file.uri, fileName: file.name, mimeType: 'image/png' } : { uri: file.uri, fileName: file.name, type: 'document' }], clockNow());
   };
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
     <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={id} style={{ flex: 1, minHeight: layout.minTouch, alignItems: 'center', justifyContent: 'center' }}>
-      <Text numberOfLines={1} style={{ fontSize: 12, color: colors.t3 }}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, color: colors.t3 }}>
         {label}
       </Text>
     </Press>
@@ -60,6 +60,7 @@ function TestStrip() {
       {button('e2e-interrupt', 'Test: call', () => recorder.interruptForTest())}
       {button('e2e-attach-photo', 'Test: photo', () => void attachFixture('grocery'))}
       {button('e2e-attach-pdf', 'Test: PDF', () => void attachFixture('pdf'))}
+      {button('e2e-attach-slides', 'Test: slides', () => void attachFixture('table'))}
     </View>
   );
 }

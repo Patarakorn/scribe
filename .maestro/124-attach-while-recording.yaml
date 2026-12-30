@@ -1,0 +1,96 @@
+# Attaching while recording (M14): the recorder offers a photo or a PDF, what is attached shows in
+# "Transcript so far" with the time it was attached at, Stop does not wait for it, and after Stop
+# it sits in the transcript at that time. Never run where it was written (docs/verify/m14.md, V3).
+#
+# The recording's title is this flow's own. It leaves that recording in School with a screenshot
+# and a PDF attached.
+appId: com.percemato.scribe
+name: 124-attach-while-recording
+tags:
+  - recording
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+- tapOn:
+    id: recorder-title
+- inputText: 'Estuary field class'
+- pressKey: Enter
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+
+# Attach offers the ways to attach in place of the note field, and can be put away.
+- tapOn:
+    id: recorder-attach
+- assertVisible:
+    id: recorder-attach-choices
+- assertVisible: 'Take photo'
+- assertVisible: 'Choose photos'
+- assertVisible: 'Choose a PDF'
+- tapOn:
+    id: recorder-attach-cancel
+- assertVisible:
+    id: recorder-note-input
+
+# A test cannot drive the system's pickers, so test builds attach stored files through the same code.
+- tapOn:
+    id: e2e-attach-photo
+- extendedWaitUntil:
+    visible: '(Photo|Screenshot) · \d+:\d\d'
+    timeout: 10000
+- tapOn:
+    id: e2e-attach-pdf
+- extendedWaitUntil:
+    visible: 'PDF · \d+:\d\d'
+    timeout: 10000
+# It is still recording, and no card or sheet came up for what was attached.
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- assertNotVisible:
+    id: compose-sheet
+- assertNotVisible:
+    id: review-card
+
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- assertVisible: 'Recording · just now'
+- tapOn:
+    id: review-done
+
+# The recording, read: both attachments are rows of its transcript, each with its time.
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Estuary field class, A short recording, transcribed\..*'
+    timeout: 40000
+# Neither attachment is listed beside it.
+- assertNotVisible: 'Hot pot night groceries.*'
+- tapOn: 'Estuary field class, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+- scrollUntilVisible:
+    element: 'Screenshot · \d+:\d\d'
+    direction: DOWN
+    timeout: 90000
+    speed: 60
+- scrollUntilVisible:
+    element: 'PDF · \d+:\d\d'
+    direction: DOWN
+    timeout: 90000
+    speed: 60

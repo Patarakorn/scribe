@@ -1,0 +1,80 @@
+# "Added · Undo" (M14): Undo takes the note out again. The save is as it was, and the note is
+# kept as a save of its own. Never run where it was written (docs/verify/m14.md, V2).
+#
+# Filed in Travel by its note: no other flow leaves a grocery list there (113 leaves the Area's
+# own line, which a save never changes). It leaves a grocery list and a note in Travel.
+appId: com.percemato.scribe
+name: 121-add-to-save-undo
+tags:
+  - saves
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-grocery
+- tapOn:
+    id: compose-context
+- inputText: 'For the Travel plans'
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Travel'
+    timeout: 20000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- scrollUntilVisible:
+    element:
+      id: area-travel
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: area-travel
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 30000
+- tapOn: 'Hot pot night groceries.*'
+
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-add
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Zebra crossing rules for the trip'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible: 'Added'
+    timeout: 60000
+
+# Undo, while the toast is up. If the new save is still being written, the app says it will undo
+# when that is done, and does.
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible: 'Taken out'
+    timeout: 120000
+- assertVisible: 'It is its own save'
+
+# The screenshot is the save it was: no pages under it.
+- assertNotVisible:
+    id: pager-label
+- tapOn:
+    id: save-back
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 30000
+- assertNotVisible: '.*in one place.*'
+# And the note is a save of its own, where the save it was added to is.
+- extendedWaitUntil:
+    visible: 'Zebra crossing rules.*'
+    timeout: 60000
