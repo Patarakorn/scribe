@@ -22,6 +22,11 @@ export const MAX_TRIAGE_IMAGE_CHARS = 400_000;
  * card has no session to upload it with, so the server keeps it. The app uploads its own.
  */
 export const MAX_THUMB_CHARS = 120_000;
+/**
+ * The longest side, in pixels, of a thumbnail the server keeps for the card. The card makes
+ * its own 256 pixels; twice that is still a thumbnail, and anything larger is not one.
+ */
+export const MAX_THUMB_SIDE = 512;
 
 const Original = z.object({
   name: z.string().trim().min(1).max(255),

@@ -51,14 +51,29 @@ Deno.test('review 1: at the day’s limit, one picture sent six times at once ge
 
 Deno.test('review 1: under the limit, one picture sent four times at once is one save, counted once', async () => {
   const b = await withPhone();
-  b.tables.usage_daily.push({ user_id: USER_A, day: TODAY, captures: 97 });
+  b.tables.usage_daily.push({ user_id: USER_A, day: TODAY, captures: 90 });
   const answers = await Promise.all(Array.from({ length: 4 }, () => handleCapture(share(picture()), b.deps)));
   assertEquals(answers.map((answer) => answer.status), [200, 200, 200, 200]);
   for (const answer of answers) assertStringIncludes((await json(answer)).upload_path, ORIGINAL);
   assertEquals(b.tables.items.length, 1);
   // The three that lost the race gave their count back.
-  assertEquals(captures(b), 98);
+  assertEquals(captures(b), 91);
   assertEquals(b.stored.size, 1);
+});
+
+Deno.test('review 1: three captures left and one picture sent four times at once: still one save, counted once', async () => {
+  const b = await withPhone();
+  b.tables.usage_daily.push({ user_id: USER_A, day: TODAY, captures: 97 });
+  const answers = await Promise.all(Array.from({ length: 4 }, () => handleCapture(share(picture()), b.deps)));
+  // Each request is counted before it saves, so for a moment the day looks full to the fourth.
+  // It is told so, or is answered from the save if that is there by then. Either way nothing is
+  // stored for it that the save does not have, and the count ends where one capture leaves it.
+  const statuses = answers.map((answer) => answer.status);
+  assert(statuses.every((status) => status === 200 || status === 429), statuses.join());
+  assert(statuses.includes(200));
+  assertEquals(b.tables.items.length, 1);
+  assertEquals(captures(b), 98);
+  assertEquals([...b.stored.keys()], [THUMB_PATH]);
 });
 
 Deno.test('review 1: with one capture left, two different pictures at once: one is saved, the other leaves nothing', async () => {
@@ -241,7 +256,7 @@ Deno.test('review 3: signed in, the app finishes a picture the card started, as 
 
 // ------------------------------------------------------------------ 4. a save its owner deleted
 
-Deno.test('review 4: a save its owner deleted is not answered for and gets no address', async () => {
+Deno.test('review 4: a token is not answered for a save its owner deleted, and gets no address', async () => {
   const b = await withPhone();
   await handleCapture(share(picture()), b.deps);
   const signedBefore = b.signed.length;
@@ -253,9 +268,15 @@ Deno.test('review 4: a save its owner deleted is not answered for and gets no ad
   assertEquals(b.tables.items.length, 1);
   assertEquals(captures(b), 1);
 
-  // The same for the person's own app: a deleted save is not answered from what is stored.
+  // Nor can the token say its file is there, or settle it.
+  b.files.add(ORIGINAL);
+  assertEquals((await handleCapture(share({ action: 'uploaded', id: ITEM }), b.deps)).status, 404);
+  assertEquals((await handleCapture(share({ action: 'share_settle', id: ITEM, area_ids: [SCHOOL], note: null }), b.deps)).status, 404);
+
+  // Signed in, the person's own app is still answered, as before M15: that answer is what lets
+  // its outbox finish a save that was sent, lost its answer and was deleted meanwhile.
   const asOwner = await handleCapture(post(picture({ thumb: undefined })), b.deps);
-  assertEquals([asOwner.status, await json(asOwner)], [409, { error: 'conflict' }]);
+  assertEquals([asOwner.status, (await json(asOwner)).duplicate], [200, true]);
 });
 
 // ------------------------------------------------------------------ 5. what a settle teaches
