@@ -8,7 +8,9 @@
 //     Undo brings a removed place back;
 //   * the one-off clean-up (scripts/merge-places.mjs) says what it would merge without writing,
 //     merges when told to, and finds nothing the second time (local only);
-//   * nobody else can read, rename, move or remove the place.
+//   * nobody else can read, rename, move or remove the place;
+//   * two saves of the restaurant sent at the same moment, neither waiting for the other, are
+//     one real place all the same.
 //
 //   node scripts/acceptance-m11.mjs --local     the local stack and the stand-in model
 //   node scripts/acceptance-m11.mjs             the hosted project and the real models
@@ -251,6 +253,9 @@ try {
     check((await realPlace(mergeId)).length === 1, 'two rows of the same restaurant, each a place of its own');
     const dry = cleanUp('--user', me.userId);
     check(dry.code === 0 && /Dry run on the local stack: 1 place would be merged/.test(dry.out) && /Nothing was written/.test(dry.out), 'the dry run says one place would be merged');
+    const lines = dry.out.split('\n');
+    const shown = (word) => lines.filter((line) => new RegExp(`^    ${word} .* · in (".*"|an untitled save)`).test(line) && STEAK.test(line)).length;
+    check(lines.some((line) => /: 2 rows become one place, found at 13\.7301, 100\.5812$/.test(line)) && shown('stays') === 1 && shown('joins') === 1, 'and shows both rows under the place they would become, each with its neighbourhood, city, pin and save');
     check((await realPlace(mergeId)).length === 1 && (await realPlace(apart)).length === 1, 'and writes nothing');
     const wrote = cleanUp('--user', me.userId, '--write');
     const rows = await realPlace(mergeId);
@@ -312,6 +317,32 @@ try {
     check(!forged.ok, `or add a row to it (${forged.status})`);
     const rows = await realPlace(mergeId, '&removed_at=is.null');
     check(rows.length === 2 && rows.every((row) => row.name !== 'Theirs now' && row.lat === 13.7242), 'the place is as its owner left it');
+  }
+
+  // ---------------------------------------------------------------- 6. two saves at the same moment
+  console.log('\n6. Two saves of the restaurant at the same moment are one place');
+  // The saves above go first: with them there, the model would be shown the place and could say so itself.
+  if (made.items.length > 0) await rest(`items?id=in.(${made.items.join(',')})`, { method: 'DELETE', headers: quietly });
+  const left = await rest(`places?select=id&item_id=in.(${made.items.join(',')})`);
+  check(left.length === 0, 'the saves above are gone, and their places with them');
+  // Sent together and never waited for one after the other: each is read while the other is.
+  const [oneSent, twoSent] = await Promise.all([capturePicture(PICTURES.first), capturePicture(PICTURES.second)]);
+  const [one, two] = await Promise.all([settled(oneSent.id), settled(twoSent.id)]);
+  check(oneSent.ok && twoSent.ok && one?.status === 'ready' && two?.status === 'ready', `both are ready (${one?.status}, ${two?.status})`);
+  const [onePlace, twoPlace] = [one, two].map((row) => placesOf(row).find((place) => STEAK.test(place.name)));
+  check(Boolean(onePlace && twoPlace), 'each stores the restaurant');
+  if (onePlace && twoPlace) {
+    // What Scribe goes by when the model could not be shown the other save: the name and the neighbourhood, tidied.
+    const tidy = (text) => (text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).join(' ');
+    const whereOf = (place) => tidy((place.neighborhood ?? '').split(',')[0]) || tidy(place.city);
+    const alike = tidy(onePlace.name) === tidy(twoPlace.name) && whereOf(onePlace) !== '' && whereOf(onePlace) === whereOf(twoPlace);
+    const joined = onePlace.merge_id === twoPlace.merge_id;
+    if (local || alike || joined) {
+      check(joined, 'and the two are one real place, though neither save was there for the other’s model to see');
+      check((await realPlace(onePlace.merge_id, '&removed_at=is.null')).length === 2, 'with one row for each save');
+    } else {
+      note('the model wrote the restaurant’s name or neighbourhood differently on the two pictures, so they are two places: without the other save to show the model, only the same name in the same neighbourhood is joined (docs/DEVIATIONS.md, M11, known limits)');
+    }
   }
   console.log(`\n  took ${seconds(Date.now() - startedAt)}`);
 } finally {
