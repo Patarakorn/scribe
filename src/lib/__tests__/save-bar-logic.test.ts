@@ -2,7 +2,7 @@
 // what Share hands to the system.
 import { describe, expect, it } from 'vitest';
 
-import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
+import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, tabStart, tabWindow, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
 import { asksContext } from '@/lib/review-logic';
 import { SAVE_VIEWS, type Actionable, type SaveDetail } from '@/lib/save-logic';
 import type { MapPlace } from '@/lib/map-logic';
@@ -224,5 +224,85 @@ describe('the headline', () => {
     expect(headlineChange('Hot pot night', '   ')).toBeNull();
     expect(headlineChange('Hot pot night', ' Hot pot  night ')).toBeNull();
     expect(headlineChange(null, 'A name')).toBe('A name');
+  });
+});
+
+// Found on the Mac (M12 V13): at 375 pt, with "Transcript" chosen on a save of three views, the row
+// was cut in the empty space before the third tab's icon. The fade had nothing to fade, and
+// nothing showed that a third tab was there. The window is now cut through a tab's icon.
+describe('how much of the tab row shows', () => {
+  // As drawn at 375 pt: the chosen tab with its name, then two 38 pt tabs, 2 pt apart.
+  const TRANSCRIPT_FIRST = [
+    { x: 0, width: 103 },
+    { x: 105, width: 38 },
+    { x: 145, width: 38 },
+  ];
+
+  it('is not limited when every tab fits, or nothing is measured yet', () => {
+    expect(tabWindow(TRANSCRIPT_FIRST, 190, 0)).toBeNull();
+    expect(tabWindow(TRANSCRIPT_FIRST, 182, 0)).toBeNull();
+    expect(tabWindow([], 160, 0)).toBeNull();
+    expect(tabWindow(TRANSCRIPT_FIRST, 0, 0)).toBeNull();
+  });
+
+  it('cuts through the first tab that does not fit, so most of its icon fades out at the edge', () => {
+    // 175 pt leaves room for 30 of the third tab's 38: it is cut at 60% of its width.
+    expect(tabWindow(TRANSCRIPT_FIRST, 175, 0)).toBeCloseTo(145 + 0.6 * 38);
+  });
+
+  it('cuts through the tab before when too little of that tab would show', () => {
+    // 162.5 pt, as at 375 pt: only 17.5 of the third tab fits, short of its icon; the second is cut instead.
+    expect(tabWindow(TRANSCRIPT_FIRST, 162.5, 0)).toBeCloseTo(105 + 0.6 * 38);
+  });
+
+  it('never cuts the chosen tab, whose name is always whole', () => {
+    const LIST_CHOSEN = [
+      { x: 0, width: 38 },
+      { x: 40, width: 103 },
+      { x: 145, width: 38 },
+    ];
+    expect(tabWindow(LIST_CHOSEN, 162.5, 1)).toBe(162.5);
+  });
+});
+
+describe('where the tab row starts', () => {
+  const FAR = [
+    { x: 0, width: 38 },
+    { x: 40, width: 38 },
+    { x: 80, width: 38 },
+    { x: 120, width: 103 },
+  ];
+
+  it('at the beginning when everything fits, or the chosen tab is whole there', () => {
+    expect(tabStart(FAR, 3, 230)).toBe(0);
+    expect(tabStart(FAR, 0, 130)).toBe(0);
+    expect(tabStart([{ x: 0, width: 103 }, { x: 105, width: 38 }, { x: 145, width: 38 }], 1, 175)).toBe(0);
+  });
+
+  it('far enough along to show the chosen tab, with part of the tab before it fading at the left', () => {
+    const start = tabStart(FAR, 3, 130);
+    expect(start).toBeCloseTo(80 + 0.4 * 38);
+    // From there the row runs to its end: the chosen tab is the last, whole, and nothing fades at the right.
+    expect(tabWindow(FAR, 130, 3, start)).toBeCloseTo(223 - start);
+  });
+
+  it('cuts the right edge through a tab from where the row starts', () => {
+    const MIDDLE = [...FAR.slice(0, 3), { x: 120, width: 70 }, { x: 192, width: 38 }, { x: 232, width: 38 }];
+    const start = tabStart(MIDDLE, 3, 165);
+    expect(start).toBeCloseTo(80 + 0.4 * 38);
+    // [95.2, 260.2] shows: the fifth tab whole, the sixth cut at 60%.
+    expect(tabWindow(MIDDLE, 165, 3, start)).toBeCloseTo(232 + 0.6 * 38 - start);
+    // With 15 less room only 13 of the sixth would show: the cut goes through the fifth.
+    expect(tabWindow(MIDDLE, 150, 3, start)).toBeCloseTo(192 + 0.6 * 38 - start);
+  });
+
+  it('never cuts the chosen tab at the beginning either: it is moved into view instead', () => {
+    const ARTICLE_CHOSEN = [
+      { x: 0, width: 38 },
+      { x: 40, width: 38 },
+      { x: 80, width: 85 },
+    ];
+    expect(tabWindow(ARTICLE_CHOSEN, 162.5, 2)).toBe(162.5);
+    expect(tabStart(ARTICLE_CHOSEN, 2, 162.5)).toBeCloseTo(40 + 0.4 * 38);
   });
 });

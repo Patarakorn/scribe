@@ -47,6 +47,47 @@ export function tabFade({ x, content, width }: { x: number; content: number; wid
   return { left: x > SLACK, right: x < room - SLACK };
 }
 
+/** Where a tab is in the row: from its start, and how wide. */
+export type TabFrame = { x: number; width: number };
+/** How much of a tab at a cut edge shows: enough of its icon to read as a tab under the fade. */
+const PEEK = 0.6;
+const cutThrough = (frame: TabFrame) => frame.x + PEEK * frame.width;
+
+/**
+ * How wide the tab row is drawn when it starts `start` points along and its tabs do not all fit
+ * in `room`, or null when they do. The row is cut through a tab, PEEK of the way in, so that its
+ * icon fades out at the edge. Cut where the room happened to end, it could end in the space before
+ * a tab's icon, and then nothing showed that there were more (seen on the Mac, M12 V13). When too
+ * little of the first tab past the edge would show, the cut goes through the tab before it. The
+ * chosen tab (`chosen`, its place in `frames`) is never cut: its name is always whole.
+ */
+export function tabWindow(frames: readonly TabFrame[], room: number, chosen: number, start = 0): number | null {
+  const last = frames[frames.length - 1];
+  if (!last || !(room > 0)) return null;
+  const content = last.x + last.width;
+  if (content <= room + 2) return null;
+  const end = start + room;
+  if (content <= end + 2) return content - start;
+  const first = frames.findIndex((frame) => frame.x + frame.width > end);
+  if (first === chosen) return room;
+  if (cutThrough(frames[first]) <= end) return cutThrough(frames[first]) - start;
+  const before = first - 1;
+  return before >= 0 && before !== chosen && cutThrough(frames[before]) > start ? cutThrough(frames[before]) - start : room;
+}
+
+/**
+ * How far along the row starts: at the beginning, unless the chosen tab would not be whole there
+ * (a save opened on a tab far along, or a tab chosen after the row was swiped). Then it starts
+ * where the tab before the chosen one shows PEEK of itself, fading at the left edge.
+ */
+export function tabStart(frames: readonly TabFrame[], chosen: number, room: number): number {
+  const tab = frames[chosen];
+  const window = tabWindow(frames, room, chosen);
+  if (window === null || !tab || chosen === 0 || tab.x + tab.width <= window) return 0;
+  const before = frames[chosen - 1];
+  return before.x + (1 - PEEK) * before.width;
+}
+
 // ---------------------------------------------------------------- the "…" menu
 
 export type MenuId = 'original' | 'context' | 'add' | 'edit' | 'default' | 'rewrite' | 'delete';
