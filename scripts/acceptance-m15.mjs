@@ -585,6 +585,7 @@ try {
     // The same picture, six times at once, twenty rounds: before the review this gave out addresses and stored thumbnails.
     let handedOut = 0;
     let notRefused = 0;
+    const otherAnswers = [];
     const raced = [];
     for (let round = 0; round < 20; round += 1) {
       const id = randomUUID();
@@ -593,10 +594,12 @@ try {
       const answers = await Promise.all(Array.from({ length: 6 }, () => capture(asCard(mine.token), pictureBody(id))));
       handedOut += answers.filter((answer) => 'upload_path' in answer.body).length;
       notRefused += answers.filter((answer) => answer.status !== 429).length;
+      // What a request that was not refused got instead, so a failure here says which it was.
+      for (const answer of answers) if (answer.status !== 429) otherAnswers.push(`${answer.status}${answer.body.error ? ` ${answer.body.error}` : ''}`);
     }
     const leftRows = await rest(`items?select=id&id=in.(${raced.join(',')})`);
     const leftThumbs = (await Promise.all(raced.map((id) => download(me.headers, 'derived', `${me.userId}/${id}/thumb.jpg`)))).filter((file) => file !== null).length;
-    check(handedOut === 0 && notRefused === 0, `at the limit, one picture sent six times at once, twenty times over: every request is refused and no address is given (${handedOut} addresses, ${notRefused} not refused)`);
+    check(handedOut === 0 && notRefused === 0, `at the limit, one picture sent six times at once, twenty times over: every request is refused and no address is given (${handedOut} addresses, ${notRefused} not refused${otherAnswers.length > 0 ? `: ${otherAnswers.join(', ')}` : ''})`);
     check(leftRows.length === 0 && leftThumbs === 0 && (await countOn(day)) === CAPTURES_PER_DAY, `nothing is saved, no thumbnail is stored, and the count is where it was (${leftRows.length} saves, ${leftThumbs} thumbnails)`);
 
     // A zone where it is another day does not move the limit, and does not move the person.
