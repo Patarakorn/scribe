@@ -71,7 +71,7 @@ export function planRefile(raw: unknown, saves: readonly RefileSave[], areas: re
   const unplaced = saves.filter((save) => !placed.has(save.id)).map((save) => save.id);
   if (unplaced.length === 0) return { moves, unplaced, home: null };
 
-  let proposal = normalizeNewArea(answer.new_area);
+  let proposal = normalizeNewArea(answer.new_area, areas);
   // The Area that was just deleted never comes back under its own name.
   if (proposal && isNearDuplicateAreaName(proposal.name, deletedName)) proposal = null;
   proposal ??= FALLBACK_AREA;

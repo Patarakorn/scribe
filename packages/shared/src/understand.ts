@@ -501,7 +501,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     const area = areaForKey(key, context.areas);
     if (area && !areaIds.includes(area.id)) areaIds.push(area.id);
   }
-  let proposal = normalizeNewArea(raw.new_area);
+  let proposal = normalizeNewArea(raw.new_area, context.areas);
   if (proposal) {
     const twin = findSimilarArea(proposal.name, context.areas);
     if (twin) {

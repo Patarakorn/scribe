@@ -10,8 +10,9 @@ import { remindersThatFollow } from '../src/moved';
 import { areaLines, triagePrompt, understandPrompt } from '../src/prompts';
 import { refilePrompt } from '../src/refile';
 import { combinedRawText } from '../src/relate';
+import { planRefile } from '../src/refile';
 import { normalizeNewArea, normalizeTriage } from '../src/triage';
-import { Article } from '../src/understand';
+import { Article, normalizeUnderstand } from '../src/understand';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
 const FUN = { id: id(31), name: 'Fun', emoji: '🎈' };
@@ -89,6 +90,58 @@ describe('Areas named after the medium', () => {
     const result = normalizeTriage({ kind: 'screenshot', areas: [{ key: 'a1', confidence: 0.3 }], new_area: { name: 'App Screenshots', emoji: '📱' }, reminder: null }, AREAS)!;
     expect(result.new_area).toBeNull();
     expect(result.areas).toEqual([{ area_id: FUN.id, confidence: 0.3 }]);
+  });
+
+  // Review round 1: the guard refused real subjects by their last word, and ran before the check for an Area the person has.
+  const SUBJECTS = ['Family Photos', 'Field Recordings', 'Carbon Capture', 'Fishing Reels', 'Golf Links', 'Motion Capture', 'Product Images'];
+
+  it('a subject that ends in a medium word is a subject', () => {
+    for (const name of SUBJECTS) {
+      expect(isMediumAreaName(name), name).toBe(false);
+      expect(normalizeNewArea({ name, emoji: '📁' }), name).toEqual({ name, emoji: '📁' });
+      const triaged = normalizeTriage({ kind: 'photo', areas: [], new_area: { name, emoji: '📁' }, reminder: null }, AREAS)!;
+      expect(triaged.new_area, name).toEqual({ name, emoji: '📁' });
+    }
+  });
+
+  it('the same words with nothing but app, phone, voice or screen before them are still a medium', () => {
+    for (const name of ['Photos', 'Phone Photos', 'Recordings', 'Voice Recordings', 'Screen Captures', 'Captures', 'Reels', 'Saved Reels', 'Links', 'App Links', 'Images', 'App Images', 'iPhone Screenshots', 'My Voice Memos']) {
+      expect(isMediumAreaName(name), name).toBe(true);
+      expect(normalizeNewArea({ name, emoji: '📁' }), name).toBeNull();
+    }
+  });
+
+  it('a proposal that is the person’s own Area is a vote for it, whatever it is called', () => {
+    for (const name of ['Screenshots', 'Notes']) {
+      const own = { id: id(40), name, emoji: '🗂️' };
+      const areas = [...AREAS, own];
+      // Their own Area, proposed again (also in another case or as a singular): filed there.
+      for (const proposed of [name, name.toLowerCase(), name.slice(0, -1)]) {
+        const triaged = normalizeTriage({ kind: 'screenshot', areas: [{ key: 'a1', confidence: 0.2 }], new_area: { name: proposed, emoji: '📁' }, reminder: null }, areas)!;
+        expect(triaged.new_area, proposed).toBeNull();
+        expect(triaged.areas[0], proposed).toEqual({ area_id: own.id, confidence: 0.6 });
+        const read = normalizeUnderstand(
+          { title: 'A thing', dek: 'About it.', view: 'article', article: { sections: [{ heading: null, blocks: [{ type: 'paragraph', text: 'Words.' }] }] }, areas: [], new_area: { name: proposed, emoji: '📁' } },
+          { type: 'note', areas, goals: [], turns: [], hero: null, timed: false, deckPages: null },
+        );
+        expect(read?.area_ids, proposed).toEqual([own.id]);
+        expect(read?.new_area ?? null, proposed).toBeNull();
+        expect(normalizeNewArea({ name: proposed, emoji: '📁' }, areas), proposed).toEqual({ name: proposed, emoji: '📁' });
+      }
+      // The same name when they have no such Area: Scribe does not make one.
+      const without = normalizeTriage({ kind: 'screenshot', areas: [{ key: 'a1', confidence: 0.2 }], new_area: { name, emoji: '📁' }, reminder: null }, AREAS)!;
+      expect(without.new_area, name).toBeNull();
+      expect(without.areas, name).toEqual([{ area_id: FUN.id, confidence: 0.2 }]);
+      expect(normalizeNewArea({ name, emoji: '📁' }, AREAS), name).toBeNull();
+    }
+  });
+
+  it('saves left by a deleted Area go to the person’s own Area of that name, and to no new Area named after a medium', () => {
+    const saves = [{ id: id(50), title: 'A screenshot', dek: null }];
+    const own = { id: id(40), name: 'Screenshots', emoji: '🗂️' };
+    expect(planRefile({ moves: [], new_area: { name: 'Screenshots', emoji: '📁' } }, saves, [...AREAS, own], 'Old').home).toEqual({ existing: own });
+    const fallback = planRefile({ moves: [], new_area: { name: 'Screenshots', emoji: '📁' } }, saves, AREAS, 'Old').home;
+    expect(fallback && 'create' in fallback ? fallback.create.name : null).not.toBe('Screenshots');
   });
 
   it('the triage prompt says so, with the three cases', () => {

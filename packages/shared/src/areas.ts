@@ -54,26 +54,38 @@ export function findSimilarArea<T extends { name: string }>(name: string, areas:
 // Words that say how something was saved, not what it is about. An Area Scribe proposes is never
 // named after them (M13): on the first day of real use it made "App Screenshots", "Voice Notes"
 // and "Recordings", and each was deleted. Compared in the form `areaNameKey` gives (no plurals).
-const MEDIUM_LAST_WORDS = new Set(['screenshot', 'photo', 'picture', 'image', 'pic', 'recording', 'pdf', 'upload', 'scan', 'capture', 'clip', 'memo', 'link', 'reel', 'attachment']);
-const MEDIUM_NAMES = new Set([
-  'note', 'voice note', 'audio note', 'typed note', 'my note', 'quick note',
-  'video', 'saved video', 'my video',
-  'document', 'doc', 'my document',
-  'chat', 'ai chat', 'conversation', 'ai conversation',
-  'file', 'my file', 'save', 'my save', 'audio', 'voice', 'camera roll', 'transcript', 'article', 'web page', 'webpage', 'bookmark', 'media', 'misc', 'import',
+//
+// Only a name that is a medium and nothing more is refused. "Family Photos", "Field Recordings",
+// "Carbon Capture", "Golf Links" and "Fishing Reels" end in the same words and are subjects: the
+// word before says what the saves are about. So a medium word counts only when every other word
+// in the name is one that adds no subject ("app", "phone", "voice", "screen", "my", "saved").
+const MEDIUM_WORDS = new Set([
+  'screenshot', 'photo', 'picture', 'image', 'pic', 'recording', 'pdf', 'upload', 'scan', 'capture', 'clip', 'memo', 'link', 'reel', 'attachment',
+  'video', 'document', 'doc', 'file', 'audio', 'transcript', 'bookmark', 'import',
 ]);
+const MEDIUM_QUALIFIERS = new Set(['app', 'phone', 'iphone', 'voice', 'screen', 'my', 'saved', 'quick', 'audio', 'typed', 'ai', 'web', 'camera', 'random', 'misc', 'other', 'new', 'all', 'the']);
+// "Notes" and "Chats" are a medium alone, and with a word that only says how they were made
+// ("Voice Notes"). With "app" before them they are what the saves are about: "App Notes" is the
+// Area Perce wanted where Scribe made "App Screenshots".
+const LOOSE_MEDIUM_WORDS = new Set(['note', 'chat', 'conversation', 'article', 'save', 'media']);
+const LOOSE_QUALIFIERS = new Set(['voice', 'audio', 'typed', 'my', 'quick', 'ai', 'saved', 'phone', 'iphone', 'screen', 'random', 'misc', 'other', 'new', 'all', 'the']);
+const MEDIUM_NAMES = new Set(['voice', 'camera roll', 'web page', 'webpage', 'misc']);
+
+const onlyMedium = (words: readonly string[], medium: ReadonlySet<string>, qualifiers: ReadonlySet<string>) =>
+  words.some((word) => medium.has(word)) && words.every((word) => medium.has(word) || qualifiers.has(word));
 
 /**
  * True for a name that says the medium ("App Screenshots", "Voice Notes", "Recordings") where an
- * Area's name should say what its saves are about ("App Notes"). Only ever asked of a name Scribe
- * proposes: a person may call their own Area anything.
+ * Area's name should say what its saves are about ("App Notes", "Family Photos"). Only ever asked
+ * of a name Scribe proposes that the person does not already use: a person may call their own
+ * Area anything (see `normalizeNewArea`).
  */
 export function isMediumAreaName(name: string): boolean {
   const key = areaNameKey(name);
   if (!key) return false;
   if (MEDIUM_NAMES.has(key)) return true;
   const words = key.split(' ');
-  return MEDIUM_LAST_WORDS.has(words[words.length - 1]);
+  return onlyMedium(words, MEDIUM_WORDS, MEDIUM_QUALIFIERS) || onlyMedium(words, LOOSE_MEDIUM_WORDS, LOOSE_QUALIFIERS);
 }
 
 /** The emoji choices of the New Area sheet, in the order the design shows them. */

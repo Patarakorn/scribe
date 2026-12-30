@@ -507,7 +507,7 @@ async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood
 
   if (targets.length === 0) {
     const guess = item.triage?.areas?.[0]?.area_id;
-    const proposal = understood.new_area ?? normalizeNewArea(item.triage?.new_area) ?? (guess && live.some((area) => area.id === guess) ? null : FALLBACK_AREA);
+    const proposal = understood.new_area ?? normalizeNewArea(item.triage?.new_area, live) ?? (guess && live.some((area) => area.id === guess) ? null : FALLBACK_AREA);
     if (!proposal) {
       targets = [guess!];
     } else {
