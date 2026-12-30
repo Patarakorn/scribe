@@ -46,6 +46,8 @@ const FADE = 18;
 /**
  * The tabs. A row with more tabs than fit is swiped sideways, and fades out at the edge that has
  * tabs past it, so that it is plain there are more (the fade is a mask, so it works on glass).
+ * Whether there are tabs past an edge is measured, not counted: three tabs fit or not by the
+ * length of the chosen tab's name and the width of the phone.
  */
 function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' | 'onTab'>) {
   const { colors, reduceMotion } = useTheme();
@@ -65,7 +67,7 @@ function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' |
       showsHorizontalScrollIndicator={false}
       alwaysBounceHorizontal={false}
       accessibilityRole="tablist"
-      accessibilityHint={scrolls ? 'Swipe sideways for more views' : undefined}
+      accessibilityHint={scrolls || fade.left || fade.right ? 'Swipe sideways for more views' : undefined}
       testID="view-tabs"
       onScroll={(event) => measure({ x: event.nativeEvent.contentOffset.x })}
       scrollEventThrottle={32}
@@ -99,8 +101,6 @@ function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' |
       ))}
     </ScrollView>
   );
-  // A row that fits is drawn as it always was.
-  if (!scrolls) return list;
   const share = width > 0 ? Math.min(0.4, FADE / width) : 0;
   return (
     <MaskedView
