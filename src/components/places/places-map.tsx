@@ -27,6 +27,8 @@ const SHEET_COVER = 330;
 const CARD_COVER = 330;
 /** With no place to look at, the map shows the world. */
 const WORLD: Camera = { coordinates: { latitude: 20, longitude: 0 }, zoom: 1 };
+/** How long after choosing a place the map is asked again to draw it chosen (see the effect below). */
+const RESELECT_MS = 150;
 
 type Save = Pick<ItemRow, 'id' | 'title' | 'type'>;
 
@@ -139,7 +141,14 @@ export function PlacesMap({ testID, sheet, saves, areas, links, areaId = null, l
   // list may have been inside a bubble until now. A pin that was moved is chosen again where it is.
   const chosenSpot = chosen ? `${chosen.lat},${chosen.lng}` : null;
   useEffect(() => {
-    selectPin(map.current, chosenSpot === null ? null : chosenId);
+    const id = chosenSpot === null ? null : chosenId;
+    selectPin(map.current, id);
+    if (id === null) return;
+    // Seen on the Mac (M11 V2): a place chosen from the list while it was inside a bubble reaches
+    // the map as a marker in this same update, after the request above, and stayed small. So the
+    // map is asked again once the marker is there. A second request for the same marker is harmless.
+    const again = setTimeout(() => selectPin(map.current, id), RESELECT_MS);
+    return () => clearTimeout(again);
   }, [chosenId, chosenSpot]);
   const far = canZoomOut(Math.log2(360 / span), fit);
 
