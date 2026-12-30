@@ -297,7 +297,11 @@ async function startGuide(context: Context, input: CaptureCombine, queue: QueueJ
     return json({ error: 'try again' }, 503);
   };
 
-  const [{ areaIds, by }, goals] = await Promise.all([filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
+  // Something added to a save (M14) joins it where it is: the new save is filed where that save was,
+  // not also wherever triage put the things added before it was known they were pages. A save
+  // that was in no Area goes where they are.
+  const own = input.into ? await filing(context, [input.into]) : null;
+  const [{ areaIds, by }, goals] = await Promise.all([own && own.areaIds.length > 0 ? own : filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
   const goalIds = [...new Set(goals.rows.map((row) => String(row.goal_id)))];
   // The pages first, alone: they are what can be refused.
   const listed = await server.insert('item_relations', pagesOf(userId, guideId, sources), { ignoreDuplicates: 'parent_item_id,child_item_id' });

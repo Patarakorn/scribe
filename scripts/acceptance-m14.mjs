@@ -1,0 +1,476 @@
+// M14 "Mixed-source saves", checked against a server the way the app uses it:
+//
+//   * a capture that says which save it joins (`joins`) is that save's from the start: never in
+//     an Area's list by itself, and no reminder is suggested from it;
+//   * a PDF, a note and a voice note added to a photo make one save with a page for each of the
+//     four, written from all of them; asking twice adds once; a page taken out again is a save
+//     of its own, and a save left with one page is undone whole;
+//   * something added to a recording leaves it a recording: its transcript and its type are as
+//     they were, what was added is listed on it with the second it belongs at, its write-up and
+//     what Ask searches say what the additions hold, and the additions are found through it;
+//   * a recording that is added to before it has been read (the recorder attaches while it runs)
+//     takes it in when it is read;
+//   * words the person edited are kept: an edited save that is added to gives them to the new
+//     save, and an edited save that already has pages keeps its text and gains the page;
+//   * nobody else can add to, or take from, a save that is not theirs.
+//
+//   node scripts/acceptance-m14.mjs --local     the local stack and the stand-in model
+//   node scripts/acceptance-m14.mjs             the hosted project and the real models
+//
+// The hosted run signs in as the test account in .acceptance-account.local (gitignored), uses the
+// real models (several minutes) and removes everything it made. Nothing it reads is printed.
+// What a model decides is checked three times: run it three times in a row. The stored clip in
+// fixtures/m6 is the audio either way: what is checked about a recording here is its shape, not
+// its words.
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+import { MAX_GUIDE_PAGES } from '../supabase/functions/_shared/shared/mixed.ts';
+import { audioPath, BUCKET_AUDIO, SEGMENT_MIME } from '../supabase/functions/_shared/shared/recording.ts';
+import { assertLocal, localStack } from './local-stack.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const local = process.argv.includes('--local');
+const READY_MS = local ? 90_000 : 8 * 60_000;
+
+function envFile(name) {
+  const path = root + name;
+  if (!existsSync(path)) return {};
+  return Object.fromEntries(
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .map((line) => line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/))
+      .filter(Boolean)
+      .map((match) => [match[1], match[2].replace(/^['"]|['"]$/g, '')]),
+  );
+}
+
+let url, key, email, password, other;
+if (local) {
+  ({ url, publishableKey: key } = localStack());
+  assertLocal(url);
+  const { users } = JSON.parse(readFileSync(root + 'supabase/local/test-users.json', 'utf8'));
+  ({ email, password } = users.find((user) => user.key === 'owner'));
+  other = users.find((user) => user.key === 'friend');
+} else {
+  const app = envFile('.env.local');
+  const account = envFile('.acceptance-account.local');
+  url = app.EXPO_PUBLIC_SUPABASE_URL;
+  key = app.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  email = account.SCRIBE_TEST_EMAIL;
+  password = account.SCRIBE_TEST_PASSWORD;
+  if (!url || !key) throw new Error('.env.local needs EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
+  if (!email || !password) throw new Error('.acceptance-account.local needs SCRIBE_TEST_EMAIL and SCRIBE_TEST_PASSWORD');
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const failures = [];
+const check = (ok, label) => {
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${label}`);
+  if (!ok) failures.push(label);
+};
+const note = (label) => console.log(`  note ${label}`);
+
+// ------------------------------------------------------------------ sessions
+async function signIn(who) {
+  const response = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: who.email, password: who.password }),
+  });
+  if (!response.ok) throw new Error(`sign-in failed with ${response.status}`);
+  const session = await response.json();
+  return { userId: session.user.id, headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } };
+}
+const me = await signIn({ email, password });
+const stranger = other ? await signIn(other) : null;
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const region = local ? null : (process.env.SCRIBE_FN_REGION ?? 'us-east-2');
+
+async function call(who, path, init = {}) {
+  const response = await fetch(`${url}/rest/v1/${path}`, { ...init, headers: { ...who.headers, 'Content-Type': 'application/json', ...init.headers } });
+  const body = await response.json().catch(() => null);
+  return { status: response.status, ok: response.ok, body };
+}
+const rest = async (path, init = {}) => {
+  const answer = await call(me, path, init);
+  if (!answer.ok) throw new Error(`${init.method ?? 'GET'} ${path.split('?')[0]} failed with ${answer.status}`);
+  return answer.body;
+};
+const quietly = { Prefer: 'return=minimal' };
+/** A call the phone would send again: a dropped connection or a busy server is not the answer. */
+async function capture(body, who = me, tries = 4) {
+  let answer = { status: 0, body: {} };
+  for (let attempt = 0; attempt < tries; attempt++) {
+    answer = await fetch(`${url}/functions/v1/capture`, { method: 'POST', headers: { ...who.headers, 'Content-Type': 'application/json', ...(region ? { 'x-region': region } : {}) }, body: JSON.stringify(body) })
+      .then(async (response) => ({ status: response.status, body: await response.json().catch(() => ({})) }))
+      .catch(() => ({ status: 0, body: {} }));
+    if (answer.status !== 0 && answer.status < 500 && answer.status !== 429) return answer;
+    await sleep(1500 * (attempt + 1));
+  }
+  return answer;
+}
+/** The phone asks again while the save is being written (`busy`): so does this. */
+async function patiently(body, budget = READY_MS) {
+  const started = Date.now();
+  for (;;) {
+    const answer = await capture(body);
+    if (!(answer.status === 409 && answer.body.error === 'busy') || Date.now() - started > budget) return answer;
+    await sleep(local ? 400 : 4000);
+  }
+}
+async function upload(bucket, path, bytes, type) {
+  const response = await fetch(`${url}/storage/v1/object/${bucket}/${path}`, { method: 'POST', headers: { ...me.headers, 'Content-Type': type, 'x-upsert': 'true' }, body: bytes });
+  if (!response.ok) throw new Error(`upload to ${bucket} failed with ${response.status}`);
+}
+
+async function until(read, done, budget = READY_MS) {
+  const started = Date.now();
+  for (;;) {
+    const value = await read();
+    if (done(value) || Date.now() - started > budget) return value;
+    await sleep(local ? 300 : 4000);
+  }
+}
+const ITEM = 'id,type,status,error,view,view_data,title,dek,article,raw_text,context_note,rewriting,hidden_in_areas,text_edited,deleted_at';
+const itemRow = async (id) => (await rest(`items?select=${ITEM}&id=eq.${id}`))[0] ?? null;
+const settled = (id) => until(() => itemRow(id), (row) => row?.status === 'ready' || row?.status === 'failed');
+const rewritten = (id) => until(() => itemRow(id), (row) => row?.rewriting === false && row?.status === 'ready');
+const areasOf = async (id) => (await rest(`item_areas?select=area_id&item_id=eq.${id}`)).map((row) => row.area_id).sort();
+const suggestedFor = (id) => rest(`reminders?select=id,title&source_item_id=eq.${id}&status=eq.suggested&deleted_at=is.null`);
+/** What a save is made of: the rows that list its pages, oldest first. */
+const pagesOf = (id) => rest(`item_relations?select=child_item_id,t_seconds,kind,status,in_guide,created_at&parent_item_id=eq.${id}&kind=eq.combined&in_guide=is.true&order=created_at.asc`);
+const chunksOf = (id) => rest(`item_chunks?select=ord,content&item_id=eq.${id}&order=ord`);
+const blocksOf = (item) => (Array.isArray(item?.article?.blocks) ? item.article.blocks : []);
+const pageIds = (item) => (item?.article?.pages ?? []).map((page) => page.item_id);
+const same = (a, b) => a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
+
+/**
+ * What Ask's search finds for these words among these saves: the function the chat calls
+ * (`hybrid_search`), asked by its words alone so that no model takes part in the answer.
+ */
+async function search(who, text, itemIds) {
+  const answer = await call(who, 'rpc/hybrid_search', { method: 'POST', body: JSON.stringify({ query_text: text, query_embedding: null, item_ids: itemIds, match_count: 20 }) });
+  return { status: answer.status, items: answer.ok ? answer.body.map((row) => row.item_id) : [] };
+}
+
+// ------------------------------------------------------------------ what the phone sends
+const made = { items: [], recordings: [] };
+const work = mkdtempSync(`${tmpdir()}/scribe-m14-`);
+const now = () => new Date().toISOString();
+
+/** A JPEG no longer than `edge` on its long side: `sips` on a Mac, Pillow anywhere else. */
+function jpeg(source, target, quality, edge) {
+  if (process.platform === 'darwin') {
+    execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), ...(edge ? ['-Z', String(edge)] : []), source, '--out', target], { stdio: 'ignore' });
+  } else {
+    const script = 'import sys\nfrom PIL import Image\nimage = Image.open(sys.argv[1]).convert("RGB")\nedge = int(sys.argv[4])\nif edge: image.thumbnail((edge, edge))\nimage.save(sys.argv[2], "JPEG", quality=int(sys.argv[3]))';
+    execFileSync('python3', ['-c', script, source, target, String(quality), String(edge ?? 0)], { stdio: 'ignore' });
+  }
+  return readFileSync(target);
+}
+/** The pictures. The stand-in model tells them apart by their size, read from the PNG itself. */
+const picture = (path) => {
+  const bytes = readFileSync(root + path);
+  return { path: root + path, name: path.split('/').pop(), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+};
+const POSTER = picture('fixtures/m1/batch-1-trivia.png');
+const LIST = picture('fixtures/m1/groceries.png');
+const HANDOUT = 'fixtures/m7/class-notes-week-9.pdf';
+const CLIP = readFileSync(root + 'fixtures/m6/segment.m4a');
+const prepared = new Map();
+function files(shot) {
+  if (!prepared.has(shot.path)) {
+    const out = (suffix) => `${work}/${shot.name}-${suffix}.jpg`;
+    prepared.set(shot.path, { original: jpeg(shot.path, out('original'), 80), thumb: jpeg(shot.path, out('thumb'), 80, 256), triage: jpeg(shot.path, out('triage'), 60, 640).toString('base64') });
+  }
+  return prepared.get(shot.path);
+}
+
+/** Everything a capture answers with, and the id it was given. */
+const kept = (id, answer) => ({ id, status: answer.status, ok: answer.status === 200, answer: answer.body });
+
+/** A screenshot, as the app sends it. `joins`: the save it is added to. `text`: what was written about it. */
+async function saveShot(shot, { joins, text } = {}) {
+  const file = files(shot);
+  const id = randomUUID();
+  made.items.push(id);
+  const [answer] = await Promise.all([
+    capture({
+      action: 'create',
+      id,
+      captured_at: now(),
+      timezone,
+      type: 'screenshot',
+      original: { name: shot.name.replace(/\.png$/, '.jpg'), mime: 'image/jpeg', bytes: file.original.length, width: shot.width, height: shot.height },
+      triage_image: file.triage,
+      ...(text ? { text } : {}),
+      ...(joins ? { joins } : {}),
+    }),
+    upload('originals', `${me.userId}/${id}/original.jpg`, file.original, 'image/jpeg'),
+    upload('derived', `${me.userId}/${id}/thumb.jpg`, file.thumb, 'image/jpeg'),
+  ]);
+  const told = await capture({ action: 'uploaded', id });
+  return { ...kept(id, answer), ok: answer.status === 200 && told.status === 200 };
+}
+async function saveNote(text, { joins } = {}) {
+  const id = randomUUID();
+  made.items.push(id);
+  return kept(id, await capture({ action: 'create', id, captured_at: now(), timezone, type: 'note', text, ...(joins ? { joins } : {}) }));
+}
+async function savePdf(path, { joins } = {}) {
+  const bytes = readFileSync(root + path);
+  const id = randomUUID();
+  made.items.push(id);
+  const [answer] = await Promise.all([
+    capture({ action: 'create', id, captured_at: now(), timezone, type: 'document', original: { name: path.split('/').pop(), mime: 'application/pdf', bytes: bytes.length }, ...(joins ? { joins } : {}) }),
+    upload('originals', `${me.userId}/${id}/original.pdf`, bytes, 'application/pdf'),
+  ]);
+  const told = await capture({ action: 'uploaded', id });
+  return { ...kept(id, answer), ok: answer.status === 200 && told.status === 200 };
+}
+/** A recording, as the recorder sends it. `minutes` segments of a minute each; `stop: false` leaves it running. */
+async function startRecording(title, { joins } = {}) {
+  const id = randomUUID();
+  made.items.push(id);
+  made.recordings.push(id);
+  return kept(id, await capture({ action: 'record_start', id, captured_at: now(), timezone, title, title_edited: true, ...(joins ? { joins } : {}) }));
+}
+async function finishRecording(id, title, minutes = 1) {
+  for (let ord = 0; ord < minutes; ord++) {
+    const stored = await fetch(`${url}/storage/v1/object/${BUCKET_AUDIO}/${audioPath(me.userId, id, ord)}`, { method: 'POST', headers: { ...me.headers, 'Content-Type': SEGMENT_MIME, 'x-upsert': 'true' }, body: CLIP });
+    if (!stored.ok) return { status: stored.status };
+    const told = await capture({ action: 'segment', id, ord, t_start: ord * 60, t_end: ord * 60 + 60, overlap: 0, gap: 0 });
+    if (told.status !== 200) return told;
+  }
+  return capture({ action: 'record_stop', id, duration_seconds: minutes * 60, title, title_edited: true });
+}
+/** The request the phone keeps until it is answered: these things join that save. */
+const addTo = (into, itemIds, extra = {}) => {
+  const id = randomUUID();
+  made.items.push(id);
+  return patiently({ action: 'combine', id, item_ids: itemIds, into, ...extra }).then((answer) => ({ id, status: answer.status, body: answer.body }));
+};
+const takeOut = (saveId, ids) => patiently({ action: 'relation', op: 'undo', kind: 'combined', item_id: saveId, other_ids: ids });
+
+// Words no save and no model would come up with: only the thing that was added can be what is found.
+const ODD = ['okapi', 'gramophone', 'lighthouse'];
+const ODD_NOTE = `The ${ODD[0]} ${ODD[1]} ${ODD[2]} sketch from the board belongs with this.`;
+const QUESTION = `${ODD[0]} ${ODD[1]} ${ODD[2]}`;
+const hasOdd = (text) => ODD.every((word) => String(text ?? '').toLowerCase().includes(word));
+
+const startedAt = Date.now();
+try {
+  // ---------------------------------------------------------------- 1. a PDF, a note and a voice note added to a photo
+  console.log(`\n1. A PDF, a note and a voice note added to a photo (${local ? 'local, stand-in model' : 'hosted, real models'})`);
+  const photo = await saveShot(POSTER);
+  check(photo.ok, `the photo is saved (${photo.status})`);
+  const photoRow = await settled(photo.id);
+  check(photoRow?.status === 'ready', `and read (${photoRow?.status}${photoRow?.error ? `: ${photoRow.error}` : ''})`);
+  const photoAreas = await areasOf(photo.id);
+
+  const NOTE_TEXT = 'Ask whether the quiz covers chapters four and five.';
+  const pdf = await savePdf(HANDOUT, { joins: photo.id });
+  const typed = await saveNote(NOTE_TEXT, { joins: photo.id });
+  const voice = await startRecording('Acceptance: a voice note', { joins: photo.id });
+  check(pdf.ok && typed.ok && voice.ok, `a PDF, a note and a voice note are sent, each saying it joins the photo (${pdf.status}, ${typed.status}, ${voice.status})`);
+  const joined = [pdf.id, typed.id, voice.id];
+  const early = await Promise.all(joined.map(itemRow));
+  check(early.every((row) => row?.hidden_in_areas === true), 'each is hidden from the first moment: none shows as a save of its own');
+  check([pdf.answer.reminder, typed.answer.reminder].every((reminder) => reminder == null), 'and no reminder is suggested from any of them');
+  const stopped = await finishRecording(voice.id, 'Acceptance: a voice note');
+  check(stopped.status === 200, `the voice note is stopped (${stopped.status})`);
+
+  const added = await addTo(photo.id, joined);
+  check(added.status === 200 && added.body.combined === 'combining' && added.body.guide_id === added.id, `the photo takes them: one new save is being written (${added.status} ${added.body.combined ?? added.body.error ?? ''})`);
+  const guideId = added.id;
+  const twice = await capture({ action: 'combine', id: guideId, item_ids: joined, into: photo.id });
+  check(twice.status === 200 && twice.body.guide_id === guideId, `asked again, it is the same save (${twice.status})`);
+  const guide = await settled(guideId);
+  check(guide?.status === 'ready' && guide.type === 'document' && guide.view === 'article', `it is written (${guide?.status}${guide?.error ? `: ${guide.error}` : ''})`);
+  check(same(pageIds(guide), [photo.id, ...joined]) && pageIds(guide)[0] === photo.id, `it has a page for each of the four, the photo first (${pageIds(guide).length})`);
+  const sources = await Promise.all([photo.id, ...joined].map(itemRow));
+  check(sources.every((row) => row?.status === 'ready' && row.hidden_in_areas === true && row.deleted_at === null), 'the four are kept, read, and shown only as its pages');
+  check(sources[3]?.type === 'recording' && /\S/.test(sources[3]?.raw_text ?? ''), 'the voice note is still a recording, with its transcript');
+  const from = (row) => (row?.raw_text ?? '').replace(/^\[[\d:]+\] /gm, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const guideWords = (guide?.raw_text ?? '').replace(/\[[\d:]+\] /g, '').replace(/\s+/g, ' ');
+  check(guideWords.includes(NOTE_TEXT), 'what it was written from has the note’s words');
+  check(from(sources[1]).length > 0 && guideWords.includes(from(sources[1])), 'and the PDF’s');
+  check(from(sources[3]).length > 0 && guideWords.includes(from(sources[3])), 'and what the voice note says');
+  check(same(await areasOf(guideId), photoAreas), 'it is filed where the photo was');
+  check((await Promise.all(joined.map(suggestedFor))).every((rows) => rows.length === 0), 'and still nothing was suggested from what was added');
+
+  console.log('\n   Undo: a page is taken out again');
+  const out = await takeOut(guideId, [typed.id]);
+  check(out.status === 200 && out.body.status === 'undone', `the note is taken out (${out.status} ${out.body.status ?? out.body.error ?? ''})`);
+  const again = await takeOut(guideId, [typed.id]);
+  check(again.status === 200, `tapped twice, it is taken out once (${again.status})`);
+  const without = await rewritten(guideId);
+  check(same(pageIds(without), [photo.id, pdf.id, voice.id]), `the save is written again with three pages (${pageIds(without).length})`);
+  check(!(without?.raw_text ?? '').includes(NOTE_TEXT), 'and without the note’s words');
+  const freed = await itemRow(typed.id);
+  check(freed?.hidden_in_areas === false && freed.deleted_at === null, 'the note is a save of its own again');
+  check(same(await areasOf(typed.id), photoAreas), 'filed where the save it left is');
+  const wrong = await takeOut(guideId, [typed.id, randomUUID()]);
+  check(wrong.status === 404, `a page the save does not have cannot be taken out (${wrong.status})`);
+
+  console.log('\n   A save left with one page is no save of pages');
+  const rest2 = await takeOut(guideId, [pdf.id, voice.id]);
+  check(rest2.status === 200 && rest2.body.status === 'undone', `the last two things added are taken out (${rest2.status})`);
+  const gone = await until(() => itemRow(guideId), (row) => row === null || row.deleted_at !== null, 20_000);
+  check(gone === null || gone.deleted_at !== null, 'the save made by adding is gone');
+  const back = await Promise.all([photo.id, pdf.id, voice.id].map(itemRow));
+  check(back.every((row) => row?.hidden_in_areas === false && row.deleted_at === null), 'and the photo, the PDF and the voice note are each a save again');
+  check((await pagesOf(guideId)).length === 0, 'with nothing listed as a page any more');
+
+  // ---------------------------------------------------------------- 2. added to a recording
+  console.log('\n2. A photo and a note added to a recording');
+  const TITLE = 'Acceptance: lecture with attachments';
+  const lecture = await startRecording(TITLE);
+  const lectureStop = await finishRecording(lecture.id, TITLE, 2);
+  check(lecture.ok && lectureStop.status === 200, `a two-minute recording is made (${lecture.status}, ${lectureStop.status})`);
+  const heard = await settled(lecture.id);
+  check(heard?.status === 'ready' && heard.type === 'recording' && heard.view === 'transcript', `and read (${heard?.status}${heard?.error ? `: ${heard.error}` : ''})`);
+  const lectureAreas = await areasOf(lecture.id);
+
+  const board = await saveShot(LIST, { joins: lecture.id, text: ODD_NOTE });
+  const aside = await saveNote('Bring the handout to the next session.', { joins: lecture.id });
+  check(board.ok && aside.ok, `a photo with a line about it and a note are sent, each joining the recording (${board.status}, ${aside.status})`);
+  const attached = await addTo(lecture.id, [board.id, aside.id], { at_seconds: [42, null] });
+  check(attached.status === 200 && attached.body.combined === 'added' && attached.body.guide_id === lecture.id, `the recording takes them, and no new save is made (${attached.status} ${attached.body.combined ?? attached.body.error ?? ''})`);
+  check((await itemRow(attached.id)) === null, 'the request’s own id names no save');
+  const after = await until(() => itemRow(lecture.id), (row) => row?.rewriting === false && (row?.view_data?.attached ?? []).length === 2);
+  check(after?.type === 'recording' && after.view === 'transcript' && after.status === 'ready', `it is still a recording, opening as its transcript (${after?.type}, ${after?.view})`);
+  check(after?.raw_text === heard?.raw_text, 'its transcript is exactly what it was');
+  check((after?.article?.pages ?? []).length === 0, 'and it has not become a save of pages');
+  const listed = after?.view_data?.attached ?? [];
+  check(listed.length === 2 && listed[0].item_id === board.id && listed[0].t === 42 && listed[1].item_id === aside.id && listed[1].t === null, 'what was added is listed on it: the photo at 0:42, then the note added later');
+  check(listed[0]?.note === ODD_NOTE && typeof listed[0]?.path === 'string', 'the photo is listed with its picture and the line written about it');
+  const rows = await pagesOf(lecture.id);
+  check(rows.length === 2 && Number(rows.find((row) => row.child_item_id === board.id)?.t_seconds) === 42 && rows.find((row) => row.child_item_id === aside.id)?.t_seconds === null, 'the second each belongs at is kept with it');
+  const hiddenNow = await Promise.all([board.id, aside.id].map(itemRow));
+  check(hiddenNow.every((row) => row?.status === 'ready' && row.hidden_in_areas === true), 'the photo and the note are kept, and shown only through the recording');
+  check(same(await areasOf(lecture.id), lectureAreas), 'the recording is where it was filed');
+  const chunks = await until(() => chunksOf(lecture.id), (found) => found.some((row) => hasOdd(row.content)));
+  check(chunks.some((row) => /Attached at 0:42/.test(row.content) && hasOdd(row.content)), 'what Ask searches has the photo in its place, with the line written about it');
+  check(chunks.some((row) => /Added later/.test(row.content)), 'and the note that was added later');
+  if (local) check(blocksOf(after).some((block) => /Attached at 0:42/.test(block.text ?? '')) || /Attached at 0:42/.test(JSON.stringify(after?.article ?? {})), 'the write-up was made with what was added in hand');
+  const found = await search(me, QUESTION, [lecture.id, board.id, aside.id]);
+  check(found.status === 200 && found.items.includes(lecture.id), `a search for words only the photo's line has finds the recording (${found.status}, ${found.items.length} found)`);
+  check(!found.items.includes(board.id) && !found.items.includes(aside.id), 'and never the photo or the note by itself');
+  if (stranger) check((await search(stranger, QUESTION, [lecture.id])).items.length === 0, 'another account searching the same finds nothing');
+
+  console.log('\n   Undo, and what an Undo may never do');
+  const whole = await capture({ action: 'relation', op: 'undo', kind: 'combined', item_id: lecture.id });
+  check(whole.status === 409, `an Undo that names no page does not remove the recording (${whole.status} ${whole.body.error ?? ''})`);
+  const unpinned = await takeOut(lecture.id, [aside.id]);
+  check(unpinned.status === 200, `the note is taken out (${unpinned.status})`);
+  const lighter = await until(() => itemRow(lecture.id), (row) => row?.rewriting === false && (row?.view_data?.attached ?? []).length === 1);
+  check((lighter?.view_data?.attached ?? []).length === 1 && lighter?.view_data?.attached?.[0]?.item_id === board.id && lighter?.type === 'recording', 'the recording is written again with the photo only');
+  check((await itemRow(aside.id))?.hidden_in_areas === false, 'and the note is a save of its own');
+  if (stranger) {
+    const theirs = await capture({ action: 'combine', id: randomUUID(), item_ids: [randomUUID()], into: lecture.id }, stranger);
+    const theirUndo = await capture({ action: 'relation', op: 'undo', kind: 'combined', item_id: lecture.id, other_ids: [board.id] }, stranger);
+    check(theirs.status === 404 && theirUndo.status === 404, `another account can neither add to it nor take from it (${theirs.status}, ${theirUndo.status})`);
+    const peek = await call(stranger, `item_relations?select=id&parent_item_id=eq.${lecture.id}`);
+    check(peek.ok && peek.body.length === 0, 'nor see what it is made of');
+  } else {
+    note('the hosted project has one test account: what a second person can reach is checked locally and in the database tests');
+  }
+  const forged = await call(me, `item_relations?parent_item_id=eq.${lecture.id}&child_item_id=eq.${board.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ t_seconds: 5 }) });
+  check(!forged.ok || (forged.body ?? []).length === 0, `the phone cannot move an attachment’s second by writing to the table (${forged.status})`);
+
+  // ---------------------------------------------------------------- 3. attached while the recording runs
+  console.log('\n3. A photo attached while the recording is still running');
+  const LIVE = 'Acceptance: attached while recording';
+  const live = await startRecording(LIVE);
+  const snap = await saveShot(LIST, { joins: live.id });
+  check(live.ok && snap.ok, `the recording has begun, and a photo that joins it is sent (${live.status}, ${snap.status})`);
+  const during = await addTo(live.id, [snap.id], { at_seconds: [12] });
+  check(during.status === 200 && during.body.combined === 'added', `the recording takes it before it has been read (${during.status} ${during.body.combined ?? during.body.error ?? ''})`);
+  const running = await itemRow(live.id);
+  check(running?.status === 'recording' && running.rewriting === false, 'it is still recording: nothing is written yet');
+  check((await pagesOf(live.id)).length === 1, 'the photo is listed on it, with its second');
+  await settled(snap.id);
+  const liveStop = await finishRecording(live.id, LIVE, 1);
+  check(liveStop.status === 200, `Stop is taken as always (${liveStop.status})`);
+  const read = await until(() => itemRow(live.id), (row) => (row?.status === 'ready' && row.rewriting === false && (row.view_data?.attached ?? []).length === 1) || row?.status === 'failed');
+  check(read?.status === 'ready' && read.type === 'recording', `the recording is read (${read?.status}${read?.error ? `: ${read.error}` : ''})`);
+  check(read?.view_data?.attached?.[0]?.item_id === snap.id && read.view_data.attached[0].t === 12, 'and its first read took the photo in, at 0:12');
+  check((await itemRow(snap.id))?.hidden_in_areas === true, 'the photo is shown only through the recording');
+  const liveChunks = await until(() => chunksOf(live.id), (found) => found.some((row) => /Attached at 0:12/.test(row.content)));
+  check(liveChunks.some((row) => /Attached at 0:12/.test(row.content)), 'and what Ask searches has it in its place');
+
+  // ---------------------------------------------------------------- 4. words the person edited
+  console.log('\n4. Words the person edited are kept');
+  const EDITED = `The ${ODD[2]} ${ODD[0]} line is mine and stays as I wrote it.`;
+  const base = await saveShot(POSTER);
+  const baseRow = await settled(base.id);
+  const at = blocksOf(baseRow).findIndex((block) => block?.type === 'p' && typeof block.text === 'string');
+  const edits = at >= 0 ? { blocks: [{ index: at, text: EDITED, was: blocksOf(baseRow)[at].text }] } : { dek: { text: EDITED, was: baseRow?.dek ?? '' } };
+  const edit = await capture({ action: 'edit', id: base.id, edits });
+  check(edit.status === 200 && (await itemRow(base.id))?.text_edited === true, `a save’s words are edited (${edit.status})`);
+  const extra = await saveNote('Doors open at seven.', { joins: base.id });
+  const grown = await addTo(base.id, [extra.id]);
+  check(grown.status === 200 && grown.body.combined === 'combining', `a note is added to it (${grown.status} ${grown.body.combined ?? grown.body.error ?? ''})`);
+  const grownRow = await settled(grown.id);
+  check(grownRow?.status === 'ready' && same(pageIds(grownRow), [base.id, extra.id]), `one save is written from both (${grownRow?.status})`);
+  check((grownRow?.raw_text ?? '').includes(EDITED), 'and the edited words are part of what it was written from');
+
+  const MINE = `My own ${ODD[1]} summary of both pages.`;
+  const grownAt = blocksOf(grownRow).findIndex((block) => block?.type === 'p' && typeof block.text === 'string');
+  const grownEdits = grownAt >= 0 ? { blocks: [{ index: grownAt, text: MINE, was: blocksOf(grownRow)[grownAt].text }] } : { dek: { text: MINE, was: grownRow?.dek ?? '' } };
+  const editGuide = await capture({ action: 'edit', id: grown.id, edits: grownEdits });
+  check(editGuide.status === 200, `the new save’s words are edited too (${editGuide.status})`);
+  const third = await saveNote('Parking is behind the hall.', { joins: grown.id });
+  const more = await addTo(grown.id, [third.id]);
+  check(more.status === 200 && more.body.combined === 'added' && more.body.guide_id === grown.id, `another note is added to it, in place (${more.status} ${more.body.combined ?? more.body.error ?? ''})`);
+  const kept2 = await until(() => itemRow(grown.id), (row) => row?.rewriting === false && pageIds(row).length === 3);
+  check(same(pageIds(kept2), [base.id, extra.id, third.id]), `it gains the page (${pageIds(kept2).length})`);
+  check(grownAt >= 0 ? blocksOf(kept2)[grownAt]?.text === MINE : kept2?.dek === MINE, 'and its text is still the person’s');
+  check(kept2?.text_edited === true && (kept2?.raw_text ?? '').includes('Parking is behind the hall.'), 'while what Ask searches has the new page’s words');
+
+  // ---------------------------------------------------------------- 5. the limits
+  console.log('\n5. What cannot be added');
+  const fourth = await saveNote('The hall is on the second floor.', { joins: extra.id });
+  const inside = await addTo(extra.id, [fourth.id]);
+  check(inside.status === 200 && inside.body.combined === 'added' && inside.body.guide_id === grown.id, `something added to a page of a save joins that save, and makes no save inside a save (${inside.status} ${inside.body.combined ?? inside.body.error ?? ''})`);
+  const four = await until(() => itemRow(grown.id), (row) => row?.rewriting === false && pageIds(row).length === 4);
+  check(pageIds(four).length === 4 && (await pagesOf(extra.id)).length === 0, 'the save has four pages, and its page has none of its own');
+  const asSource = await capture({ action: 'combine', id: randomUUID(), item_ids: [grown.id], into: photo.id });
+  check(asSource.status === 409 && asSource.body.error === 'guide_as_source', `a save that has pages cannot itself be added to another (${asSource.status} ${asSource.body.error ?? ''})`);
+  const recordingAsSource = await capture({ action: 'combine', id: randomUUID(), item_ids: [lecture.id], into: photo.id });
+  check(recordingAsSource.status === 409 && recordingAsSource.body.error === 'guide_as_source', `nor can a recording that has things added to it (${recordingAsSource.status} ${recordingAsSource.body.error ?? ''})`);
+  const nothing = await capture({ action: 'combine', id: randomUUID(), item_ids: [randomUUID()], into: grown.id });
+  check(nothing.status === 409 && nothing.body.error === 'nothing_to_combine', `a request for things that never arrived adds nothing (${nothing.status} ${nothing.body.error ?? ''})`);
+  const tooMany = await capture({ action: 'combine', id: randomUUID(), item_ids: Array.from({ length: MAX_GUIDE_PAGES + 1 }, () => randomUUID()), into: grown.id });
+  check(tooMany.status === 400, `more than ${MAX_GUIDE_PAGES} things in one request are refused outright (${tooMany.status})`);
+  const stamped = await capture({ action: 'combine', id: randomUUID(), item_ids: [randomUUID()], at_seconds: [3] });
+  check(stamped.status === 400, `a second without a save to add to is refused (${stamped.status})`);
+
+  console.log(`\n  took ${Math.round((Date.now() - startedAt) / 1000)} s`);
+} finally {
+  // Leave the account as it was found.
+  const quiet = (work_) => work_.catch(() => {});
+  await sleep(local ? 500 : 3000);
+  for (const id of made.recordings) {
+    await quiet(fetch(`${url}/storage/v1/object/${BUCKET_AUDIO}`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [0, 1, 2].map((ord) => audioPath(me.userId, id, ord)) }) }));
+  }
+  if (made.items.length > 0) {
+    const list = made.items.join(',');
+    await quiet(fetch(`${url}/storage/v1/object/originals`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: made.items.flatMap((id) => [`${me.userId}/${id}/original.jpg`, `${me.userId}/${id}/original.pdf`]) }) }));
+    await quiet(fetch(`${url}/storage/v1/object/derived`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: made.items.map((id) => `${me.userId}/${id}/thumb.jpg`) }) }));
+    await quiet(rest(`reminders?source_item_id=in.(${list})`, { method: 'DELETE', headers: quietly }));
+    await quiet(rest(`items?id=in.(${list})`, { method: 'DELETE', headers: quietly }));
+  }
+  rmSync(work, { recursive: true, force: true });
+}
+
+if (failures.length > 0) {
+  console.error(`\nFAILED: ${failures.length} check${failures.length === 1 ? '' : 's'} did not pass.`);
+  process.exit(1);
+}
+console.log('PASSED: M14 acceptance checks.');

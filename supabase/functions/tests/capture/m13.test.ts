@@ -236,7 +236,8 @@ Deno.test('combine into an ordinary save: a new guide over that save and what is
   const body = await json(response);
   assertEquals([body.combined, body.guide_id, body.id], ['combining', GUIDE, GUIDE]);
   assertEquals(sources(b, GUIDE), [ONE, OLD].sort());
-  assertEquals(b.tables.item_areas.filter((row) => row.item_id === GUIDE).map((row) => row.area_id).sort(), [SCHOOL, APP].sort());
+  // Filed where the save that was added to is (M14): what is added joins it there, and brings no Area of its own.
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === GUIDE).map((row) => row.area_id).sort(), [SCHOOL]);
   // The save it was added to stays where it is until the guide is ready, as with an accepted offer.
   assertEquals(item(b, OLD).hidden_in_areas, false);
   assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine').map((row) => row.item_id), [GUIDE]);
