@@ -123,6 +123,9 @@ Deno.test('capture token: everything that is not a link, a picture or settling o
     { action: 'record_start', id: ITEM, captured_at: NOW.toISOString(), timezone: 'UTC', title: 'Lecture' },
     { action: 'record_stop', id: OTHER, duration_seconds: 10, title: 'Lecture', title_edited: false },
     { action: 'retranscribe', id: OTHER },
+    // M12, which met this branch after it was written: the words of a save are not the card's to change.
+    { action: 'edit', id: OTHER, edits: { dek: { text: 'changed', was: '' } } },
+    { action: 'rewrite_original', id: OTHER },
   ];
   for (const body of refused) {
     const response = await handleCapture(share(body), b.deps);
