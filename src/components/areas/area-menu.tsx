@@ -10,6 +10,7 @@ import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Hairline, MenuRow, Picture } from '@/components/save/parts';
+import { MENU_WIDTH, menuPlace } from '@/lib/area-menu-logic';
 import { AREA_SUMMARY_MAX } from '@/lib/area-summary-logic';
 import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, setAreaSummary, uploadCover } from '@/lib/areas';
 import { useFrame } from '@/lib/frame';
@@ -22,9 +23,6 @@ import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
-const WIDTH = 284;
-/** Room the panel needs below its top edge, with the cover choices and "What goes here" showing. */
-const HEIGHT = 510;
 const MENU_EMOJI = ['⭐', '📚', '🌿', '🎧', '🍜', '📌'];
 const DELETE_TOAST_MS = 6500;
 
@@ -53,10 +51,10 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
   const [name, setName] = useState(area.name);
   // Null until the person types in it: Scribe may rewrite the line while the menu is open, and that is not an edit.
   const [summary, setSummary] = useState<string | null>(null);
+  // Closing reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
+  const typed = useRef<{ name: string; summary: string | null }>({ name: area.name, summary: null });
 
-  const left = Math.min(Math.max(anchor.x - 20, 12), window.width - WIDTH - 12);
-  const top = Math.min(Math.max(anchor.y + 70, frame.top(70)), Math.max(frame.top(70), window.height - HEIGHT));
-  const rise = frame.top(70) - top;
+  const { left, top, rise, close: closeStrip } = menuPlace(anchor, window, frame.top(70));
   const clear = useAnimatedStyle(() => ({ transform: [{ translateY: progress.get() * rise }] }));
 
   const emojiKeyboard = useRef<EmojiKeyboardRef>(null);
@@ -69,13 +67,14 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
     dismissKeyboard();
     onClose();
     if (!userId) return;
-    if (summary !== null) {
-      void setAreaSummary(userId, area, summary).then((ok) => {
+    const { name: newName, summary: line } = typed.current;
+    if (line !== null) {
+      void setAreaSummary(userId, area, line).then((ok) => {
         if (!ok) toast.show({ text: 'Couldn’t save what goes here. Try again.' });
       });
     }
-    if (name.trim() === area.name) return;
-    void renameArea(userId, area, name).then((result) => {
+    if (newName.trim() === area.name) return;
+    void renameArea(userId, area, newName).then((result) => {
       if (result === 'exists') toast.show({ text: 'You already have an Area with that name.' });
       else if (result === 'failed') toast.show({ text: 'Couldn’t rename the Area. Try again.' });
     });
@@ -133,13 +132,22 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
         entering={reduceMotion ? undefined : FADE_IN}
         exiting={reduceMotion ? undefined : FADE_OUT}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.62)' }]}>
-        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={StyleSheet.absoluteFill} />
+        {/* A tap anywhere on the dimmed screen closes the menu. */}
+        <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
+        {/*
+          The control VoiceOver and the screen tests use: the strip beside the panel, whose middle is never
+          over the panel or under the keyboard (see menuPlace). The whole screen's middle is the panel itself.
+        */}
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={{ position: 'absolute', ...closeStrip }} />
       </Animated.View>
-      <Animated.View entering={reduceMotion ? undefined : RISE} style={[{ position: 'absolute', left, top, width: WIDTH }, clear]}>
+      <Animated.View entering={reduceMotion ? undefined : RISE} style={[{ position: 'absolute', left, top, width: MENU_WIDTH }, clear]}>
         <Glass variant="dark" radius={24} testID="area-menu" style={{ paddingTop: 8, paddingHorizontal: 10, paddingBottom: 10 }}>
           <TextInput
             value={name}
-            onChangeText={setName}
+            onChangeText={(text) => {
+              typed.current.name = text;
+              setName(text);
+            }}
             onSubmitEditing={close}
             autoFocus={renaming}
             maxLength={AREA_NAME_MAX}
@@ -184,7 +192,10 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
             <Text style={{ fontSize: 13, color: colors.t3 }}>What goes here</Text>
             <TextInput
               value={summary ?? area.summary ?? ''}
-              onChangeText={setSummary}
+              onChangeText={(text) => {
+                typed.current.summary = text;
+                setSummary(text);
+              }}
               multiline
               scrollEnabled
               maxLength={AREA_SUMMARY_MAX}

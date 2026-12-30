@@ -3,7 +3,7 @@
 import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
-import { composeCopy, composePlan, startCompose, togetherLabel, withContext, withNote, without } from '@/lib/compose-logic';
+import { composeCopy, composePlan, composeWritten, saveGate, startCompose, togetherLabel, withContext, withNote, without } from '@/lib/compose-logic';
 
 const photo = (n: number) => ({ uri: `file:///photo-${n}.jpg`, type: 'photo' as const });
 const shot = (n: number) => ({ uri: `file:///shot-${n}.png`, mimeType: 'image/png' });
@@ -57,6 +57,34 @@ describe('what Save sends', () => {
 
   it('a PDF is one save, with its context as its note', () => {
     expect(composePlan(withContext(startCompose([pdf]), 'For the final'))).toEqual({ mode: 'single', context: null, saves: [{ key: 'p1', note: 'For the final' }] });
+  });
+
+  it('several PDFs with a shared context stay one save each, and the context is each one’s note', () => {
+    const second = { uri: 'file:///reading.pdf', type: 'document' as const, fileName: 'Reading.pdf' };
+    const state = withNote(withContext(startCompose([pdf, second]), 'For the final'), 'p2', 'Chapter 3 only');
+    expect(composePlan(state)).toEqual({
+      mode: 'separate',
+      context: null,
+      saves: [
+        { key: 'p1', note: 'For the final' },
+        { key: 'p2', note: 'For the final\nChapter 3 only' },
+      ],
+    });
+  });
+
+  it('a PDF among the photos: nothing is made into one, and each takes the shared context as its note', () => {
+    const state = withContext(startCompose([photo(1), photo(2), pdf]), 'For the final');
+    expect(composePlan(state)).toEqual({
+      mode: 'separate',
+      context: null,
+      saves: [
+        { key: 'p1', note: 'For the final' },
+        { key: 'p2', note: 'For the final' },
+        { key: 'p3', note: 'For the final' },
+      ],
+    });
+    // Once the PDF is taken out, the photos are one save again.
+    expect(composePlan(without(state, 'p3')).mode).toBe('together');
   });
 
   it('several photos with no shared context: one save each, as before', () => {
@@ -130,6 +158,14 @@ describe('what the sheet says', () => {
     expect(composeCopy(withContext(empty, 'For the trip'))).toMatchObject({ hint: 'These 3 photos will be saved as one.', save: 'Save as one' });
   });
 
+  it('several files: says that each is its own save, with or without context', () => {
+    const second = { uri: 'file:///reading.pdf', type: 'document' as const, fileName: 'Reading.pdf' };
+    const empty = startCompose([pdf, second]);
+    expect(composeCopy(empty)).toMatchObject({ title: '2 files', hint: 'Each file is its own save. What you write here goes with every one.', save: 'Save 2 files', notes: true });
+    expect(composeCopy(withContext(empty, 'For the final'))).toMatchObject({ hint: 'Each file is its own save. What you write here goes with every one.', save: 'Save 2 files' });
+    expect(composeCopy(withContext(startCompose([photo(1), pdf]), 'For the final'))).toMatchObject({ title: '2 files', save: 'Save 2 files' });
+  });
+
   it('counts screenshots and mixed picks by what they are', () => {
     expect(composeCopy(startCompose([shot(1), shot(2)])).title).toBe('2 screenshots');
     expect(composeCopy(startCompose([shot(1), photo(2)])).title).toBe('2 photos');
@@ -142,5 +178,27 @@ describe('what the card calls photos saved as one', () => {
     expect(togetherLabel(startCompose([photo(1), photo(2), photo(3)]))).toBe('3 photos as one');
     expect(togetherLabel(startCompose([shot(1), shot(2)]))).toBe('2 screenshots as one');
     expect(togetherLabel(startCompose([shot(1), photo(2)]))).toBe('2 photos as one');
+  });
+});
+
+describe('what keeps the sheet from being thrown away or sent twice', () => {
+  it('counts as written once the context or any note has words in it', () => {
+    const empty = startCompose([photo(1), photo(2)]);
+    expect(composeWritten(empty)).toBe(false);
+    expect(composeWritten(withContext(empty, '   '))).toBe(false);
+    expect(composeWritten(withContext(empty, 'For the trip'))).toBe(true);
+    expect(composeWritten(withNote(empty, 'p2', 'The map'))).toBe(true);
+    // Opened from outside with words already in it.
+    expect(composeWritten(startCompose([photo(1)], { context: 'From the share sheet' }))).toBe(true);
+  });
+
+  it('takes Save once for each time the sheet opens', () => {
+    const first = saveGate();
+    expect(first('opening-1')).toBe(true);
+    expect(first('opening-1')).toBe(false);
+    expect(first('opening-1')).toBe(false);
+    // The sheet opened again on something new.
+    expect(first('opening-2')).toBe(true);
+    expect(first('opening-2')).toBe(false);
   });
 });

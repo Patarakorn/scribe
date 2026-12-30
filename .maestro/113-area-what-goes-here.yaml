@@ -26,6 +26,8 @@ tags:
 - assertVisible: 'Boarding passes, hotel bookings and itineraries'
 - tapOn:
     id: area-menu-close
+- assertNotVisible:
+    id: area-menu
 
 # Scribe reads that line when it files a save: a picture whose context matches it lands in Travel.
 # By itself this list goes to Fun, with a reminder to buy groceries (flow 09).

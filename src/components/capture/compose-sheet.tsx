@@ -1,6 +1,6 @@
 import { MAX_CONTEXT_NOTE_CHARS } from '@scribe/shared/capture';
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -11,7 +11,7 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet';
-import { composeCopy, withContext, withNote, without, type ComposeAttachment, type ComposeState } from '@/lib/compose-logic';
+import { composeCopy, composeWritten, saveGate, withContext, withNote, without, type ComposeAttachment, type ComposeState } from '@/lib/compose-logic';
 import { DismissScrollView } from '@/lib/drag-dismiss';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { layout } from '@/lib/tokens';
@@ -73,30 +73,43 @@ export function ComposeSheet() {
   const { compose, closeCompose, saveCompose } = useCapture();
   // The sheet keeps drawing what it held while it closes. A new opening starts a new draft.
   const [draft, setDraft] = useState(compose);
+  // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
+  const typed = useRef(compose);
+  const firstTap = useRef(saveGate()).current;
   if (compose && compose.id !== draft?.id) setDraft(compose);
+  /** What this opening holds now: what was typed into it, or what it was opened with before any key was pressed. */
+  const latest = () => (compose && typed.current?.id === compose.id ? typed.current : compose);
 
   const room = useWindowDimensions().height - useSafeAreaInsets().top - 2 * SHEET_INSET;
   const { height: keyboard } = useReanimatedKeyboardAnimation();
   const keyboardSpace = useAnimatedStyle(() => ({ height: Math.max(0, -keyboard.get() - SHEET_INSET) }));
 
   const state: ComposeState | null = draft?.state ?? null;
-  const change = (next: (current: ComposeState) => ComposeState) => setDraft((current) => (current ? { ...current, state: next(current.state) } : current));
-  const written = state ? state.context.trim().length > 0 || state.attachments.some((entry) => entry.note.trim().length > 0) : false;
+  const change = (next: (current: ComposeState) => ComposeState) => {
+    const held = latest();
+    if (!held) return;
+    typed.current = { ...held, state: next(held.state) };
+    setDraft(typed.current);
+  };
+  const written = state ? composeWritten(state) : false;
 
   const cancel = () => {
     dismissKeyboard();
     closeCompose();
   };
   const save = () => {
-    if (!state) return;
+    const held = latest();
+    // The sheet is still on screen while it closes: a second tap saves nothing more.
+    if (!held || !firstTap(held.id)) return;
     dismissKeyboard();
-    saveCompose(state);
+    saveCompose(held.state);
   };
 
   const copy = state ? composeCopy(state) : null;
   return (
-    // Once something is written the sheet no longer follows the finger: a stray swipe should not throw it away.
-    <Sheet open={compose !== null} onClose={cancel} still={written} testID="compose-sheet" style={{ height: room, paddingTop: 22, paddingHorizontal: 16 }}>
+    // Once something is written the sheet no longer follows the finger, and a tap beside it only puts
+    // the keyboard down: a stray swipe or tap should not throw the words away. Cancel still does.
+    <Sheet open={compose !== null} onClose={cancel} onBackdropPress={written ? dismissKeyboard : undefined} still={written} testID="compose-sheet" style={{ height: room, paddingTop: 22, paddingHorizontal: 16 }}>
       {state && copy ? (
         <View style={{ flex: 1 }}>
           <SheetTitle>{copy.title}</SheetTitle>
