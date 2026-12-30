@@ -296,6 +296,17 @@ try {
   const keptRow = await rewritten(kept.id);
   check(keptAsk.status === 200 && keptRow?.context_note === NOTE && same(await areasOf(kept.id), [elsewhere.id]), `a save the person filed in ${elsewhere.name} takes the note and stays there`);
 
+  console.log('\n   Another note while the save is being written again');
+  // The server takes one rewrite at a time. A note that arrives while one runs is not stored, and
+  // the answer must say so: it was answered `rewriting` before, and the phone took that for saved.
+  const firstChange = await capture({ action: 'rewrite', id: kept.id, note: 'First change' });
+  const secondChange = await capture({ action: 'rewrite', id: kept.id, note: 'Second change' });
+  const afterBoth = await rewritten(kept.id);
+  check(firstChange.status === 200 && firstChange.body.status === 'rewriting', `the first change is taken (${firstChange.status} ${firstChange.body.status ?? firstChange.body.error ?? ''})`);
+  if (secondChange.status === 409) check(secondChange.body.error === 'busy' && afterBoth?.context_note === 'First change', 'the second is refused as busy, and the first note is the one stored');
+  else check(secondChange.status === 200 && afterBoth?.context_note === 'Second change', `the first rewrite had already landed, so the second was taken and is the one stored (${secondChange.status})`);
+  check(same(await areasOf(kept.id), [elsewhere.id]), 'and the save is still where the person filed it');
+
   console.log('\n   A note typed before the save has been read');
   const late = await saveShot(FIRST, { hold: true });
   const lateLinks = await rest(`item_areas?select=area_id,assigned_by&item_id=eq.${late.id}`);
@@ -446,6 +457,28 @@ try {
     check(theirs.status === 404, `another account cannot combine these photos (${theirs.status})`);
     const theirMove = await capture({ action: 'moved', id: guideId, was_area_ids: [app.id] }, stranger);
     check(theirMove.status === 404, `or say it moved the save (${theirMove.status})`);
+  }
+
+  if (local) {
+    // M11 with M13: a real place is one place, however many of the pictures that became one save
+    // name it. The stand-in model reads the same restaurant in both of M11's pictures.
+    console.log('\n   Photos of one restaurant saved together are one place');
+    const steakOne = { path: `${root}fixtures/m11/steak-1.jpg`, name: 'steak-1.jpg', width: 1200, height: 1500 };
+    const steakTwo = { path: `${root}fixtures/m11/steak-2.jpg`, name: 'steak-2.jpg', width: 1200, height: 1700 };
+    const dinner = randomUUID();
+    const DINNER = 'Where to eat in Bangkok';
+    const [ember, emberAgain] = [await saveShot(steakOne, { context: DINNER, batch: dinner }), await saveShot(steakTwo, { context: DINNER, batch: dinner })];
+    const dinnerGuide = randomUUID();
+    made.items.push(dinnerGuide);
+    const dinnerAsk = await capture({ action: 'combine', id: dinnerGuide, item_ids: [ember.id, emberAgain.id], note: DINNER });
+    const dinnerRow = await settled(dinnerGuide);
+    check(ember.ok && emberAgain.ok && dinnerAsk.status === 200 && dinnerRow?.status === 'ready', `the two pictures become one save (${dinnerAsk.status}, ${dinnerRow?.status})`);
+    const placeRows = await rest(`places?select=item_id,name,merge_id&removed_at=is.null&item_id=in.(${ember.id},${emberAgain.id},${dinnerGuide})`);
+    const ofGuide = placeRows.filter((row) => row.item_id === dinnerGuide);
+    check(ofGuide.length === 1 && /ember/i.test(ofGuide[0].name), `the save has the restaurant once (${ofGuide.map((row) => row.name).join(', ') || 'no place'})`);
+    check(placeRows.length === 3 && new Set(placeRows.map((row) => row.merge_id)).size === 1, `its place and the places of its two pictures are one real place (${placeRows.length} rows, ${new Set(placeRows.map((row) => row.merge_id)).size} place${new Set(placeRows.map((row) => row.merge_id)).size === 1 ? '' : 's'})`);
+    const hiddenPages = await rest(`items?select=id&hidden_in_areas=is.true&id=in.(${ember.id},${emberAgain.id})`);
+    check(hiddenPages.length === 2, 'the pictures are out of the Areas, so a map draws the pin of the one save only');
   }
 
   // ---------------------------------------------------------------- 4. reminders follow the save
