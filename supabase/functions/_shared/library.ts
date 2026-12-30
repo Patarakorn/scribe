@@ -32,9 +32,16 @@ export type Save = {
   area_tags: { name: string; emoji: string }[];
   places: Place[];
   list: { id: string; text: string; done: boolean }[];
-  /** Only read when the save's content is asked for. */
-  body?: { text: string; marks: { time: number; label: string }[]; note: string | null };
+  /**
+   * Only read when the save's content is asked for. `pages`: for a save made of several (photos
+   * saved together, an accepted offer), each one by its name and what the person wrote about it.
+   */
+  body?: { text: string; marks: { time: number; label: string }[]; note: string | null; pages: { label: string; note: string | null }[] };
 };
+
+/** The most pages of one save that are read out, and the most of one page's note. */
+export const PAGES_AT_MOST = 40;
+export const PAGE_NOTE_CHARS = 4000;
 
 export const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
 export const number = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -104,18 +111,26 @@ export async function readSaves(user: Pick<Rest, 'select'>, ids: readonly string
     };
     if (withBody) {
       const marks = (item.article as { marks?: unknown } | null)?.marks;
+      const pages = (item.article as { pages?: unknown } | null)?.pages;
       save.body = {
         text: articleText(item.article, text(item.raw_text)),
         marks: Array.isArray(marks) ? (marks as { time: number; label: string }[]).filter((mark) => typeof mark?.time === 'number') : [],
         note: text(item.context_note),
+        // Only the name and the note. The save behind a page (`item_id`) and its file (`path`) stay where they are.
+        pages: (Array.isArray(pages) ? (pages as unknown[]) : [])
+          .filter((page): page is Row => typeof page === 'object' && page !== null && text((page as Row).label) !== null)
+          .slice(0, PAGES_AT_MOST)
+          .map((page) => ({ label: String(page.label), note: text(page.note)?.slice(0, PAGE_NOTE_CHARS) ?? null })),
       };
     }
     return save;
   });
 }
 
-/** The person's Areas, in the order the app shows them. */
-export const AREAS_PATH = 'areas?deleted_at=is.null&select=id,name,emoji,sort&order=sort.asc';
+/** The person's Areas, in the order the app shows them, each with the line about what it holds (M13). */
+export const AREAS_PATH = 'areas?deleted_at=is.null&select=id,name,emoji,summary,sort&order=sort.asc';
+/** An Area's line is at most this long in the database; a tool says no more of it either. */
+export const AREA_LINE_CHARS = 280;
 
 /** The reminders a person has open, soonest first. */
 export const openRemindersPath = (limit = 20) => `reminders?status=eq.open&deleted_at=is.null&select=id,title,due_date,due_time,repeat_rule,source_item_id&order=due_date.asc&limit=${limit}`;

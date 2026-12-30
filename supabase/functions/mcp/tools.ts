@@ -3,9 +3,10 @@
 // screen reads with (../_shared/library.ts).
 //
 // Which rows an app may see is written once, in the database: the policies named
-// `…_select_connected_app` (migration m16_mcp_review) hide a deleted save, one that is not ready,
-// a guide's hidden source, a deleted Area and a reminder that is not open, from an app's token at
-// the Data API as much as here. The filters the queries below carry say the same thing again for
+// `…_select_connected_app` (migrations m16_mcp_review and m16_mcp_merged) hide a deleted save,
+// one that is not ready, a page of a save made of several (a guide's source, a photo saved
+// together with others), a place taken off the map, a deleted Area and a reminder that is not
+// open, from an app's token at the Data API as much as here. The filters the queries below carry say the same thing again for
 // the Ask screen's sake; for an app they can only narrow what the policies already allow.
 //
 // What a tool is handed (`Session`) can select rows and search, and nothing else: there is no
@@ -15,7 +16,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { type Area, AREAS_PATH, number, openRemindersPath, READ_CHARS, readSaves, text, UUID } from '../_shared/library.ts';
+import { type Area, AREA_LINE_CHARS, AREAS_PATH, number, openRemindersPath, READ_CHARS, readSaves, text, UUID } from '../_shared/library.ts';
 import type { RestResult, Row } from '../_shared/rest.ts';
 import { TYPE_GROUPS } from '../_shared/shared/ask.ts';
 import { dayStart, localDate } from '../_shared/shared/dates.ts';
@@ -119,9 +120,10 @@ function validZone(zone: unknown): string | null {
 
 const failure = (sentence: string) => ({ content: [{ type: 'text' as const, text: sentence }], isError: true });
 
-async function areasOf(session: Session): Promise<Area[]> {
+/** The Areas an app may read, each with its line about what it holds: Scribe's, or the person's own. */
+async function areasOf(session: Session): Promise<(Area & { about: string | null })[]> {
   const found = await session.select(`${AREAS_PATH}&limit=${AREAS_AT_MOST}`);
-  return found.rows.map((row) => ({ id: String(row.id), name: text(row.name) ?? 'Untitled', emoji: text(row.emoji) ?? '' }));
+  return found.rows.map((row) => ({ id: String(row.id), name: text(row.name) ?? 'Untitled', emoji: text(row.emoji) ?? '', about: text(row.summary)?.slice(0, AREA_LINE_CHARS) ?? null }));
 }
 
 const uniqueIds = (ids: readonly unknown[]) => [...new Set(ids.map((id) => String(id).toLowerCase()).filter((id) => UUID.test(id)))];
@@ -209,7 +211,7 @@ export function buildServer(session: Session): McpServer {
 
   define(
     'get_item',
-    `Read saves in full: the text, the places, the list, and the timestamps of a video. Long text is cut and marked truncated. ${NOTICE}`,
+    `Read saves in full: the text, the places, the list, the timestamps of a video, and for a save made of several photos or saves, its pages with the person’s note on each. Long text is cut and marked truncated. ${NOTICE}`,
     z.strictObject({ ids: z.array(Uuid).min(1).max(READ_AT_ONCE).describe('The item_id of each save to read, from search_saves.') }),
     async (input, timeZone) => {
       const areaById = new Map((await areasOf(session)).map((area) => [area.id, area]));
@@ -233,6 +235,7 @@ export function buildServer(session: Session): McpServer {
             text: body,
             truncated: body.length > READ_CHARS,
             marks: (save.body?.marks ?? []).slice(0, MARKS_AT_MOST).map((mark) => ({ time: mark.time, label: typeof mark.label === 'string' ? mark.label : '' })),
+            pages: save.body?.pages ?? [],
             places: save.places.slice(0, PLACES_AT_MOST).map((place) => ({ name: place.name, neighborhood: place.neighborhood, note: place.note })),
             list: save.list.slice(0, LIST_AT_MOST).map((row) => ({ text: row.text, done: row.done })),
           },
@@ -242,8 +245,8 @@ export function buildServer(session: Session): McpServer {
     },
   );
 
-  define('list_areas', 'The Areas the person files their saves in, in their own order. Use an id with search_saves to search inside one.', z.strictObject({}), async () => {
-    const areas = (await areasOf(session)).map((area) => ({ id: area.id, name: area.name, emoji: area.emoji }));
+  define('list_areas', `The Areas the person files their saves in, in their own order, each with a line about what it holds when there is one. Use an id with search_saves to search inside one. ${NOTICE}`, z.strictObject({}), async () => {
+    const areas = (await areasOf(session)).map((area) => ({ id: area.id, name: area.name, emoji: area.emoji, about: area.about }));
     return { data: { areas }, rows: areas.length };
   });
 

@@ -293,12 +293,12 @@ Deno.test('mcp list_areas: the person’s Areas in the app’s order, and nobody
   b.tables.areas.push({ id: areaId(8), user_id: USER_A, name: 'Gone', emoji: '🗑️', sort: 1, deleted_at: '2026-12-01T00:00:00Z' });
   const answer = await call(b, 'list_areas');
   assertEquals(answer.data.areas, [
-    { id: FUN, name: 'Fun', emoji: '🎈' },
-    { id: TRAVEL, name: 'Travel', emoji: '✈️' },
-    { id: BUILDING, name: 'Building', emoji: '🛠️' },
+    { id: FUN, name: 'Fun', emoji: '🎈', about: null },
+    { id: TRAVEL, name: 'Travel', emoji: '✈️', about: null },
+    { id: BUILDING, name: 'Building', emoji: '🛠️', about: null },
   ]);
   assertStringIncludes(answer.data.notice, NOTICE);
-  assertEquals((await call(b, 'list_areas', {}, b.tokens.b)).data.areas, [{ id: areaId(9), name: 'Secret Plans', emoji: '🕵️' }]);
+  assertEquals((await call(b, 'list_areas', {}, b.tokens.b)).data.areas, [{ id: areaId(9), name: 'Secret Plans', emoji: '🕵️', about: null }]);
 });
 
 Deno.test('mcp: two people asking at the same moment each get their own answer, in both eras', async () => {
@@ -391,7 +391,7 @@ Deno.test('mcp get_item: reads saves in full, with their places, list and timest
   const answer = await call(b, 'get_item', { ids: [TOKYO1, GROCERY, HARNESS] });
   assertFalse(answer.isError);
   const [tokyo, grocery, harness] = answer.data.items as Record<string, any>[];
-  assertEquals(Object.keys(tokyo), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'places', 'list']);
+  assertEquals(Object.keys(tokyo), ['id', 'type', 'title', 'dek', 'areas', 'saved_on', 'link', 'duration_seconds', 'their_note', 'text', 'truncated', 'marks', 'pages', 'places', 'list']);
   assertEquals([tokyo.id, tokyo.type, tokyo.areas, tokyo.saved_on, tokyo.truncated], [TOKYO1, 'reel', ['Travel'], '2026-12-12', false]);
   assertStringIncludes(tokyo.text, 'Six counters worth the wait in Tokyo');
   assertEquals(tokyo.places.length, 7);

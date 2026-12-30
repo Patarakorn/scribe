@@ -49,8 +49,10 @@ select isnt(
 );
 select has_index('public', 'places', 'places_user_id_merge_id_idx', array['user_id', 'merge_id'], 'the rows of one real place are found by an index');
 select is((select relrowsecurity from pg_class where oid = 'public.places'::regclass), true, 'places still have row-level security');
+-- Counted among the policies that let a caller in. M16 adds restrictive ones for connected apps,
+-- which can only take away (supabase/tests/20_m16_mcp_test.sql).
 select is(
-  (select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'places'),
+  (select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'places' and permissive = 'PERMISSIVE'),
   4,
   'with the four policies they had: no new way in'
 );
