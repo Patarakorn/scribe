@@ -83,6 +83,7 @@ async function run(userId: string, journal: Journal, step: Step): Promise<Outcom
       timezone: journal.timezone,
       title: journal.title,
       title_edited: journal.titleEdited,
+      ...(journal.joins ? { joins: journal.joins } : {}),
     });
     if (!result.ok && result.status === 429 && result.code === 'limit') return result.limit ?? 'captures';
     return outcomeOf(result);

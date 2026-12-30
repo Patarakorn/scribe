@@ -269,7 +269,7 @@ export async function retrySave(userId: string, item: ItemRow): Promise<boolean>
 }
 
 /** A capture Scribe has accepted, as the row it will be. The server's own row replaces it when it arrives. */
-export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string; title?: string; context?: string }): ItemRow {
+export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capturedAt: string; text?: string; url?: string; file?: { name: string }; batchId?: string; title?: string; context?: string; joins?: string }): ItemRow {
   const url = entry.url ? entry.url : entry.type === 'chat' && entry.text && /^https?:\/\/\S+$/i.test(entry.text.trim()) ? entry.text.trim() : null;
   return {
     id: entry.id,
@@ -286,7 +286,8 @@ export function itemFromCapture(entry: { id: string; type: ItemRow['type']; capt
     source_url: url,
     import_batch_id: entry.batchId ?? null,
     // A photo saved together with others shows as the one save they become, not by itself (M13).
-    hidden_in_areas: Boolean(entry.context),
+    // Something added to a save shows as part of that save (M14).
+    hidden_in_areas: Boolean(entry.context) || Boolean(entry.joins),
     rewriting: false,
     duration_seconds: null,
     captured_at: entry.capturedAt,

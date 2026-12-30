@@ -293,7 +293,7 @@ describe('a recording with things added to it', () => {
     const many = Array.from({ length: 12 }, (_, n) => save(id(30 + n), { type: 'photo', title: `Slide ${n + 1}`, raw_text: 'x'.repeat(4000), hidden_in_areas: true, captured_at: `2026-12-30T15:${String(10 + n)}:00.000Z` }));
     const t = setup({ items: [lecture({ rewriting: true }), ...many], relations: many.map((entry, n) => page(LECTURE, String(entry.id), { t_seconds: n * 10 })), job });
     expect(await runCombine(lectureJob, async () => t.deps)).toEqual({ item_id: LECTURE, status: 'ready' });
-    const given = said(t).attached as { text: string }[];
+    const given = said(t).attached ?? [];
     expect(given).toHaveLength(12);
     expect(Math.max(...given.map((entry) => entry.text.length))).toBeLessThanOrEqual(1500);
     expect(given.reduce((sum, entry) => sum + entry.text.length, 0)).toBeLessThanOrEqual(12_000);

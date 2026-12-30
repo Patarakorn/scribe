@@ -24,7 +24,14 @@ export type Add = {
    * saves of their own again (`apart`), so nothing stays hidden.
    */
   refused?: true;
+  /**
+   * Undo was tapped: this is what takes the things out again. Kept like the request was, because
+   * a save that is being written right now cannot take it yet (`busy`).
+   */
+  undo?: UndoRequest;
 };
+
+type UndoRequest = Extract<CaptureRequest, { action: 'relation' }>;
 
 type Sent = { id: string; created: boolean; uploaded: boolean; confirmed: boolean };
 
@@ -88,13 +95,34 @@ export function apartOfAdd(add: Add): Extract<CaptureRequest, { action: 'apart' 
  * save is undone whole. Adding to a save that already had pages, or to a recording, takes those
  * pages out again. Either way what was added is kept, as a save of its own.
  */
-export function addUndo(add: Add, answer: Pick<CombineResponse, 'combined' | 'guide_id'>): Extract<CaptureRequest, { action: 'relation' }> | null {
+export function addUndo(add: Add, answer: Pick<CombineResponse, 'combined' | 'guide_id'>): UndoRequest | null {
   if (!answer.guide_id || answer.combined === 'single') return null;
   if (answer.combined === 'combining') return { action: 'relation', op: 'undo', kind: 'combined', item_id: answer.guide_id };
   return { action: 'relation', op: 'undo', kind: 'combined', item_id: answer.guide_id, other_ids: add.itemIds };
 }
 
+/** The request as it is kept once Undo was tapped, or null when there is nothing to undo. */
+export function asUndo(add: Add, answer: Pick<CombineResponse, 'combined' | 'guide_id'>): Add | null {
+  const undo = addUndo(add, answer);
+  return undo ? { id: add.id, into: add.into, itemIds: add.itemIds, capturedAt: add.capturedAt, undo } : null;
+}
+
 export type AddMessage = { text: string; sub?: string };
+
+/** Between Add and the server's answer: the thing is on its way. */
+export function addingMessage(): AddMessage {
+  return { text: 'Adding to this save' };
+}
+
+/** Undo on a save that is being written right now: it happens when the writing is done. */
+export function undoWaitingMessage(): AddMessage {
+  return { text: 'Will undo', sub: 'When Scribe has finished writing this save' };
+}
+
+/** Undo done: what was added is a save of its own, as it would have been without "Add to this save". */
+export function undoneMessage(count: number): AddMessage {
+  return { text: 'Taken out', sub: count === 1 ? 'It is its own save' : 'Each is its own save' };
+}
 
 /** `edited`: the person had rewritten the save's text, so Scribe did not write it again around what was added. */
 export function addedMessage(input: { count: number; edited: boolean }): AddMessage {
@@ -131,6 +159,7 @@ const isAdd = (value: unknown): value is Add => {
     typeof add.capturedAt === 'string' &&
     (add.refused === undefined || add.refused === true) &&
     (add.quiet === undefined || add.quiet === true) &&
+    (add.undo === undefined || (typeof add.undo === 'object' && add.undo !== null && (add.undo as { action?: unknown }).action === 'relation')) &&
     Array.isArray(ids) &&
     ids.length > 0 &&
     ids.every((id) => typeof id === 'string') &&

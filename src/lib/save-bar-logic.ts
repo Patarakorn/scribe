@@ -52,7 +52,11 @@ export function tabFade({ x, content, width }: { x: number; content: number; wid
 export type MenuId = 'original' | 'context' | 'add' | 'edit' | 'default' | 'rewrite' | 'delete';
 export type MenuEntry = { id: MenuId; label: string; icon: IconName; destructive?: boolean };
 
-/** `page`: the save is itself a page of another save (it was combined, or added to one). */
+/**
+ * `page`: the save is itself a page of another save (it was combined, or added to one). It can be
+ * read and its own words edited, but nothing that would write it again, add to it or delete it
+ * is offered: the save it is in was written from it, and is the one to change.
+ */
 export type MenuOptions = { page?: boolean };
 type MenuRule = { id: MenuId; icon: IconName; destructive?: boolean; label: (detail: SaveDetail) => string; offered: (detail: SaveDetail, shown: SaveView, options: MenuOptions) => boolean };
 
@@ -74,13 +78,13 @@ const settled = (detail: SaveDetail) => detail.item.status === 'ready' && !detai
 export const MENU: readonly MenuRule[] = [
   { id: 'original', icon: 'out', label: () => 'Open original', offered: () => true },
   // A typed note, a chat and a recording are already the person's own words, so no note is asked for; one that is there can still be changed.
-  { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail) => settled(detail) && (takesContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
+  { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail, _shown, options) => !options.page && settled(detail) && (takesContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
   // Anything read can be added to (M14): a photo, a PDF, a note or a voice note joins it. Not a save that is a page of another: the save it is in is the one to add to.
   { id: 'add', icon: 'plus', label: () => 'Add to this save', offered: (detail, _shown, options) => settled(detail) && !options.page },
   { id: 'edit', icon: 'pencil', label: () => 'Edit', offered: (detail, shown) => canEdit(detail, shown) },
   { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null },
-  { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail) => settled(detail) && detail.item.text_edited },
-  { id: 'delete', icon: 'trash', destructive: true, label: () => 'Delete', offered: () => true },
+  { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail, _shown, options) => !options.page && settled(detail) && detail.item.text_edited },
+  { id: 'delete', icon: 'trash', destructive: true, label: () => 'Delete', offered: (_detail, _shown, options) => !options.page },
 ];
 
 /** The entries this save offers on the view that is on screen. */

@@ -22,7 +22,7 @@ import { PlaybackProvider, usePlayback } from '@/components/save/playback';
 import { ProposalCard } from '@/components/save/proposal-card';
 import { chipsFor } from '@/lib/ask-logic';
 import { FADE_IN } from '@/lib/motion';
-import { useGoToAsk } from '@/lib/routes';
+import { useGoToAsk, useOpenSave, useReplaceSave } from '@/lib/routes';
 import { useAsk } from '@/providers/ask';
 import { SaveMenu } from '@/components/save/save-menu';
 import { Viewer } from '@/components/save/viewer';
@@ -36,6 +36,7 @@ import { StepsPlayer } from '@/components/save/views/steps-player';
 import { THREAD_SIDE, ThreadView } from '@/components/save/views/thread';
 import { TranscriptView } from '@/components/save/views/transcript';
 import { Shimmer, ShimmerText } from '@/components/shimmer';
+import { failedAddMessage } from '@/lib/adds-logic';
 import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
@@ -88,7 +89,9 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   const goToAsk = useGoToAsk();
   const { item } = detail;
   const areas = useSaveAreas(item.id);
-  const { library } = useCapture();
+  const { library, openAdd, becoming, settleBecoming } = useCapture();
+  const openSave = useOpenSave();
+  const replaceSave = useReplaceSave();
 
   // A tab on the bar changes the view for this visit and writes nothing; "Make this the default"
   // in the "…" menu is what changes how the save opens from now on.
@@ -274,6 +277,30 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
     if (leaving.current !== null) finish();
   };
 
+  // "Add to this save" on a photo, a PDF, a note or a link makes a new save out of both (M14).
+  // When it is written it takes this one's place on screen, as a combined guide does; if the
+  // add is undone after that, the save that was here comes back.
+  const next = becoming.find((entry) => entry.from === item.id || (entry.undone === true && entry.to === item.id));
+  const made = next ? library.items.find((entry) => entry.id === next.to) : undefined;
+  const arrived = !next ? null : next.undone ? 'undone' : made?.status === 'ready' ? 'ready' : !made || made.status === 'failed' ? 'failed' : null;
+  useEffect(() => {
+    if (!next || !arrived) return;
+    if (arrived === 'ready') return replaceSave(next.to);
+    settleBecoming(next.from);
+    if (arrived === 'failed') toast.show(failedAddMessage(next.count));
+    else if (next.to === item.id) replaceSave(next.from);
+    // Only the new save's writing ending, or its undoing, starts this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, next?.to]);
+
+  /** One source of a combined save. A recording opens as itself, so it can be played; anything else opens full screen. */
+  const openSource = (id: string) => {
+    if (library.items.find((entry) => entry.id === id)?.type === 'recording') openSave(id);
+    else setViewing(id);
+  };
+  /** A save that is a page of another: see `MenuOptions`. */
+  const isPage = library.items.find((entry) => entry.id === item.id)?.hidden_in_areas === true;
+
   const share = () => void Share.share({ message: shareMessage(item) }).catch(() => undefined);
   const openOriginal = () => {
     // A recording's original is what was said: its transcript.
@@ -301,6 +328,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   const actions: Record<MenuId, () => void> = {
     original: openOriginal,
     context: () => setNoting(true),
+    add: () => openAdd({ id: item.id, edited: item.text_edited }),
     edit: () => {
       stopEditing();
       setEditing(true);
@@ -343,7 +371,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
       {shown === 'map' ? (
         <MapView detail={detail} onPlayAt={jump} />
       ) : shown === 'transcript' && transcript ? (
-        <TranscriptView detail={detail} data={transcript} areas={areas} onScroll={onScroll} />
+        <TranscriptView detail={detail} data={transcript} areas={areas} onScroll={onScroll} onOpenAttached={openSource} />
       ) : shown === 'deck' && deck ? (
         <DeckView detail={detail} data={deck} areas={areas} />
       ) : (
@@ -370,7 +398,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
             ) : shown === 'event' && event ? (
               <EventView detail={detail} event={event} onOpenOriginal={() => setViewing(item.id)} />
             ) : (
-              <Article detail={detail} areas={areas} onOpenOriginal={openOriginal} onOpenSource={setViewing} onJump={hasVideo ? jump : undefined} onOriginalLayout={onOriginalLayout} />
+              <Article detail={detail} areas={areas} onOpenOriginal={openOriginal} onOpenSource={openSource} onJump={hasVideo ? jump : undefined} onOriginalLayout={onOriginalLayout} />
             )}
           </Animated.View>
         </KeyboardAwareScrollView>
@@ -398,7 +426,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
       {following !== null && follow ? <StepsPlayer detail={detail} data={follow} startAt={following} onClose={() => setFollowing(null)} /> : null}
       {menu ? (
         <Portal>
-          <SaveMenu entries={menuEntries(detail, shown)} onPick={pick} onClose={() => setMenu(false)} />
+          <SaveMenu entries={menuEntries(detail, shown, { page: isPage })} onPick={pick} onClose={() => setMenu(false)} />
         </Portal>
       ) : null}
       <Portal>

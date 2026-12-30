@@ -301,11 +301,11 @@ export const recorder = {
   activeId: (): string | null => current?.id ?? null,
 
   /** Starts a recording. The microphone has been allowed by now. Does nothing while one is running. */
-  start(kind: RecorderKind) {
+  start(kind: RecorderKind, options: { /** The save this voice note is added to (M14). */ joins?: string } = {}) {
     if (current || !journals.owner()) return;
     const now = new Date();
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const journal = newJournal({ id: Crypto.randomUUID(), kind, title: defaultRecordingTitle(kind, now, timezone), capturedAt: now.toISOString(), timezone });
+    const journal = newJournal({ id: Crypto.randomUUID(), kind, title: defaultRecordingTitle(kind, now, timezone), capturedAt: now.toISOString(), timezone, ...(options.joins ? { joins: options.joins } : {}) });
     journals.put(journal);
     shown = {};
     lastCheck = 0;

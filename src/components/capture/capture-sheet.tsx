@@ -17,8 +17,9 @@ import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
 import { PermissionSheet } from '@/components/save/permission-sheet';
-import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton } from '@/components/sheet';
+import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton, SheetTitle } from '@/components/sheet';
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
+import { ADD_SOURCES } from '@/lib/compose-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
@@ -273,8 +274,15 @@ export function CaptureSheet() {
     else micOff();
   };
 
+  /** "Add to this save" (M14): only what can be added is offered, in the same tiles. */
+  const adding = capture.adding !== null;
+  const tiles = adding ? SOURCES.filter((source) => ADD_SOURCES.includes(source.key)) : SOURCES;
+  const rows = [tiles.slice(0, 4), tiles.slice(4)].filter((row) => row.length > 0);
+
   const choose = (source: Source) => {
-    if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
+    // One recording at a time: a voice note cannot be added while another recording runs.
+    if (adding && source.key === 'voice' && recordingId) toast.show({ text: 'A recording is running', sub: 'Stop it to add a voice note' });
+    else if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
     else if (source.key === 'camera') openCamera();
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
@@ -301,11 +309,21 @@ export function CaptureSheet() {
               </View>
               {step === 'home' || (step === 'record' && !recordingId) ? (
                 <View style={{ gap: 16 }}>
-                  {clipboard ? <ClipboardRow onPaste={pasteClipboard} /> : null}
-                  {[SOURCES.slice(0, 4), SOURCES.slice(4)].map((row) => (
+                  {adding ? (
+                    <View testID="add-header" style={{ marginBottom: -14 }}>
+                      <SheetTitle>Add to this save</SheetTitle>
+                    </View>
+                  ) : clipboard ? (
+                    <ClipboardRow onPaste={pasteClipboard} />
+                  ) : null}
+                  {rows.map((row) => (
                     <View key={row[0].key} style={{ flexDirection: 'row', gap: 4 }}>
                       {row.map((source) => (
                         <SourceTile key={source.key} source={source} onPress={() => choose(source)} />
+                      ))}
+                      {/* A short row keeps the tiles the size they are in a full one. */}
+                      {Array.from({ length: 4 - row.length }, (_, index) => (
+                        <View key={`gap-${index}`} style={{ flex: 1 }} />
                       ))}
                     </View>
                   ))}
@@ -336,6 +354,7 @@ export function CaptureSheet() {
                     setDrafts(typed.current);
                   }}
                   onSave={() => capture.saveText(step, typed.current[step])}
+                  saveLabel={adding && step === 'note' ? 'Add' : undefined}
                 />
               )}
             </Glass>

@@ -120,7 +120,9 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
           return;
         }
         haptic('saved');
-        latest.current.capture.reviewRecording(journal.id);
+        // A voice note recorded to be added joins its save; any other recording gets the usual card.
+        if (journal.joins) latest.current.capture.recordingAdded(journal.id, journal.joins, journal.capturedAt);
+        else latest.current.capture.reviewRecording(journal.id);
         const stopped = stopToast(reason);
         if (stopped) latest.current.toast.show({ text: stopped, durationMs: 8000 });
       },
@@ -157,7 +159,8 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
     lines,
     catching: view ? !view.paused && catchingUp(view.parts, heard) : false,
     start: (kind) => {
-      if (!recorder.view()) recorder.start(kind);
+      // From "Add to this save", a voice note is that save's from the start (M14).
+      if (!recorder.view()) recorder.start(kind, kind === 'voice' && capture.adding ? { joins: capture.adding.id } : {});
       capture.setStep('record');
     },
     pause: () => recorder.pause(),

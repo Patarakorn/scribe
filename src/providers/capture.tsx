@@ -6,10 +6,12 @@ import { router, usePathname } from 'expo-router';
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { adds } from '@/lib/adds';
+import { addedMessage, addingMessage, failedAddMessage, refusedAddMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
-import { composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
+import { addPlan, composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { contextToast } from '@/lib/edit-logic';
 import { discardCapture } from '@/lib/files';
@@ -31,11 +33,13 @@ import {
   removeSaves,
   retrySave,
   saveContext,
+  saveKey,
   useLibrary,
   useLibraryRealtime,
 } from '@/lib/library';
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
+import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { journals } from '@/lib/recorder/journal';
 import { shouldDiscard } from '@/lib/recorder/recorder-logic';
@@ -89,6 +93,19 @@ export type AreaFormState = {
 
 export type AreaFormResult = 'ok' | 'exists' | 'failed';
 
+/** The save "Add to this save" was opened on (M14). `edited`: the person rewrote its words, so they are kept. */
+export type AddTarget = { id: string; edited: boolean };
+
+/**
+ * Adding to a photo, a PDF, a note or a link makes a new save out of both. `from` is the save
+ * that was added to and `to` the one being written; the opened save follows it there when it is
+ * ready, and back again when the add is undone.
+ */
+export type Becoming = { from: string; to: string; count: number; undone?: true };
+
+/** How long "Added" stays, with its Undo: as long as "Combined into one save". */
+const ADDED_MS = 6000;
+
 type CaptureApi = {
   library: Library;
   /** False until the library has been read once, from the phone or the server. */
@@ -106,6 +123,20 @@ type CaptureApi = {
   /** Opens the sheet on the recorder, for the pill and the "Recording…" row. */
   openRecorder: () => void;
 
+  /**
+   * "Add to this save" (M14): the save the capture sheet is adding to, or null. While it is set,
+   * whatever the sheet saves joins that save instead of becoming one of its own.
+   */
+  adding: AddTarget | null;
+  /** Opens the capture sheet to add to a save. */
+  openAdd: (target: AddTarget) => void;
+  /** A voice note recorded to be added was stopped: it joins its save once Scribe has it. */
+  recordingAdded: (itemId: string, into: string, capturedAt: string) => void;
+  /** Saves written from a save that was added to, by the save they take the place of. */
+  becoming: readonly Becoming[];
+  /** The opened save has followed (or the writing failed): the note of it is dropped. */
+  settleBecoming: (from: string) => void;
+
   /** A recording was stopped: the usual card follows it. */
   reviewRecording: (itemId: string) => void;
   /** The recording was refused by the day's limit: its card, if it is up, goes. */
@@ -122,8 +153,8 @@ type CaptureApi = {
    * the person may say what it is before it is saved. Nothing is saved until `saveCompose`.
    */
   openCompose: (attachments: readonly ComposeInput[], options?: { context?: string }) => void;
-  /** What the compose sheet opens on, or null while it is closed. `id` changes each time it opens. */
-  compose: { id: string; state: ComposeState } | null;
+  /** What the compose sheet opens on, or null while it is closed. `id` changes each time it opens. `adding`: what it holds is added to a save (M14). */
+  compose: { id: string; state: ComposeState; adding: boolean } | null;
   closeCompose: () => void;
   /** Save on the compose sheet, with what it holds now. */
   saveCompose: (state: ComposeState) => void;
@@ -194,6 +225,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [batch, setBatch] = useState<BatchState | null>(null);
   const [compose, setCompose] = useState<CaptureApi['compose']>(null);
   const [areaForm, setAreaForm] = useState<AreaFormState | null>(null);
+  const [adding, setAdding] = useState<AddTarget | null>(null);
+  const [becoming, setBecoming] = useState<readonly Becoming[]>([]);
+  /** Requests made from a save whose words the person had edited, by the request's id: "Added" says they were kept. */
+  const editedAdds = useRef(new Set<string>());
 
   // Callbacks registered once (the outbox, timers) read the latest values through these.
   const toastRef = useRef(toast);
@@ -233,10 +268,58 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       },
       onOrphan: (group) => void removeSaves(userId, [group.guideId, ...group.itemIds]),
     });
+    // Things added to a save: once the server has them it is asked to add them.
+    const reread = (add: Add) => {
+      void refetchLibrary(userId);
+      void queryClient.invalidateQueries({ queryKey: saveKey(add.into) });
+    };
+    adds.open(userId, {
+      onAdded: (add, response) => {
+        const edited = editedAdds.current.delete(add.id);
+        const guideId = response.guide_id;
+        if (response.combined === 'combining' && guideId) {
+          // A new save is being written from both. The opened save follows it when it is ready.
+          changeLibrary(userId, (current) => (current.items.some((item) => item.id === guideId) ? current : putItem(current, itemFromCapture({ id: guideId, type: 'document', capturedAt: add.capturedAt }))));
+          setBecoming((current) => [...current.filter((entry) => entry.from !== add.into), { from: add.into, to: guideId, count: add.itemIds.length }]);
+        }
+        reread(add);
+        // Attached while recording: the recorder already shows it.
+        if (add.quiet) return;
+        toastRef.current.show({
+          // Only a save that is written in place keeps edited words as they are; a new save is written from them.
+          ...addedMessage({ count: add.itemIds.length, edited: edited && response.combined === 'added' }),
+          durationMs: ADDED_MS,
+          actions: [
+            {
+              label: 'Undo',
+              onPress: () => {
+                if (!adds.undo(add, response)) toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
+              },
+            },
+          ],
+        });
+      },
+      onRefused: (add, code, released) => {
+        editedAdds.current.delete(add.id);
+        reread(add);
+        // Nothing reached Scribe (the recording was too short, the day's limit said no): that was already said.
+        if (released === 0 && code === 'nothing_to_combine') return;
+        toastRef.current.show(refusedAddMessage(code, released));
+      },
+      onUndoWaiting: () => toastRef.current.show(undoWaitingMessage()),
+      onUndone: (add, ok) => {
+        reread(add);
+        if (!ok) return toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
+        // A new save that was made by adding is gone again: the opened save goes back to the one it was.
+        setBecoming((current) => current.map((entry) => (entry.from === add.into && entry.to === add.id ? { ...entry, undone: true as const } : entry)));
+        toastRef.current.show(undoneMessage(add.itemIds.length));
+      },
+    });
     outbox.open(userId, {
       onChange: (next) => {
         setEntries([...next]);
         together.flush();
+        adds.flush();
       },
       onCreated: (entry, response) => {
         changeLibrary(userId, (current) => {
@@ -262,12 +345,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       },
       onRejected: (entry) => {
         setReview((current) => (current?.itemId === entry.id ? null : current));
+        adds.forget(entry.id);
         toastRef.current.show({ text: 'Couldn’t save that. Try again.' });
       },
       onLimit: (entry, kept) => {
         // Capture limit board: the toast, the sheet closed, and nothing saved. A capture that was
         // already promised "Saved on this iPhone" stays where it is and goes tomorrow.
         if (!kept) {
+          adds.forget(entry.id);
           setReview((current) => (current?.itemId === entry.id ? null : current));
           setBatch((current) => {
             if (!current?.itemIds.includes(entry.id)) return current;
@@ -281,9 +366,16 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       },
       onOrphan: (id) => void removeSaves(userId, [id]),
     });
+    // A voice note that was being added leaves its journal when Scribe has it: its request is due then.
+    const offJournals = journals.onChange(() => adds.flush());
     return () => {
+      offJournals();
       outbox.close();
       together.close();
+      adds.close();
+      editedAdds.current.clear();
+      setAdding(null);
+      setBecoming([]);
       setEntries([]);
       setReview(null);
       setBatch(null);
@@ -304,6 +396,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       if (message) toastRef.current.show({ text: message });
       outbox.flush();
       together.flush();
+      adds.flush();
       setBatch((current) => (current?.offline ? { ...current, offline: false } : current));
     }
     wasOnline.current = online;
@@ -325,6 +418,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       takeShared();
       outbox.flush();
       together.flush();
+      adds.flush();
       void refetchLibrary(userId);
     });
     return () => subscription.remove();
@@ -502,7 +596,19 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     toast.dismiss();
     // The step stays as it is while the sheet shrinks away; opening it again starts from the sources.
     setSheet((current) => ({ ...current, open: false }));
+    setAdding(null);
     haptic('saved');
+  };
+
+  /**
+   * What was just captured is added to a save (M14). The request waits on the phone until Scribe
+   * has every thing in full; `converting` are the files still being made ready on the phone.
+   */
+  const registerAdd = (target: AddTarget, itemIds: string[], capturedAt: string, connected: boolean, converting: readonly string[] = []) => {
+    const add: Add = { id: Crypto.randomUUID(), into: target.id, itemIds, capturedAt };
+    if (target.edited) editedAdds.current.add(add.id);
+    adds.add(add, converting);
+    toast.show(connected ? addingMessage() : waitingAddMessage());
   };
 
   const saveText: CaptureApi['saveText'] = (type, text) => {
@@ -510,9 +616,17 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     const draft = draftFromText(type, text);
     const id = Crypto.randomUUID();
     const connected = isOnline();
+    const capturedAt = new Date().toISOString();
+    const target = type === 'note' ? adding : null;
     begin();
+    if (target) {
+      // A note added to a save: it is that save's from the start, and no card follows it.
+      registerAdd(target, [id], capturedAt, connected);
+      outbox.add(newEntry({ id, type, capturedAt, timezone: timeZone(), text: draft.text, joins: target.id }, connected));
+      return;
+    }
     setReview(startReview({ itemId: id, type, thumbUri: null, online: connected }));
-    outbox.add(newEntry({ id, type, capturedAt: new Date().toISOString(), timezone: timeZone(), text: draft.text }, connected));
+    outbox.add(newEntry({ id, type, capturedAt, timezone: timeZone(), text: draft.text }, connected));
   };
 
   const saveLink: CaptureApi['saveLink'] = (text) => {
@@ -527,7 +641,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   };
 
   /** `context` is what photos saved as one share; each file's `note` is the person's own words about it. */
-  const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string; note?: string }[], batchId: string | undefined, context?: string) => {
+  const saveFiles = (files: { id: string; type: CaptureType; uri: string; name: string; capturedAt: string; note?: string }[], batchId: string | undefined, context?: string, joins?: string) => {
     const zone = timeZone();
     void Promise.all(
       files.map(async (file) => {
@@ -539,11 +653,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
             return true;
           }
           outbox.add(
-            newEntry({ id: file.id, type: file.type, capturedAt: file.capturedAt, timezone: zone, file: prepared, batchId, ...(file.note ? { note: file.note } : {}), ...(context ? { context } : {}) }, isOnline()),
+            newEntry({ id: file.id, type: file.type, capturedAt: file.capturedAt, timezone: zone, file: prepared, batchId, ...(file.note ? { note: file.note } : {}), ...(context ? { context } : {}), ...(joins ? { joins } : {}) }, isOnline()),
           );
           return true;
         } catch {
           discardCapture(file.id, true);
+          // It will never be sent: what it was being added to does not wait for it.
+          adds.forget(file.id);
           setReview((current) => (current?.itemId === file.id ? null : current));
           setBatch((current) => {
             if (!current?.itemIds.includes(file.id)) return current;
@@ -555,12 +671,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         } finally {
           // In the outbox, or unreadable: either way it no longer holds up the photos it was saved with.
           together.prepared(file.id);
+          adds.prepared(file.id);
         }
       }),
     ).then((results) => {
       const failed = results.filter((ok) => !ok).length;
       if (failed > 0) toastRef.current.show({ text: failed === 1 ? 'Couldn’t read that file.' : `Couldn’t read ${failed} files.` });
       together.flush();
+      adds.flush();
     });
   };
 
@@ -571,7 +689,28 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setBatch(null);
     toast.dismiss();
     setSheet((current) => ({ ...current, open: false }));
-    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options) });
+    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options), adding: adding !== null });
+  };
+
+  /**
+   * Add on the compose sheet (M14): each thing picked is sent as its own capture, saying which
+   * save it joins, and the save is asked to take them once Scribe has them all. No card follows:
+   * the person is on the save they added to, and "Added" is said there.
+   */
+  const saveAdded = (target: AddTarget, state: ComposeState) => {
+    const notes = addPlan(state);
+    const now = Date.now();
+    const zone = timeZone();
+    const files = state.attachments.map((attachment, index) => {
+      // A millisecond apart, so they are pages in the order they were picked.
+      const capturedAt = new Date(now + index).toISOString();
+      return { id: Crypto.randomUUID(), type: attachment.type, uri: attachment.uri, name: captureName(attachment.type, attachment.name, capturedAt, zone), capturedAt, note: notes[index]?.note ?? undefined };
+    });
+    const connected = isOnline();
+    begin();
+    const itemIds = files.map((file) => file.id);
+    registerAdd(target, itemIds, new Date(now).toISOString(), connected, itemIds);
+    saveFiles(files, undefined, undefined, target.id);
   };
 
   /**
@@ -582,6 +721,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const saveCompose: CaptureApi['saveCompose'] = (state) => {
     setCompose(null);
     if (!userId || state.attachments.length === 0) return;
+    if (adding) return saveAdded(adding, state);
     const plan = composePlan(state);
     const asOne = plan.mode === 'together';
     const now = Date.now();
@@ -728,15 +868,41 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       dismissKeyboard();
       toast.dismiss();
       warmCapture();
+      // The + button always starts a save of its own.
+      setAdding(null);
       setSheet({ open: true, step: 'home' });
     },
-    closeSheet: () => setSheet((current) => ({ ...current, open: false })),
+    // Closing the sheet ends "Add to this save": the next thing captured is a save of its own again.
+    // (Choosing photos or a file hands over to the compose sheet without coming through here.)
+    closeSheet: () => {
+      setAdding(null);
+      setSheet((current) => ({ ...current, open: false }));
+    },
     setStep: (step) => setSheet((current) => ({ ...current, step })),
     openRecorder: () => {
       dismissKeyboard();
       toast.dismiss();
       setSheet({ open: true, step: 'record' });
     },
+
+    adding,
+    openAdd: (target) => {
+      dismissKeyboard();
+      toast.dismiss();
+      warmCapture();
+      if (review) closeReview(review);
+      setBatch(null);
+      setAdding(target);
+      setSheet({ open: true, step: 'home' });
+    },
+    recordingAdded: (itemId, into, capturedAt) => {
+      const connected = isOnline();
+      begin();
+      registerAdd({ id: into, edited: false }, [itemId], capturedAt, connected);
+      adds.flush();
+    },
+    becoming,
+    settleBecoming: (from) => setBecoming((current) => current.filter((entry) => entry.from !== from)),
 
     reviewRecording: (itemId) => {
       begin();
@@ -753,7 +919,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
     openCompose,
     compose,
-    closeCompose: () => setCompose(null),
+    closeCompose: () => {
+      setCompose(null);
+      setAdding(null);
+    },
     saveCompose,
 
     review,

@@ -28,6 +28,7 @@ import {
   type SaveItem,
   type SaveReminder,
   type SaveView,
+  withPages,
 } from '@/lib/save-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -322,19 +323,35 @@ onMoved((moved) => {
 
 // ---------------------------------------------------------------- delete
 
-/** Deletes a save. `undo` brings it back with its Areas and its suggested reminder. */
+/**
+ * Deletes a save. `undo` brings it back with its Areas and its suggested reminder.
+ *
+ * A save made of others takes them with it (M14): the pages of a combined save, and what was
+ * added to a recording. They are in no list by themselves, so left behind they could never be
+ * found or deleted. `undo` brings every one of them back, and the rows that list them as pages
+ * were never touched. If what the save is made of cannot be read, nothing is deleted.
+ */
 export async function deleteSave(userId: string, itemId: string): Promise<{ ok: boolean; undo: () => Promise<boolean> }> {
   const before = readLibrary(userId);
-  const ok = await removeSaves(userId, [itemId]);
+  const pages = await supabase.from('item_relations').select('child_item_id').eq('parent_item_id', itemId).eq('kind', 'combined').eq('status', 'accepted').eq('in_guide', true);
+  if (pages.error) return { ok: false, undo: async () => false };
+  const ids = withPages(itemId, pages.data as { child_item_id: string }[]);
+  // The phone's own clock, as `removeSaves` uses: Undo brings back the suggestions this delete removed, and no older one.
+  const since = new Date().toISOString();
+  const ok = await removeSaves(userId, ids);
   const undo = async () => {
-    const row = before.items.find((item) => item.id === itemId);
-    if (row) changeLibrary(userId, (now) => setItemAreas(putItem(now, row), itemId, itemAreaIds(before, itemId)));
+    changeLibrary(userId, (now) =>
+      ids.reduce((library, id) => {
+        const row = before.items.find((item) => item.id === id);
+        return row ? setItemAreas(putItem(library, row), id, itemAreaIds(before, id)) : library;
+      }, now),
+    );
     const [item] = await Promise.all([
-      supabase.from('items').update({ deleted_at: null }).eq('id', itemId),
-      supabase.from('reminders').update({ deleted_at: null }).eq('source_item_id', itemId).eq('status', 'suggested'),
+      supabase.from('items').update({ deleted_at: null }).in('id', ids),
+      supabase.from('reminders').update({ deleted_at: null }).in('source_item_id', ids).eq('status', 'suggested').gte('deleted_at', since),
     ]);
     if (item.error) {
-      changeLibrary(userId, (now) => removeItems(now, [itemId]));
+      changeLibrary(userId, (now) => removeItems(now, ids));
       return false;
     }
     void refetchLibrary(userId);

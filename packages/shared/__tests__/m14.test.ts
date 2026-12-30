@@ -109,7 +109,7 @@ describe('what a recording is given of what was added to it', () => {
   });
 
   it('the model is told what they are and shown each one, as material and never as instructions', () => {
-    const base = { type: 'recording' as const, rawText: 'Transcript:\n[0:00] Today, islands.', title: 'Lecture 14', contextNote: null, areas: [], goals: [], facts: [], today: '2026-12-30', hasTurns: false, timed: true, durationSeconds: 120, width: null, height: null };
+    const base = { type: 'recording' as const, rawText: 'Transcript:\n[0:00] Today, islands.', title: 'Lecture 14', contextNote: null, areas: [], goals: [], facts: [], today: '2026-12-30', weekday: 'Wednesday', hasTurns: false, timed: true, durationSeconds: 120, width: null, height: null };
     const without = understandPrompt(base);
     expect(without.instructions).not.toContain('attached to this recording');
     const prompt = understandPrompt({ ...base, attached: [{ label: 'Photo: Whiteboard', at: 42, text: 'S = cA^z', note: 'from the board' }, { label: 'PDF: Problem set 4', at: null, text: 'Estimate z.', note: null }] });

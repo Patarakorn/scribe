@@ -224,9 +224,11 @@ export type Journal = {
   /** Set at Stop. `recovered` when the app was killed and this is what was left. */
   stopped: { duration: number; recovered: boolean } | null;
   sync: Sync;
+  /** A voice note recorded from "Add to this save" (M14): the save it is added to. */
+  joins?: string;
 };
 
-export function newJournal(start: { id: string; kind: RecorderKind; title: string; capturedAt: string; timezone: string }): Journal {
+export function newJournal(start: { id: string; kind: RecorderKind; title: string; capturedAt: string; timezone: string; joins?: string }): Journal {
   return { ...start, titleEdited: false, parts: [], notes: [], stopped: null, sync: { started: false, uploaded: [], told: [], notes: [], stopped: false, attempts: 0 } };
 }
 
