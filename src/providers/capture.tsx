@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, 
 import { AppState } from 'react-native';
 
 import { adds } from '@/lib/adds';
-import { addedMessage, addingMessage, attachAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addedMessage, addingMessage, addResult, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
@@ -39,6 +39,8 @@ import {
 } from '@/lib/library';
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
+import { pages } from '@/lib/pages';
+import { removedWithPages } from '@/lib/save-logic';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { journals } from '@/lib/recorder/journal';
@@ -132,6 +134,10 @@ type CaptureApi = {
   openAdd: (target: AddTarget) => void;
   /** A voice note recorded to be added was stopped: it joins its save once Scribe has it. */
   recordingAdded: (itemId: string, into: string, capturedAt: string) => void;
+  /** A voice note started from "Add to this save": its request is kept from now on. */
+  recordingJoins: (itemId: string, into: string, capturedAt: string) => void;
+  /** That voice note was not kept (nothing was recorded, or it could not start): there is nothing to add. */
+  recordingNotAdded: (itemId: string) => void;
   /**
    * Things attached to a recording while it is being made (M14), at `t` seconds of it. Each is
    * sent at once as a capture of its own that joins the recording: no sheet, no card, and Stop is
@@ -283,17 +289,25 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       onAdded: (add, response) => {
         const edited = editedAdds.current.delete(add.id);
         const guideId = response.guide_id;
-        if (response.combined === 'combining' && guideId) {
+        // What is said, and counted, is what the server did: it names what it added and what it left out.
+        const { added, left } = addResult(add, response);
+        if (added.length > 0 && response.combined === 'combining' && guideId) {
           // A new save is being written from both. The opened save follows it when it is ready.
           changeLibrary(userId, (current) => (current.items.some((item) => item.id === guideId) ? current : putItem(current, itemFromCapture({ id: guideId, type: 'document', capturedAt: add.capturedAt }))));
-          setBecoming((current) => [...current.filter((entry) => entry.from !== add.into), { from: add.into, to: guideId, count: add.itemIds.length }]);
+          setBecoming((current) => [...current.filter((entry) => entry.from !== add.into), { from: add.into, to: guideId, count: added.length }]);
         }
         reread(add);
-        // Attached while recording: the recorder already shows it.
-        if (add.quiet) return;
+        if (add.quiet) {
+          // Attached while recording: the recorder already shows it. Only what was left out is worth saying.
+          const message = refusedAttachMessage(left);
+          if (message) toastRef.current.show(message);
+          return;
+        }
+        // Nothing was added (it could not be read, or never arrived): that is not "Added", and there is nothing to undo.
+        if (added.length === 0) return toastRef.current.show(refusedAddMessage(undefined, left));
         toastRef.current.show({
           // Only a save that is written in place keeps edited words as they are; a new save is written from them.
-          ...addedMessage({ count: add.itemIds.length, edited: edited && response.combined === 'added' }),
+          ...addedMessage({ count: added.length, edited: edited && response.combined === 'added', left }),
           durationMs: ADDED_MS,
           actions: [
             {
@@ -378,11 +392,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       },
       onOrphan: (id) => void removeSaves(userId, [id]),
     });
+    // A recording that was not kept gave back what was attached to it.
+    pages.listen((released) => {
+      const message = refusedAttachMessage(released);
+      if (message) toastRef.current.show(message);
+      void refetchLibrary(userId);
+    });
     // A voice note that was being added leaves its journal when Scribe has it: its request is due then.
     const offJournals = journals.onChange(() => adds.flush());
     const edited = editedAdds.current;
     return () => {
       offJournals();
+      pages.listen(null);
       outbox.close();
       together.close();
       adds.close();
@@ -841,8 +862,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     const known = outbox.cancel(itemIds);
     // A recording is not in the outbox: its audio and journal go, and the server's row with them.
     itemIds.forEach((id) => uploader.cancel(id));
-    void removeSaves(userId, known);
     toast.show({ text: message });
+    // What was attached to a recording while it ran is not removed with it (M14): the person chose
+    // to undo the recording, and each photo or PDF is theirs. Once the recording is gone the
+    // server makes each a save of its own, and the toast then says so.
+    void removeSaves(userId, known).then(async (ok) => {
+      if (!ok) return;
+      const released = await pages.release(known);
+      if (released > 0) {
+        toastRef.current.show(removedWithPages(message, released));
+        void refetchLibrary(userId);
+      }
+    });
   };
 
   // ------------------------------------------------------------ the batch card's controls
@@ -922,10 +953,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       setAdding(target);
       setSheet({ open: true, step: 'home' });
     },
+    recordingJoins: (itemId, into, capturedAt) => {
+      // Written down when recording starts, so the note joins its save even if the app does not live to Stop.
+      if (adds.find(itemId).some((add) => add.itemIds.includes(itemId))) return;
+      adds.add(joinAdd({ id: Crypto.randomUUID(), recordingId: itemId, into, capturedAt }));
+    },
+    recordingNotAdded: (itemId) => adds.forget(itemId),
     recordingAdded: (itemId, into, capturedAt) => {
       const connected = isOnline();
       begin();
-      registerAdd({ id: into, edited: false }, [itemId], capturedAt, connected);
+      // Its request was made when it started. (One from before that was done is made now.)
+      if (adds.find(itemId).some((add) => add.itemIds.includes(itemId))) toast.show(connected ? addingMessage() : waitingAddMessage());
+      else registerAdd({ id: into, edited: false }, [itemId], capturedAt, connected);
       adds.flush();
     },
     attachToRecording,

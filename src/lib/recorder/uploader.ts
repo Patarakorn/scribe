@@ -9,6 +9,7 @@ import { msUntilLocalMidnight, type CaptureLimit } from '@scribe/shared/usage';
 import { callCapture, type Sent } from '@/lib/capture-api';
 import { isOnline } from '@/lib/connectivity';
 import { classifyFailure } from '@/lib/outbox-logic';
+import { pages } from '@/lib/pages';
 import { journals } from '@/lib/recorder/journal';
 import { deleteRecordingFiles, recordingFile } from '@/lib/recorder/mic';
 import { applyStep, failedStep, isHeldBack, isSynced, nextStep, retryDelayMs, shouldDiscard, type Journal, type Step } from '@/lib/recorder/recorder-logic';
@@ -170,7 +171,11 @@ async function send(id: string) {
 
       if (shouldDiscard(journal)) {
         // Nothing worth keeping. If the server already has the row, it goes too.
-        if (journal.sync.started) await supabase.from('items').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+        if (journal.sync.started) {
+          await supabase.from('items').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+          // What was attached while it ran is not thrown away with it: each becomes a save of its own (M14).
+          void pages.release([id], { tell: true });
+        }
         finish(journal);
         return;
       }

@@ -254,21 +254,24 @@ export function CaptureSheet() {
   // Attaching while recording (M14). The second is read when the choice is made, so a slow pick
   // still lands where the person was in the recording. `attachAt` is set while the camera step
   // is open for an attachment, and says so to that step.
-  const [attachAt, setAttachAt] = useState<number | null>(null);
+  const [attachAt, setAttachAt] = useState<{ t: number; chosenFor: string } | null>(null);
   const attachFrom = async (key: AttachChoice['key']) => {
     const t = recorder.clockNow();
+    // The recording this is for, read now: by the time the choice is made it may have ended.
+    const chosenFor = recorder.view?.id;
+    if (!chosenFor) return;
     if (key === 'camera') {
-      setAttachAt(t);
+      setAttachAt({ t, chosenFor });
       openCamera();
       return;
     }
     try {
       if (key === 'photos') {
         const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: PICK_LIMIT, orderedSelection: true, quality: 1 });
-        if (!result.canceled) recorder.attach(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })), t);
+        if (!result.canceled) recorder.attach(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })), t, chosenFor);
       } else {
         const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
-        if (!result.canceled && result.assets[0]) recorder.attach([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }], t);
+        if (!result.canceled && result.assets[0]) recorder.attach([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }], t, chosenFor);
       }
     } catch {
       toast.show({ text: key === 'photos' ? 'Couldn’t open Photos. Try again.' : 'Couldn’t open Files. Try again.' });
@@ -362,7 +365,7 @@ export function CaptureSheet() {
               ) : step === 'camera' && attachAt !== null && recordingId ? (
                 <CameraStep
                   onPhoto={(uri) => {
-                    recorder.attach([{ uri, type: 'photo' }], attachAt);
+                    recorder.attach([{ uri, type: 'photo' }], attachAt.t, attachAt.chosenFor);
                     setAttachAt(null);
                     setStep('record');
                   }}

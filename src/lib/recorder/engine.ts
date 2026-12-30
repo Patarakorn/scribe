@@ -75,7 +75,8 @@ export type EngineEvents = {
   /** Stop was pressed, or the recording ended itself: the journal as it was closed. */
   onStopped: (journal: Journal, reason: StopReason) => void;
   /** The microphone could not be started. */
-  onFailed: () => void;
+  /** The recording could not start. `id` is the one that was to be made. */
+  onFailed: (id: string) => void;
 };
 
 let mic: Mic | null = null;
@@ -332,7 +333,7 @@ export const recorder = {
         if (failed) journals.put({ ...failed, stopped: { duration: 0, recovered: false } });
         uploader.kick(journal.id);
         emit();
-        events?.onFailed();
+        events?.onFailed(journal.id);
       }
     });
   },

@@ -24,7 +24,7 @@ import type { AreaRow } from '@/lib/library-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
 import { playerHeight } from '@/lib/player-logic';
 import { useReplay } from '@/lib/replay';
-import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
+import { audioState, barClock, deleteLabel, recoveredLabel, RETRANSCRIBE, RETRANSCRIBE_BUSY, RETRANSCRIBE_TOAST, TRANSCRIPT_ONLY } from '@/lib/replay-logic';
 import { deleteAudio, transcribeAgain } from '@/lib/save';
 import type { SaveDetail } from '@/lib/save-logic';
 import { activeLine, addedLater, attachedTitle, chapterLine, hitLabel, searchHits, splitLine, stepHit, transcriptLines, transcriptRows, type Attached, type Hit, type Line, type TranscriptRow } from '@/lib/transcript-logic';
@@ -224,8 +224,9 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, 
     : playback.playAt;
   const again = () => {
     toast.show({ text: RETRANSCRIBE_TOAST });
-    void transcribeAgain(item.id).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t start that. Try again.' });
+    void transcribeAgain(item.id).then((outcome) => {
+      if (outcome === 'busy') toast.show({ text: RETRANSCRIBE_BUSY });
+      else if (outcome === 'failed') toast.show({ text: 'Couldn’t start that. Try again.' });
     });
   };
   const userId = useAuth().session?.user.id;

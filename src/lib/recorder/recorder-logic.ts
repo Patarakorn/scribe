@@ -200,6 +200,17 @@ export function attachRoom(journal: Pick<Journal, 'attachments'>): number {
   return Math.max(0, MAX_GUIDE_PAGES - (journal.attachments?.length ?? 0));
 }
 export const ATTACH_FULL = { text: 'This recording is full', sub: `A recording holds ${MAX_GUIDE_PAGES} attachments` } as const;
+/** The recording ended while the person was choosing what to attach. */
+export const ATTACH_ENDED = { text: 'The recording had ended', sub: 'Nothing was attached. You can add it from the recording' } as const;
+
+/**
+ * Where something chosen while recording goes. The choice can take a while (Photos, Files), and
+ * the recording it was made for may have ended meanwhile, or another begun: it is attached only
+ * to the recording that was running when the choice was made.
+ */
+export function attachTarget(activeId: string | null, chosenFor: string): 'attach' | 'ended' {
+  return activeId !== null && activeId === chosenFor ? 'attach' : 'ended';
+}
 
 /** The journal with these things attached at a moment of the recording, kept as a whole second. */
 export function withAttachments(journal: Journal, things: readonly { id: string; kind: AttachmentKind }[], clock: number): Journal {

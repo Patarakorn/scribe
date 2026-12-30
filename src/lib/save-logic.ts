@@ -242,3 +242,27 @@ export function placeReminder(detail: SaveDetail, placeName: string, today: stri
 export function withPages(id: string, rows: readonly { child_item_id: string }[]): string[] {
   return [...new Set([id, ...rows.map((row) => row.child_item_id)])];
 }
+
+/**
+ * What saves that were removed still list as pages, and did not take with them. Undo on the card
+ * of a recording, and a recording too short to keep, remove the recording only: what was
+ * attached to it is the person's own photo or PDF, so each is given back as a save of its own.
+ */
+export function pagesLeft(removed: readonly string[], rows: readonly { child_item_id: string }[]): string[] {
+  return [...new Set(rows.map((row) => row.child_item_id))].filter((id) => !removed.includes(id));
+}
+
+/** What is said when a save was removed and `released` things attached to it became saves of their own. */
+export function removedWithPages(text: string, released: number): { text: string; sub?: string } {
+  if (released <= 0) return { text };
+  return { text, sub: released === 1 ? 'What you attached is its own save' : 'Each thing you attached is its own save' };
+}
+
+/**
+ * What "Transcribe again" was answered. `busy`: the recording is being written for another
+ * reason right now (something was added to it), so nothing was started; it can be asked again.
+ */
+export function retranscribeOutcome(sent: { ok: boolean; status?: number | null; code?: string }): 'started' | 'busy' | 'failed' {
+  if (sent.ok) return 'started';
+  return sent.status === 409 && sent.code === 'busy' ? 'busy' : 'failed';
+}

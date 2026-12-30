@@ -38,10 +38,12 @@ function RoundButton({ icon, label, onPress, testID }: { icon: IconName; label: 
 /** Test builds only: stand-ins for losing the connection, for a phone call and for the pickers. */
 function TestStrip() {
   const { colors } = useTheme();
-  const { attach, clockNow } = useRecorder();
+  const { attach, clockNow, view } = useRecorder();
   const attachFixture = async (set: 'grocery' | 'pdf' | 'table') => {
+    const chosenFor = view?.id;
+    const t = clockNow();
     const [file] = await fixtureFiles(set);
-    if (file) attach([set === 'grocery' ? { uri: file.uri, fileName: file.name, mimeType: 'image/png' } : { uri: file.uri, fileName: file.name, type: 'document' }], clockNow());
+    if (file && chosenFor) attach([set === 'grocery' ? { uri: file.uri, fileName: file.name, mimeType: 'image/png' } : { uri: file.uri, fileName: file.name, type: 'document' }], t, chosenFor);
   };
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (

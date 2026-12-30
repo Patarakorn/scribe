@@ -28,6 +28,7 @@ import {
   type SaveItem,
   type SaveReminder,
   type SaveView,
+  retranscribeOutcome,
   withPages,
 } from '@/lib/save-logic';
 import { supabase } from '@/lib/supabase';
@@ -277,8 +278,15 @@ export async function rewriteFromOriginal(itemId: string): Promise<boolean> {
  * "Transcribe again" (PRD 8.4): the kept audio is heard once more and the transcript rewritten.
  * The save stays readable; `rewriting` is on until the new text lands.
  */
-export async function transcribeAgain(itemId: string): Promise<boolean> {
-  return attempt(itemId, withItem({ rewriting: true }), async () => (await callCapture<{ id: string; status: string }>({ action: 'retranscribe', id: itemId })).ok);
+export async function transcribeAgain(itemId: string): Promise<'started' | 'busy' | 'failed'> {
+  const answered: { outcome: 'started' | 'busy' | 'failed' } = { outcome: 'failed' };
+  await attempt(itemId, withItem({ rewriting: true }), async () => {
+    answered.outcome = retranscribeOutcome(await callCapture<{ id: string; status: string }>({ action: 'retranscribe', id: itemId }));
+    return answered.outcome === 'started';
+  });
+  // Being written for another reason (something was added): the save is read again, so it shows that.
+  if (answered.outcome === 'busy') void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+  return answered.outcome;
 }
 
 /**

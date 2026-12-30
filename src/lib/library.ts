@@ -44,7 +44,7 @@ async function fetchLibrary(): Promise<Library> {
     supabase.from('items').select(ITEM_COLUMNS).is('deleted_at', null).order('captured_at', { ascending: false }).limit(ITEM_LIMIT),
     supabase.from('item_areas').select('item_id,area_id'),
     supabase.from('places').select('item_id').is('removed_at', null),
-    supabase.from('item_relations').select('id,parent_item_id,child_item_id,kind,status,reason'),
+    supabase.from('item_relations').select('id,parent_item_id,child_item_id,kind,status,reason,in_guide'),
     supabase.from('item_goals').select('item_id,goal_id'),
   ]);
   if (areas.error) throw areas.error;
