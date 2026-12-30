@@ -6,6 +6,7 @@ import { findSimilarArea } from './areas';
 import type { ChatTurn } from './chat';
 import { isImageType, isVideoType, PIPELINE_VIEWS, type ItemType, type PipelineView } from './items';
 import { clockSeconds } from './links';
+import { knownPlaceForKey, placeNameKey, type KnownPlace } from './places';
 import {
   areaForKey,
   MAX_AUTO_AREAS,
@@ -55,6 +56,8 @@ export const Article = z.object({
       path: z.string().nullable(),
       bucket: z.enum(['originals', 'derived']).nullable().default(null),
       item_id: z.string().nullable().default(null),
+      /** What the person wrote about this one source when they saved it (M13). */
+      note: z.string().nullable().default(null),
     }),
   ),
 });
@@ -165,6 +168,8 @@ export const Place = z.object({
   note: z.string().nullable(),
   /** When the video names it, in seconds. */
   t_seconds: z.number().min(0).nullable().optional(),
+  /** The real place this is, when the model said it is one the person already has: that place's merge_id (M11). */
+  merge_id: z.string().nullable().optional(),
 });
 export type Place = z.infer<typeof Place>;
 
@@ -195,6 +200,8 @@ export type UnderstandContext = {
   timed?: boolean;
   /** A PDF whose pages are slides: how many of them a deck would show. A deck is possible only then. */
   deckPages?: number | null;
+  /** The places the person already has, in the order the model was shown them (p1, p2). */
+  places?: readonly KnownPlace[];
 };
 
 // ------------------------------------------------------------------ what the model answers in
@@ -232,7 +239,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   },
   places: {
     type: 'array',
-    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), city: nullable('string'), address: nullable('string'), note: nullable('string'), at: nullable('string') }),
+    items: object({ name: { type: 'string' }, neighborhood: nullable('string'), city: nullable('string'), address: nullable('string'), note: nullable('string'), at: nullable('string'), about: { type: 'boolean' }, same_as: nullable('string') }),
   },
   areas: { type: 'array', items: { type: 'string' } },
   new_area: NEW_AREA_JSON_SCHEMA,
@@ -353,11 +360,22 @@ function actionables(raw: unknown): Actionable[] {
   return out.slice(0, 60);
 }
 
-function places(raw: unknown, timed: boolean): Place[] {
+/**
+ * Only the places the save is about are kept: one named in passing (`about: false`) makes no place.
+ * `same_as` names a place the person already has by its key; it is taken unless the two are in
+ * different cities, and only by the first place that claims it.
+ */
+function places(raw: unknown, timed: boolean, known: readonly KnownPlace[]): Place[] {
   const out: Place[] = [];
+  const taken = new Set<string>();
   for (const entry of list(raw)) {
-    if (!isRecord(entry) || !str(entry.name)) continue;
-    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), city: orNull(entry.city), address: orNull(entry.address), note: orNull(entry.note), t_seconds: timed ? clockSeconds(str(entry.at)) : null });
+    if (!isRecord(entry) || !str(entry.name) || entry.about === false) continue;
+    const city = orNull(entry.city);
+    const twin = knownPlaceForKey(entry.same_as, known);
+    const elsewhere = Boolean(twin?.city && city && placeNameKey(twin.city) !== placeNameKey(city));
+    const mergeId = twin && !elsewhere && !taken.has(twin.merge_id) ? twin.merge_id : null;
+    if (mergeId) taken.add(mergeId);
+    out.push({ name: str(entry.name), neighborhood: orNull(entry.neighborhood), city, address: orNull(entry.address), note: orNull(entry.note), t_seconds: timed ? clockSeconds(str(entry.at)) : null, ...(mergeId ? { merge_id: mergeId } : {}) });
   }
   return out.slice(0, 40);
 }
@@ -479,7 +497,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
   const threadData = raw.view === 'thread' ? thread(raw.thread, context) : null;
   const eventData = raw.view === 'event' ? event(raw.event) : null;
   const transcriptData = transcript(raw.transcript, context);
-  const found = places(raw.places, context.timed === true);
+  const found = places(raw.places, context.timed === true, context.places ?? []);
   const followData = raw.view === 'follow_along' ? followAlong(raw.follow_along, context) : null;
   const deckData = raw.view === 'deck' ? deck(raw.deck, context) : null;
 
@@ -499,7 +517,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     const area = areaForKey(key, context.areas);
     if (area && !areaIds.includes(area.id)) areaIds.push(area.id);
   }
-  let proposal = normalizeNewArea(raw.new_area);
+  let proposal = normalizeNewArea(raw.new_area, context.areas);
   if (proposal) {
     const twin = findSimilarArea(proposal.name, context.areas);
     if (twin) {

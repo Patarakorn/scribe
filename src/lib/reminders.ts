@@ -9,7 +9,7 @@ import { callCapture } from '@/lib/capture-api';
 import { saveKey } from '@/lib/library';
 import { queryClient } from '@/lib/query';
 import { inheritAreas } from '@/lib/reminder-areas';
-import type { ReminderPayload } from '@/lib/reminder-sheet-logic';
+import { acceptOutcome, reminderFields, suggestionWrite, type ReminderPayload } from '@/lib/reminder-sheet-logic';
 import { completeRow, createRow, patchRow, removeRow, reopenRow, undoComplete } from '@/lib/reminders-logic';
 import { supabase } from '@/lib/supabase';
 
@@ -72,7 +72,8 @@ export function useClock(): { today: string; now: number } {
 type Answer = { error: unknown };
 const fine = (...answers: Answer[]) => answers.every((answer) => !answer.error);
 
-export type Undoable = { ok: boolean; undo: () => Promise<boolean> };
+/** `gone`: Add was pressed on a suggestion that had been taken back meanwhile (M13). Nothing was added, and trying again would not help. */
+export type Undoable = { ok: boolean; undo: () => Promise<boolean>; gone?: true };
 const never: Undoable = { ok: false, undo: async () => false };
 
 /** Changes still on their way to the server. Live changes wait for them, so an older answer never replaces a newer tap. */
@@ -105,13 +106,7 @@ async function attempt(userId: string, next: (rows: ReminderRow[]) => ReminderRo
   return ok;
 }
 
-const fields = (payload: ReminderPayload) => ({
-  title: payload.title,
-  due_date: payload.due_date,
-  due_time: payload.due_time,
-  repeat_rule: payload.repeat_rule,
-  flagged: payload.flagged,
-});
+const fields = reminderFields;
 
 /** Puts the reminder in exactly these Areas. */
 async function fileReminder(userId: string, id: string, areaIds: readonly string[]): Promise<boolean> {
@@ -152,10 +147,24 @@ export async function createReminder(userId: string, payload: ReminderPayload): 
  */
 export async function updateReminder(userId: string, id: string, payload: ReminderPayload, options: { accept?: boolean } = {}): Promise<Undoable> {
   const before = readReminders(userId).find((row) => row.id === id);
+  let gone = false;
   const send = async (next: ReminderPayload, status: ReminderRow['status'], areasBefore: readonly string[] | null) => {
-    const saved = await supabase.from('reminders').update({ ...fields(next), status, snoozed_until: null }).eq('id', id);
+    // Add on a suggestion writes the sheet's fields and makes it a reminder in one statement.
+    // The suggestion may have been taken back since the sheet opened (M13): then no row is
+    // written, nothing is filed, and the person is told it is gone, not that it was added.
+    const saved = await supabase.from('reminders').update(options.accept ? suggestionWrite(next) : { ...fields(next), status, snoozed_until: null }).eq('id', id).select('id');
     if (saved.error) return false;
+    if (options.accept && acceptOutcome(saved) === 'gone') {
+      gone = true;
+      return false;
+    }
     return (areasBefore !== null && sameAreas(areasBefore, next.area_ids)) || fileReminder(userId, id, next.area_ids);
+  };
+  /** A suggestion that is gone leaves the list, wherever it was read from. */
+  const whenGone = (): Undoable => {
+    queryClient.setQueryData<ReminderRow[]>(remindersKey(userId), (rows) => rows?.filter((row) => row.id !== id));
+    void refetchReminders(userId);
+    return { ...never, gone: true };
   };
   const status = options.accept ? 'open' : (before?.status ?? 'open');
 
@@ -164,6 +173,7 @@ export async function updateReminder(userId: string, id: string, payload: Remind
     const ok = await send(payload, status, null).then((sent) => sent, () => false);
     void refetchReminders(userId);
     touched({ id, source_item_id: payload.source_item_id });
+    if (gone) return whenGone();
     return ok ? { ok, undo: async () => (await supabase.from('reminders').update({ status: 'suggested' }).eq('id', id), refetchReminders(userId), true) } : never;
   }
 
@@ -173,6 +183,7 @@ export async function updateReminder(userId: string, id: string, payload: Remind
     () => send(payload, status, before.area_ids),
   );
   touched(before);
+  if (gone) return whenGone();
   const was: ReminderPayload = { title: before.title, due_date: before.due_date, due_time: before.due_time, repeat_rule: before.repeat_rule, flagged: before.flagged, area_ids: before.area_ids, source_item_id: before.source_item_id };
   const undo = async () => {
     const back = await attempt(
@@ -289,12 +300,18 @@ export async function deleteReminder(userId: string, id: string): Promise<Undoab
 /** Add on a suggestion: it becomes a real reminder. `undo` makes it a suggestion again. */
 export async function acceptSuggestion(userId: string, id: string): Promise<Undoable> {
   const before = readReminders(userId).find((row) => row.id === id);
+  let gone = false;
   const set = (status: ReminderRow['status']) => async () => {
     const ok = await attempt(
       userId,
       (rows) => patchRow(rows, id, { status }),
       async () => {
-        const sent = await supabase.from('reminders').update({ status }).eq('id', id);
+        const sent = await supabase.from('reminders').update({ status }).eq('id', id).select('id');
+        // Taken back since it was shown (M13: its save was moved, or read with a new note): nothing to add.
+        if (status === 'open' && acceptOutcome(sent) === 'gone') {
+          gone = true;
+          return false;
+        }
         // A reminder from a save is filed under the save's Areas; the live feed brings them back here.
         if (!sent.error && status === 'open') await inheritAreas(id);
         return !sent.error;
@@ -304,7 +321,12 @@ export async function acceptSuggestion(userId: string, id: string): Promise<Undo
     if (ok) void refetchReminders(userId);
     return ok;
   };
-  return { ok: await set('open')(), undo: set('suggested') };
+  const ok = await set('open')();
+  if (gone) {
+    queryClient.setQueryData<ReminderRow[]>(remindersKey(userId), (rows) => rows?.filter((row) => row.id !== id));
+    return { ok: false, undo: async () => false, gone: true };
+  }
+  return { ok, undo: set('suggested') };
 }
 
 /** Dismiss on a suggestion: it is not offered again. */

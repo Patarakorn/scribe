@@ -29,8 +29,12 @@ tags:
 - tapOn:
     id: area-menu-name
 - inputText: ' plans'
+# The menu is tall enough to cover the middle of the screen (M13). What closes it is the strip
+# beside it, which is never over the menu or under the keyboard (src/lib/area-menu-logic.ts).
 - tapOn:
     id: area-menu-close
+- assertNotVisible:
+    id: area-menu
 - assertVisible: 'Career plans'
 - longPressOn:
     id: area-career-plans
@@ -39,6 +43,8 @@ tags:
 - eraseText: 6
 - tapOn:
     id: area-menu-close
+- assertNotVisible:
+    id: area-menu
 - assertVisible:
     id: area-career
 - assertNotVisible: 'Career plans'

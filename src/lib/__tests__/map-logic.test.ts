@@ -7,6 +7,8 @@ import {
   dragIsTheLists,
   findInMapsUrl,
   fitCamera,
+  MAP_HEADLINE,
+  saveMapCoverTop,
   focusCamera,
   isOnMap,
   lostPlaces,
@@ -288,5 +290,29 @@ describe('finding a place', () => {
     };
     await findArea('Jimbocho', { latitude: 35.68, longitude: 139.73, span: 60, region: 'Tokyo' }, counting);
     expect(asked).toEqual(['area:Jimbocho, Tokyo']);
+  });
+});
+
+describe('a save’s map under its headline chip (M12)', () => {
+  const screen = { width: 393, height: 852 };
+  /** A native marker is drawn above its spot, about this tall. */
+  const MARKER = 44;
+  const chipBottom = MAP_HEADLINE.top + MAP_HEADLINE.padding * 2 + MAP_HEADLINE.lineHeight * MAP_HEADLINE.lines;
+
+  it('counts the chip as covered, at its tallest', () => {
+    expect(saveMapCoverTop(true)).toBeGreaterThanOrEqual(chipBottom);
+  });
+
+  it('counts only the bar when the save has no headline to show', () => {
+    expect(saveMapCoverTop(false)).toBe(116);
+  });
+
+  it('so the pin nearest the top is drawn clear of the chip', () => {
+    const pins = pinsOf(TOKYO);
+    const cover = { top: saveMapCoverTop(true), bottom: 330 };
+    const camera = fitCamera(pins, screen, cover)!;
+    const perDegreeLat = screen.width / (360 / 2 ** camera.zoom) / Math.cos((camera.coordinates.latitude * Math.PI) / 180);
+    const top = Math.min(...pins.map((pin) => screen.height / 2 - (pin.lat - camera.coordinates.latitude) * perDegreeLat));
+    expect(top - MARKER).toBeGreaterThanOrEqual(chipBottom);
   });
 });

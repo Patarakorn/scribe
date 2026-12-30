@@ -11,6 +11,10 @@ import {
   setTime,
   setTitle,
   sheetLabels,
+  acceptFailure,
+  acceptOutcome,
+  suggestionSheet,
+  suggestionWrite,
   timeChips,
   toPayload,
   toggleArea,
@@ -171,5 +175,58 @@ describe('the reminder sheet', () => {
     const undated = editSheet({ id: 'x', title: 'Stretch', due_date: null, due_time: null, repeat_rule: null, flagged: false, area_ids: [], source_item_id: null });
     expect(toPayload(undated, null).due_date).toBeNull();
     expect(toPayload(setRepeat(undated, 'daily'), null, TODAY)).toMatchObject({ due_date: TODAY, repeat_rule: 'FREQ=DAILY' });
+  });
+});
+
+// M12: a suggested reminder can be changed before it is added.
+describe('a suggestion opened before Add', () => {
+  const suggestion = { id: 's1', title: 'Book the counter for Jan 4', due_date: '2026-12-27', due_time: '10:00:00', repeat_rule: null, flagged: false, area_ids: [] as string[], source_item_id: 'reel' };
+
+  it('opens the reminder sheet filled in with what Scribe suggested, to be added', () => {
+    const sheet = suggestionSheet(suggestion, ['travel']);
+    expect(sheet).toMatchObject({ mode: 'review', id: 's1', title: 'Book the counter for Jan 4', due_date: '2026-12-27', due_time: '10:00', repeat: 'never', flagged: false, sourceItemId: 'reel' });
+    expect(sheetLabels(sheet)).toEqual({ heading: 'Reminder details', action: 'Add reminder' });
+    expect(canSave(sheet)).toBe(true);
+  });
+
+  it('starts in the Areas of the save it came from, unless the suggestion has its own', () => {
+    expect(suggestionSheet(suggestion, ['travel', 'fun']).areaIds).toEqual(['travel', 'fun']);
+    expect(suggestionSheet({ ...suggestion, area_ids: ['school'] }, ['travel']).areaIds).toEqual(['school']);
+    expect(suggestionSheet({ ...suggestion, source_item_id: null }, []).areaIds).toEqual([]);
+  });
+
+  it('Add writes the changed title and day onto the suggestion itself and makes it a reminder', () => {
+    const changed = setTime(setDay(setTitle(suggestionSheet(suggestion, ['travel']), 'Book the counter', null), '2026-12-30'), '09:00');
+    // The words are the person's own: a date in them is not read as an instruction.
+    const payload = toPayload(changed, null, TODAY);
+    expect(payload).toEqual({ title: 'Book the counter', due_date: '2026-12-30', due_time: '09:00', repeat_rule: null, flagged: false, area_ids: ['travel'], source_item_id: 'reel' });
+    expect(suggestionWrite(payload)).toEqual({ title: 'Book the counter', due_date: '2026-12-30', due_time: '09:00', repeat_rule: null, flagged: false, status: 'open', snoozed_until: null });
+  });
+
+  it('Add with nothing changed writes what Scribe suggested, as an open reminder', () => {
+    const payload = toPayload(suggestionSheet(suggestion, []), null, TODAY);
+    expect(suggestionWrite(payload)).toMatchObject({ title: 'Book the counter for Jan 4', due_date: '2026-12-27', due_time: '10:00', status: 'open' });
+  });
+});
+
+describe('Add on a suggestion that may have been taken back (M12 with M13)', () => {
+  // M13: a suggestion is made again or dropped when its save is moved or read with a new note,
+  // also while its card or its sheet is open. The write names the row, so no row means it is gone.
+  it('is added when the write changed the row', () => {
+    expect(acceptOutcome({ error: null, data: [{ id: 'r1' }] })).toBe('added');
+  });
+
+  it('is gone, not added, when no row was there to change', () => {
+    expect(acceptOutcome({ error: null, data: [] })).toBe('gone');
+    expect(acceptOutcome({ error: null, data: null })).toBe('gone');
+  });
+
+  it('is failed when the server refused or was not reached', () => {
+    expect(acceptOutcome({ error: { message: 'offline' }, data: null })).toBe('failed');
+  });
+
+  it('says which it was: one that is gone cannot be tried again', () => {
+    expect(acceptFailure(true)).toBe('That reminder no longer fits where this save is.');
+    expect(acceptFailure(false)).toBe('Couldn’t add the reminder. Try again.');
   });
 });

@@ -15,13 +15,15 @@ type Props = {
   item: ItemRow | undefined;
   onAdd: () => void;
   onDismiss: () => void;
+  /** A tap on the words: opens the reminder sheet filled in, to change the title or the day before adding (M12). */
+  onEdit?: () => void;
   /** "2 more suggestions": the others wait behind this card, and this line opens them all. */
   more?: string | null;
   onMore?: () => void;
 };
 
 /** A reminder Scribe suggested from a save, waiting for an answer (PRD 6.10): Add makes it real, Dismiss puts it away. */
-export function SuggestionCard({ card, item, onAdd, onDismiss, more, onMore }: Props) {
+export function SuggestionCard({ card, item, onAdd, onDismiss, onEdit, more, onMore }: Props) {
   const { colors } = useTheme();
   return (
     <Glass radius={22} testID={`suggestion-${card.id}`} style={{ paddingTop: 14, paddingRight: 8, paddingBottom: 4, paddingLeft: 14, marginBottom: 14 }}>
@@ -33,9 +35,10 @@ export function SuggestionCard({ card, item, onAdd, onDismiss, more, onMore }: P
             <Icon name="bell" size={20} color={colors.t2} />
           </View>
         )}
-        <View style={{ flex: 1, minWidth: 0 }}>
+        {/* The words open the reminder sheet (M12). The block takes the touch; the first line is the button a screen reader finds, so both lines are still read as they were. */}
+        <Press onPress={onEdit} disabled={!onEdit} accessible={false} style={{ flex: 1, minWidth: 0 }}>
           {/* Two lines at most, so the card is one height and the lists under it do not move. */}
-          <Text numberOfLines={2} style={{ fontSize: 16, lineHeight: 20.8, fontWeight: '600', color: colors.t1 }}>
+          <Text numberOfLines={2} onPress={onEdit} suppressHighlighting accessibilityRole={onEdit ? 'button' : undefined} accessibilityHint={onEdit ? 'Change it before adding' : undefined} testID={`suggestion-edit-${card.id}`} style={{ fontSize: 16, lineHeight: 20.8, fontWeight: '600', color: colors.t1 }}>
             {card.text}
           </Text>
           {card.meta ? (
@@ -43,7 +46,7 @@ export function SuggestionCard({ card, item, onAdd, onDismiss, more, onMore }: P
               {card.meta}
             </Text>
           ) : null}
-        </View>
+        </Press>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
         {more && onMore ? (

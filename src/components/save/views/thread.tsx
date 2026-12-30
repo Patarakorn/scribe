@@ -6,9 +6,9 @@ import { Text, View } from 'react-native';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Kicker } from '@/components/save/article';
+import { Headline } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Label } from '@/components/save/parts';
-import { serif } from '@/lib/fonts';
 import type { AreaRow } from '@/lib/library-logic';
 import type { SaveDetail } from '@/lib/save-logic';
 import { codeSegments, collapsed, threadCaption } from '@/lib/thread-logic';
@@ -81,9 +81,7 @@ export function ThreadView({ detail, thread, areas }: { detail: SaveDetail; thre
     <View testID="thread-view">
       <View style={{ paddingHorizontal: 6 }}>
         <Kicker detail={detail} areas={areas} />
-        <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 18 }}>
-          {detail.item.title}
-        </Text>
+        <Headline title={detail.item.title} style={{ marginTop: 10, marginBottom: 18 }} />
       </View>
       {thread.takeaways.length > 0 ? (
         <View style={{ backgroundColor: colors.s1, borderRadius: 20, borderCurve: 'continuous', paddingTop: 16, paddingHorizontal: 16, paddingBottom: 14 }} testID="takeaways">

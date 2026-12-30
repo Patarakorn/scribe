@@ -15,6 +15,9 @@
 //   memory        a new fact or goal, with the emoji Scribe picks (M7, memory.ts)
 //   tag_reminder  a reminder typed by hand: the goal it helps (M7, memory.ts)
 //   correction    a correction was just made: one fact to offer, never saved here (M7, memory.ts)
+//   combine       saves the person put together: photos saved with one context, or a save added to another (M13, relations.ts)
+//   moved         the person moved a filed save: its reminders follow it (M13, moved.ts)
+//   apart         photos saved as one that the server would not combine are saves of their own again (M13, apart.ts)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -29,7 +32,7 @@
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
 import { findSimilarArea } from '../_shared/shared/areas.ts';
-import { coverJob, ingestJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
+import { coverJob, ingestJob, reindexJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
 import {
   CaptureRequest,
   type CaptureCreate,
@@ -43,6 +46,7 @@ import {
 import { bareUrl } from '../_shared/shared/chat.ts';
 import { COVER_CLAIM_STALE_MS, COVER_DAILY_LIMIT, COVER_LIMIT_MESSAGE } from '../_shared/shared/covers.ts';
 import { localDate } from '../_shared/shared/dates.ts';
+import { applyTextEdits, editsFit, type TextEdits } from '../_shared/shared/edits.ts';
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
@@ -58,7 +62,9 @@ import { callerKind } from '../_shared/caller.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
-import { relation } from './relations.ts';
+import { apart } from './apart.ts';
+import { moved } from './moved.ts';
+import { combineNow, relation } from './relations.ts';
 
 export type CaptureDeps = {
   env: { get(name: string): string | undefined };
@@ -82,6 +88,10 @@ const MAX_BODY_CHARS = 1_000_000;
 const FACTS = 'memory_facts?select=text&active=is.true&order=created_at.asc&limit=20';
 const factTexts = (rows: Row[]) => rows.map((row) => String(row.text ?? '')).filter(Boolean);
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
+/** What the model is shown of an Area: its name, its emoji and what it holds (M13). */
+export const AREA_REF = 'id,name,emoji,summary';
+export const areaRef = (area: Row): AreaRef => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁'), summary: typeof area.summary === 'string' ? area.summary : null });
+
 const FAILED = 'Something went wrong while reading this.';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -323,6 +333,10 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await retry(context, parsed.data.id);
       case 'rewrite':
         return await rewrite(context, parsed.data.id, parsed.data.note);
+      case 'edit':
+        return await edit(context, parsed.data.id, parsed.data.edits);
+      case 'rewrite_original':
+        return await rewriteOriginal(context, parsed.data.id);
       case 'cover':
         return await cover(context, parsed.data.area_id);
       case 'refile':
@@ -343,6 +357,12 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await tagReminder(context, parsed.data.id);
       case 'correction':
         return await factFromCorrection(context, parsed.data);
+      case 'combine':
+        return await combineNow(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'moved':
+        return await moved(context, parsed.data, (subject, known) => triage(context, subject, known));
+      case 'apart':
+        return await apart(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -380,8 +400,10 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const type = link ? link.type : input.type;
   const isText = !link && (input.type === 'note' || input.type === 'chat');
   const paths = !link && input.original ? storagePaths(userId, input.id, input.original.mime) : null;
-  /** With a link, the words sent along are the person's note about it. */
-  const note = link && input.url !== undefined ? input.text?.trim() || null : null;
+  /** With a link or a file, the words sent along are the person's note about it (a file's since M13). */
+  const note = (link && input.url !== undefined) || paths ? input.text?.trim() || null : null;
+  /** Photos saved together share a context: this one is a page of the save they become. */
+  const shared = paths ? input.context?.trim() || null : null;
 
   const row: Row = {
     id: input.id,
@@ -392,6 +414,9 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   };
   if (link) Object.assign(row, { source_url: link.url, source_platform: link.platform }, note ? { context_note: note } : {});
   else if (isText) row.raw_text = input.text;
+  else if (note) row.context_note = note;
+  // A page of a save to come never shows in its Area as a save of its own.
+  if (shared) row.hidden_in_areas = true;
   if (input.original && paths) {
     Object.assign(row, {
       original_path: paths.original,
@@ -408,7 +433,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const saveStarted = performance.now();
   const [inserted, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview] = await Promise.all([
     user.insert('items', row, { ignoreDuplicates: 'id', returning: true }),
-    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
@@ -421,7 +446,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   }
   if (inserted.rows.length === 0) return await existing(context, input.id);
 
-  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const areas: AreaRef[] = areasResult.rows.map(areaRef);
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
   // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
@@ -440,7 +465,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
 
   const started = deps.now().getTime();
   const triageStarted = performance.now();
-  const outcome = await triage(context, { ...input, type }, {
+  const outcome = await triage(context, { ...input, type, note: paths ? [shared, note].filter(Boolean).join('\n') || null : null }, {
     areas,
     goals: goalsResult.rows.map((goal) => ({ text: String(goal.text), emoji: (goal.emoji as string | null) ?? null })),
     corrections: correctionsResult.rows.map(correction).filter((entry): entry is AreaCorrection => entry !== null),
@@ -448,7 +473,8 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
-  const result: TriageResult | null = outcome.result && !suggestions ? { ...outcome.result, reminder: null } : outcome.result;
+  // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
+  const result: TriageResult | null = outcome.result && (!suggestions || shared) ? { ...outcome.result, reminder: null } : outcome.result;
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
@@ -546,7 +572,7 @@ function correction(row: Row): AreaCorrection | null {
   return { from: names(row.before).join(', ') || null, to: to.join(', ') };
 }
 
-type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
+export type TriageOutcome = { result: TriageResult | null; usage: { input_tokens: number; output_tokens: number } | null; error: string | null };
 type KnownLink = { url: string; title: string | null; author: string | null; note: string | null };
 
 /** The two video sites that say what a link is without an account. The addresses are fixed; the link only ever travels as a parameter. */
@@ -576,16 +602,34 @@ async function linkPreview(context: Context, link: Link): Promise<{ title: strin
 }
 
 /** What triage reads of a save: a capture as it was sent, or a recording by its title and first words. */
-type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_image'> & { type: ItemType };
+export type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'triage_image'> & {
+  type: ItemType;
+  /** What the person wrote about a file (M13). A link's note travels in `known.link`. */
+  note?: string | null;
+  /** The Areas the person put the save in: only a reminder is asked for (M13, moved.ts). */
+  filed?: readonly AreaRef[];
+};
+export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null };
+export type Triage = (input: TriageSubject, known: TriageKnown) => Promise<TriageOutcome>;
 
 async function triage(
   context: Context,
   input: TriageSubject,
-  known: { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null },
+  known: TriageKnown,
 ): Promise<TriageOutcome> {
   const { settings, deps } = context;
   if (settings.ai.mode === 'fake') {
-    const raw = fakeTriageRaw({ type: input.type, text: known.link ? known.link.title : input.text, url: known.link?.url, width: input.original?.width, height: input.original?.height, areas: known.areas, today: known.today });
+    const raw = fakeTriageRaw({
+      type: input.type,
+      text: known.link ? known.link.title : input.text,
+      url: known.link?.url,
+      width: input.original?.width,
+      height: input.original?.height,
+      areas: known.areas,
+      today: known.today,
+      note: known.link ? known.link.note : input.note,
+      filed: input.filed?.map((area) => area.name),
+    });
     return { result: normalizeTriage(raw, known.areas), usage: null, error: null };
   }
 
@@ -597,6 +641,8 @@ async function triage(
     type: input.type,
     text: known.link ? about : (input.text ?? null),
     url: known.link?.url ?? null,
+    note: known.link ? null : (input.note ?? null),
+    filed: input.filed?.map((area) => `${area.emoji} ${area.name}`),
     fileName: input.type === 'document' ? (input.original?.name ?? null) : null,
     image: input.triage_image ?? null,
     areas: known.areas,
@@ -697,7 +743,7 @@ async function retry(context: Context, id: string): Promise<Response> {
 // ------------------------------------------------------------------ M2 jobs: rewrite and cover
 
 /** Records a job and sends it. Returns false when it could not be queued; the caller undoes its claim. */
-async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cover' | 'segment' | 'retranscribe' | 'combine' | 'goal', subject: { item_id?: string; area_id?: string; goal_id?: string }, message: unknown): Promise<boolean> {
+async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'rewrite_original' | 'reindex' | 'cover' | 'segment' | 'retranscribe' | 'combine' | 'goal', subject: { item_id?: string; area_id?: string; goal_id?: string }, message: unknown): Promise<boolean> {
   const { settings, deps, server, userId } = context;
   const recorded = await server.insert('job_log', { id: jobId, user_id: userId, ...subject, stage, status: 'queued' });
   let reason = recorded.ok ? null : `job_log insert failed with ${recorded.status}`;
@@ -714,22 +760,99 @@ async function queueJob(context: Context, jobId: string, stage: 'rewrite' | 'cov
   return false;
 }
 
+/** The note as it is stored: trimmed, and no note at all rather than an empty one. */
+const storedNote = (value: unknown): string | null => (typeof value === 'string' ? value.trim() || null : null);
+
+/**
+ * What a new note writes. A note that differs from the one the save has is marked
+ * (`note_changed`): the read that follows files a save Scribe filed by it, once, and takes the
+ * mark off (M13). The same note sent again changes nothing, and leaves a mark that is waiting.
+ */
+const notePatch = (before: unknown, text: string | null) => (storedNote(before) === text ? { context_note: text } : { context_note: text, note_changed: true });
+
 async function rewrite(context: Context, id: string, note: string): Promise<Response> {
   const { user, userId, deps } = context;
   const text = note.trim() || null;
+  const found = await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
   // One statement marks the save, so two taps on Save cannot queue two rewrites.
-  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { context_note: text, rewriting: true }, true);
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { ...notePatch(item.context_note, text), rewriting: true }, true);
   if (claimed.rows.length === 0) {
-    const found = await user.select(`items?select=id,rewriting&id=eq.${id}&deleted_at=is.null`);
-    const item = found.rows[0];
-    if (!item) return json({ error: 'not found' }, 404);
-    if (item.rewriting === true) return json({ id, status: 'rewriting' });
-    // Still being read: the pipeline reads the note itself when it gets there.
-    await user.update(`items?id=eq.${id}`, { context_note: text });
+    const now = (await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`)).rows[0];
+    if (!now) return json({ error: 'not found' }, 404);
+    // Already being written again, for this note or for something else (the original asked for, a
+    // page added, a linked chat). The read that is running may have passed the note by, so nothing
+    // is stored: the same note sent twice (two taps on Save) is in and is told so, another note is
+    // refused as an edit is, and the phone does not tell the person it was saved.
+    if (now.rewriting === true) return storedNote(now.context_note) === text ? json({ id, status: 'rewriting' }) : json({ error: 'busy' }, 409);
+    // Still being read: the pipeline reads the note itself when it gets there, and files by it
+    // when it is not the note triage filed the save with.
+    await user.update(`items?id=eq.${id}`, notePatch(now.context_note, text));
     return json({ id, status: 'saved' });
   }
   const jobId = deps.uuid();
   if (!(await queueJob(context, jobId, 'rewrite', { item_id: id }, rewriteJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { rewriting: false });
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'rewriting' });
+}
+
+// ------------------------------------------------------------------ M12: editing what Scribe wrote
+
+/**
+ * Puts the words the person changed into a ready save and has it chunked again, so Ask finds the
+ * new words. The summary line and the article's words are marked as the person's (`text_edited`),
+ * which is what makes a later rewrite keep them. A transcript line is corrected where it is kept
+ * and needs no mark: a rewrite never writes the transcript.
+ */
+async function edit(context: Context, id: string, edits: TextEdits): Promise<Response> {
+  const { user, userId, deps } = context;
+  const found = await user.select(`items?select=id,status,rewriting,dek,article,raw_text,text_edited&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  // A save being read or written again is about to get new words: an edit now would be lost.
+  if (item.status !== 'ready' || item.rewriting === true) return json({ error: 'busy' }, 409);
+  const before = { dek: (item.dek as string | null) ?? null, article: item.article ?? null, raw_text: (item.raw_text as string | null) ?? null };
+  // Each part names the words it was typed over. If the save holds other words there now (it was
+  // written again, or edited from another phone), the places are not to be trusted: nothing is stored.
+  if (!editsFit(before, edits)) return json({ error: 'changed' }, 409);
+  const patch = applyTextEdits(before, edits);
+  if (!patch) return json({ id, status: 'unchanged' });
+  const marks = 'dek' in patch || 'article' in patch;
+  const written = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { ...patch, ...(marks ? { text_edited: true } : {}) }, true);
+  if (written.rows.length === 0) return json({ error: 'busy' }, 409);
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'reindex', { item_id: id }, reindexJob(jobId, id, userId)))) {
+    // Stored words that Ask cannot find would be half an edit, so the save goes back as it was.
+    const back: Record<string, unknown> = marks ? { text_edited: item.text_edited === true } : {};
+    for (const key of Object.keys(patch) as (keyof typeof before)[]) back[key] = before[key];
+    await user.update(`items?id=eq.${id}`, back);
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'saved' });
+}
+
+/**
+ * "Rewrite from the original": the person's edits to the summary line and the article go, and
+ * Scribe writes them again. The edit mark stays on here: the worker takes it off in the write
+ * that stores the new article, so a run that fails leaves the save as it was and the person can
+ * ask again. The job's row says which rewrite this is (`rewrite_original`); the message is the
+ * ordinary `rewrite`, which a worker that does not know better runs as one, keeping the edits.
+ */
+async function rewriteOriginal(context: Context, id: string): Promise<Response> {
+  const { user, userId, deps } = context;
+  const found = await user.select(`items?select=id,status,rewriting&id=eq.${id}&deleted_at=is.null`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.rewriting === true) return json({ id, status: 'rewriting' });
+  if (item.status !== 'ready') return json({ error: 'busy' }, 409);
+  // One statement claims the rewrite, so two taps cannot queue two.
+  const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
+  if (claimed.rows.length === 0) return json({ id, status: 'rewriting' });
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'rewrite_original', { item_id: id }, rewriteJob(jobId, id, userId)))) {
     await user.update(`items?id=eq.${id}`, { rewriting: false });
     return json({ error: 'try again' }, 503);
   }
@@ -746,7 +869,7 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
 async function shareSettle(context: Context, input: CaptureShareSettle): Promise<Response> {
   const { user, userId, deps } = context;
   const id = input.id;
-  const found = await user.select(`items?select=id,status,source_url,created_at&id=eq.${id}&deleted_at=is.null`);
+  const found = await user.select(`items?select=id,status,source_url,created_at,context_note&id=eq.${id}&deleted_at=is.null`);
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
   if (typeof item.source_url !== 'string') return json({ error: 'not_a_link' }, 409);
@@ -778,7 +901,7 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
   if (note) {
     // Usually the link is still being read and the pipeline picks the note up. A page already written is written again.
     if (item.status === 'ready') await (await rewrite(context, id, note)).body?.cancel();
-    else await user.update(`items?id=eq.${id}`, { context_note: note });
+    else await user.update(`items?id=eq.${id}`, notePatch(item.context_note, note));
   }
   return json({ id, area_ids: wanted });
 }
@@ -845,11 +968,11 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   const [itemsResult, linksResult, areasResult] = await Promise.all([
     user.select(`items?select=id,type,title,dek&id=in.(${ids})&deleted_at=is.null`),
     user.select(`item_areas?select=item_id,area_id&item_id=in.(${ids})`),
-    user.select('areas?select=id,name,emoji,sort&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF},sort&deleted_at=is.null&order=sort.asc,created_at.asc`),
   ]);
   // An Area Scribe makes goes after the ones the person already has.
   const lastSort = areasResult.rows.reduce((max, area) => Math.max(max, Number(area.sort) || 0), 0);
-  let areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  let areas: AreaRef[] = areasResult.rows.map(areaRef);
   const live = new Set(areas.map((area) => area.id));
   const housed = new Set(linksResult.rows.filter((link) => live.has(String(link.area_id))).map((link) => String(link.item_id)));
   // In the order asked for, so the answer is stable. Only saves with no Area left are moved.
@@ -900,8 +1023,8 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
       homeId = id;
     } else if (made.status === 409) {
       // Created a moment ago by the app or the pipeline (the unique index refused ours): use theirs.
-      const again = await user.select('areas?select=id,name,emoji&deleted_at=is.null');
-      areas = again.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+      const again = await user.select(`areas?select=${AREA_REF}&deleted_at=is.null`);
+      areas = again.rows.map(areaRef);
       homeId = findSimilarArea(proposal.name, areas)?.id ?? null;
     }
     if (!homeId) {
@@ -1069,7 +1192,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
   }
 
   const [areasResult, profileResult, goalsResult, correctionsResult, factsResult, heard, links] = await Promise.all([
-    user.select('areas?select=id,name,emoji&deleted_at=is.null&order=sort.asc,created_at.asc'),
+    user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
     user.select('goals?select=text,emoji&active=is.true&order=sort.asc'),
     user.select('corrections?select=before,after&kind=eq.area&order=created_at.desc&limit=20'),
@@ -1077,7 +1200,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     user.select(`recording_segments?select=ord,text&item_id=eq.${id}&status=eq.done&order=ord.asc&limit=8`),
     user.select(`item_areas?select=area_id,assigned_by&item_id=eq.${id}`),
   ]);
-  const areas: AreaRef[] = areasResult.rows.map((area) => ({ id: String(area.id), name: String(area.name), emoji: String(area.emoji ?? '📁') }));
+  const areas: AreaRef[] = areasResult.rows.map(areaRef);
   const zone = (profileResult.rows[0] as { timezone?: string } | undefined)?.timezone ?? 'UTC';
   // "Keep original audio" off (Profile): this recording's audio goes seven days after it ended.
   // If the write fails the audio is simply kept, which is the safe side to fail on.

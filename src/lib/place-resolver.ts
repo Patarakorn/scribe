@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 
 import { findArea, nearestTo, sameName, searchQueries, type NearPlaces } from '@/lib/map-logic';
+import { locateOnce, lookAgain, type LocateStore, type TwinRow, type WaitingPlace } from '@/lib/place-locate-logic';
 import { supabase } from '@/lib/supabase';
 
 import { searchPlaces } from '../../modules/place-search/src/PlaceSearch';
@@ -49,6 +50,37 @@ export const mapsResolver: PlaceResolver = {
   },
 };
 
+/**
+ * The table, for `locateOnce` (M11): both ways of finding a place below read and write through
+ * this, so a place that is already located under another save is not asked for again, and an
+ * answer from Maps reaches every row of the same real place that is still waiting.
+ */
+const table: LocateStore = {
+  async located(place) {
+    const { data, error } = await supabase
+      .from('places')
+      .select('id,lat,lng,geocode_status,user_edited,created_at')
+      .eq('merge_id', place.merge_id)
+      .neq('id', place.id)
+      .is('removed_at', null)
+      .in('geocode_status', ['found', 'approximate'])
+      .limit(20);
+    return error || !data ? [] : (data as TwinRow[]);
+  },
+  async keep(place, patch, others) {
+    const own = await supabase.from('places').update(patch).eq('id', place.id);
+    if (own.error) return false;
+    if (others) await supabase.from('places').update(patch).eq('merge_id', place.merge_id).eq('geocode_status', 'pending').is('removed_at', null);
+    return true;
+  },
+  async better(place, patch) {
+    const own = await supabase.from('places').update(patch).eq('id', place.id);
+    if (own.error) return false;
+    await supabase.from('places').update(patch).eq('merge_id', place.merge_id).neq('id', place.id).eq('geocode_status', 'approximate').eq('user_edited', false).is('removed_at', null);
+    return true;
+  },
+};
+
 const byItem = new Map<string, Promise<number>>();
 
 type At = { latitude: number; longitude: number };
@@ -72,7 +104,7 @@ export function locateItemPlaces(itemId: string, resolver: PlaceResolver = mapsR
   const going = byItem.get(itemId);
   if (going) return going;
   const run = (async () => {
-    const { data, error } = await supabase.from('places').select('id,name,neighborhood,address,lat,lng,geocode_status').eq('item_id', itemId).order('ord');
+    const { data, error } = await supabase.from('places').select('id,merge_id,name,neighborhood,address,lat,lng,geocode_status').eq('item_id', itemId).is('removed_at', null).order('ord');
     if (error || !data) return 0;
     const known: (At & { id: string })[] = data
       .filter((place) => typeof place.lat === 'number' && typeof place.lng === 'number')
@@ -84,30 +116,28 @@ export function locateItemPlaces(itemId: string, resolver: PlaceResolver = mapsR
       region ??= regionAt(points[0]!);
       return { ...middle(points), span: 60, region: await region };
     };
-    const keep = async (place: PlaceToFind, found: Found): Promise<boolean> => {
-      const patch = found ? { lat: found.lat, lng: found.lng, geocode_status: found.status } : { geocode_status: 'not_found' };
-      const saved = await supabase.from('places').update(patch).eq('id', place.id);
-      return Boolean(found) && !saved.error;
-    };
     let placed = 0;
     /** A neighbourhood pinned with nothing to go by: looked at again once the others are found. */
-    let alone: PlaceToFind | null = null;
-    for (const place of data) {
-      if (place.geocode_status !== 'pending') continue;
+    let alone: WaitingPlace | null = null;
+    for (const row of data) {
+      if (row.geocode_status !== 'pending') continue;
+      const place = row as WaitingPlace;
       const near = await nearOf(known);
-      const found = await resolver.resolve(place as PlaceToFind, near).catch(() => null);
-      if (!(await keep(place as PlaceToFind, found)) || !found) continue;
+      const { found, asked, saved } = await locateOnce(place, table, () => resolver.resolve(place, near));
+      if (!saved || !found) continue;
       placed += 1;
-      known.push({ id: place.id as string, latitude: found.lat, longitude: found.lng });
-      if (!near && found.status === 'approximate') alone = place as PlaceToFind;
+      known.push({ id: place.id, latitude: found.lat, longitude: found.lng });
+      // Only a guess Maps made here is worth a second look; one taken from another save was settled there.
+      if (asked && !near && found.status === 'approximate') alone = place;
     }
     if (alone) {
       const lone = alone;
       const others = known.filter((at) => at.id !== lone.id);
       if (others.length >= 2) {
         region = null;
-        const again = await resolver.resolve(lone, await nearOf(others)).catch(() => null);
-        if (again) await keep(lone, again);
+        const near = await nearOf(others);
+        // To every row of the place, as the first guess went (M11): one place, one position.
+        await lookAgain(lone, table, () => resolver.resolve(lone, near));
       }
     }
     return placed;
@@ -129,15 +159,13 @@ export function locatePendingPlaces(resolver: PlaceResolver = appleResolver): Pr
   if (running) return running;
   running = (async () => {
     const started = Date.now();
-    const { data, error } = await supabase.from('places').select('id,name,neighborhood,address').eq('geocode_status', 'pending').order('created_at').limit(PER_RUN);
+    const { data, error } = await supabase.from('places').select('id,merge_id,name,neighborhood,address').eq('geocode_status', 'pending').is('removed_at', null).order('created_at').limit(PER_RUN);
     if (error || !data) return 0;
     let placed = 0;
-    for (const place of data as PlaceToFind[]) {
+    for (const place of data as WaitingPlace[]) {
       if (Date.now() - started > BUDGET_MS) break;
-      const found = await resolver.resolve(place).catch(() => null);
-      const patch = found ? { lat: found.lat, lng: found.lng, geocode_status: found.status } : { geocode_status: 'not_found' };
-      const saved = await supabase.from('places').update(patch).eq('id', place.id);
-      if (found && !saved.error) placed += 1;
+      const { found, saved } = await locateOnce(place, table, () => resolver.resolve(place));
+      if (found && saved) placed += 1;
     }
     return placed;
   })().finally(() => {

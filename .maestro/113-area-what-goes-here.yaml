@@ -1,0 +1,59 @@
+appId: com.percemato.scribe
+name: 113-area-what-goes-here
+tags:
+  - areas
+  - capture
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: tab-areas
+
+# The Area menu has a line for what the Area holds (M13). What the person writes there is kept.
+# (Travel is used because no other flow on this account files a save there: the line is still
+# empty when this flow types into it, and the grocery list below is the only one in the Area.)
+- longPressOn:
+    id: area-travel
+- assertVisible:
+    id: area-menu
+- assertVisible: 'What goes here'
+- tapOn:
+    id: area-menu-summary
+- inputText: 'Boarding passes, hotel bookings and itineraries'
+- tapOn:
+    id: area-menu-close
+- assertNotVisible:
+    id: area-menu
+- longPressOn:
+    id: area-travel
+- assertVisible: 'Boarding passes, hotel bookings and itineraries'
+- tapOn:
+    id: area-menu-close
+- assertNotVisible:
+    id: area-menu
+
+# Scribe reads that line when it files a save: a picture whose context matches it lands in Travel.
+# By itself this list goes to Fun, with a reminder to buy groceries (flow 09).
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-grocery
+- tapOn:
+    id: compose-context
+- inputText: 'hotel bookings and boarding passes'
+- tapOn:
+    id: compose-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Travel'
+    timeout: 10000
+# The reminder that fits a night in is not suggested for travel papers.
+- assertNotVisible:
+    id: review-reminder
+- tapOn:
+    id: review-done
+- tapOn:
+    id: area-travel
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 20000

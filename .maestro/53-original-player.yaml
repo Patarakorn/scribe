@@ -20,7 +20,7 @@ tags:
 - tapOn:
     id: save-${ID_ITEM_HARNESS}
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
     id: headline
 
@@ -56,7 +56,7 @@ tags:
     id: save-${ID_ITEM_WORKOUT}
 # Since M8 the workout opens as its follow-along; the video is in its article.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - scrollUntilVisible:
     element:
       id: original-play

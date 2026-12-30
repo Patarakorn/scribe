@@ -36,6 +36,13 @@ export function rewriteJob(jobId: string, itemId: string, userId: string): Rewri
   return { v: JOB_VERSION, kind: 'rewrite', job_id: jobId, item_id: itemId, user_id: userId };
 }
 
+export type ReindexJob = { v: typeof JOB_VERSION; kind: 'reindex'; job_id: string; item_id: string; user_id: string };
+
+/** Chunks one save again after its words were edited, so Ask finds the new ones. */
+export function reindexJob(jobId: string, itemId: string, userId: string): ReindexJob {
+  return { v: JOB_VERSION, kind: 'reindex', job_id: jobId, item_id: itemId, user_id: userId };
+}
+
 export type SegmentJob = { v: typeof JOB_VERSION; kind: 'segment'; job_id: string; item_id: string; user_id: string; ord: number };
 
 /** Transcribes one segment of a recording that is still being made. */

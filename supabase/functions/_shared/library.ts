@@ -78,7 +78,7 @@ export async function readSaves(user: Pick<Rest, 'select'>, ids: readonly string
   const [items, links, places, actionables] = await Promise.all([
     user.select(`items?id=${list(ids)}&status=eq.ready&deleted_at=is.null&select=${columns}`),
     user.select(`item_areas?item_id=${list(ids)}&select=item_id,area_id`),
-    user.select(`places?item_id=${list(ids)}&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
+    user.select(`places?item_id=${list(ids)}&removed_at=is.null&select=id,item_id,ord,name,neighborhood,note,lat,lng,geocode_status&order=ord.asc`),
     user.select(`actionables?item_id=${list(ids)}&select=id,item_id,ord,text,done&order=ord.asc`),
   ]);
   return items.rows.map((item) => {

@@ -1,0 +1,86 @@
+appId: com.percemato.scribe
+name: 100-save-bar-tabs
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+
+# A save with one view has no tabs, only the three buttons.
+- tapOn:
+    id: area-fun
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_SUNSET}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_SUNSET}
+- assertVisible:
+    id: media-view
+- assertVisible:
+    id: glass-bar
+- assertNotVisible:
+    id: view-tabs
+- assertVisible:
+    id: share-button
+- assertVisible:
+    id: ask-about-this
+- assertVisible:
+    id: more-button
+- tapOn:
+    id: save-back
+- tapOn:
+    id: area-back
+
+# A save with several views has a tab for each on its bar, then Share, Ask and "…". No title in the bar.
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+- tapOn:
+    id: area-building
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_HARNESS}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_HARNESS}
+- assertVisible:
+    id: transcript-view
+- assertVisible:
+    id: view-tabs
+- assertVisible:
+    id: view-tab-transcript
+- assertVisible:
+    id: view-tab-article
+- assertVisible:
+    id: share-button
+- assertVisible:
+    id: ask-about-this
+- assertVisible:
+    id: more-button
+
+# A tab shows the save that way for this visit.
+- tapOn:
+    id: view-tab-article
+- assertVisible:
+    id: article-view
+- assertVisible: 'A 14-minute talk, as timestamped notes.'
+- tapOn:
+    id: view-tab-transcript
+- assertVisible:
+    id: transcript-view
+
+# It writes nothing: left on the article, the save still opens on its transcript.
+- tapOn:
+    id: view-tab-article
+- assertVisible:
+    id: article-view
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-${ID_ITEM_HARNESS}
+- assertVisible:
+    id: transcript-view

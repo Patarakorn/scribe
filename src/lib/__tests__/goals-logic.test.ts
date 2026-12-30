@@ -3,7 +3,7 @@
 import type { ReminderRow } from '@scribe/shared/reminders';
 import { describe, expect, it } from 'vitest';
 
-import { addLine, cleanLine, editLine, goalCount, goalReminders, goalSaves, goalSubline, putLine, removeLine, type MemoryLine } from '@/lib/goals-logic';
+import { addLine, cleanLine, dragTarget, editLine, goalCount, goalReminders, goalSaves, goalSubline, moveLine, putLine, removeLine, setLineEmoji, sortWrites, type MemoryLine } from '@/lib/goals-logic';
 import { EMPTY_LIBRARY, type ItemRow, type Library } from '@/lib/library-logic';
 
 const item = (id: string, over: Partial<ItemRow> = {}): ItemRow => ({
@@ -124,5 +124,61 @@ describe('the lines on Profile', () => {
     // Undo after something else was added still puts it first.
     expect(undo([...fewer, { id: 'c', emoji: '📝', text: 'New' }]).map((line) => line.id)).toEqual(['a', 'b', 'c']);
     expect(removeLine(lines, 'nope').lines).toEqual(lines);
+  });
+});
+
+// M12: goals are put in the person's own order by dragging, and the emoji of a goal or a fact can be changed.
+describe('the order of the goals', () => {
+  const goals: MemoryLine[] = [
+    { id: 'a', emoji: '🎯', text: 'Land a product role', sort: 0 },
+    { id: 'b', emoji: '🗼', text: 'Tokyo in January', sort: 1 },
+    { id: 'c', emoji: '🏋️', text: 'Bench 100 kg', sort: 2 },
+    { id: 'd', emoji: '🤖', text: 'Ship the agent', sort: 3 },
+  ];
+  const order = (lines: readonly MemoryLine[]) => lines.map((line) => line.id).join('');
+
+  it('moves a goal to a place and numbers the list from 0 again', () => {
+    const moved = moveLine(goals, 'd', 1);
+    expect(order(moved)).toBe('adbc');
+    expect(moved.map((line) => line.sort)).toEqual([0, 1, 2, 3]);
+    expect(order(moveLine(goals, 'a', 3))).toBe('bcda');
+  });
+
+  it('stays inside the list, and leaves it alone for a goal that is not there or does not move', () => {
+    expect(order(moveLine(goals, 'b', 99))).toBe('acdb');
+    expect(order(moveLine(goals, 'b', -4))).toBe('bacd');
+    expect(order(moveLine(goals, 'zz', 0))).toBe('abcd');
+    expect(order(moveLine(goals, 'c', 2))).toBe('abcd');
+  });
+
+  it('writes only the goals whose number changed', () => {
+    expect(sortWrites(goals, moveLine(goals, 'd', 2))).toEqual([{ id: 'd', sort: 2 }, { id: 'c', sort: 3 }]);
+    expect(sortWrites(goals, moveLine(goals, 'c', 2))).toEqual([]);
+  });
+
+  it('numbers every goal the first time, when they all still have the same number', () => {
+    const fresh = goals.map((line) => ({ ...line, sort: 0 }));
+    const moved = moveLine(fresh, 'b', 0);
+    expect(order(moved)).toBe('bacd');
+    // "b" is first and already 0; the other three each need their place written.
+    expect(sortWrites(fresh, moved)).toEqual([{ id: 'a', sort: 1 }, { id: 'c', sort: 2 }, { id: 'd', sort: 3 }]);
+    // A list read before the order was kept (no number at all) is written in full.
+    const bare = goals.map(({ sort: _sort, ...line }) => line);
+    expect(sortWrites(bare, moveLine(bare, 'd', 0))).toHaveLength(4);
+  });
+
+  it('turns how far a row was dragged into the place it lands', () => {
+    // Rows are 50 pt tall: half a row or more counts as the next place.
+    expect(dragTarget(1, 0, 50, 4)).toBe(1);
+    expect(dragTarget(1, 24, 50, 4)).toBe(1);
+    expect(dragTarget(1, 26, 50, 4)).toBe(2);
+    expect(dragTarget(1, -60, 50, 4)).toBe(0);
+    expect(dragTarget(1, 400, 50, 4)).toBe(3);
+    expect(dragTarget(2, -400, 50, 4)).toBe(0);
+  });
+
+  it('changes the emoji of one line', () => {
+    expect(setLineEmoji(goals, 'b', '✈️')[1]).toEqual({ id: 'b', emoji: '✈️', text: 'Tokyo in January', sort: 1 });
+    expect(setLineEmoji(goals, 'zz', '✈️')).toEqual(goals);
   });
 });

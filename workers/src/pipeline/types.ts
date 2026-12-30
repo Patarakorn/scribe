@@ -1,7 +1,9 @@
 // What the pipeline needs from the outside world, as small interfaces: a database, a model
 // and a clock. The deployed function gets the real ones; tests and local runs swap them.
+import type { AreaSummaryInput } from '@scribe/shared/area-summary';
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
+import type { KnownPlace } from '@scribe/shared/places';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
 
@@ -55,6 +57,8 @@ export type UnderstandCall = {
   type: ItemType;
   rawText: string;
   contextNote: string | null;
+  /** The names of the Areas the person moved the save to, away from where Scribe first filed it (M13). */
+  filed?: readonly string[];
   areas: readonly AreaRef[];
   goals: readonly PromptGoal[];
   today: string;
@@ -77,6 +81,8 @@ export type UnderstandCall = {
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. */
   deckPages?: number | null;
+  /** The places the person already has, in the order the model is shown them (p1, p2). */
+  places?: readonly KnownPlace[];
 };
 
 /** One batch of a deck's slides: the words the file holds on each and its picture, as a JPEG. */
@@ -123,6 +129,8 @@ export type Ai = {
   matchGoal(input: GoalMatchInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Notes for one batch of a deck's slides. The answer is checked by normalizeDeckNotes. */
   deckNotes(input: DeckNotesCall): Promise<{ raw: unknown; usage: Usage }>;
+  /** What an Area holds, written again after a save lands in it (M13). The answer is checked by normalizeAreaSummary. */
+  summarizeArea(input: AreaSummaryInput): Promise<{ raw: unknown; usage: Usage }>;
   /** Paints `count` wide JPEG pictures from one prompt. */
   paint(input: { prompt: string; count: number }): Promise<{ images: Uint8Array[]; usage: Usage }>;
 };

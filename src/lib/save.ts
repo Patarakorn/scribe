@@ -1,11 +1,13 @@
-import type { RewriteResponse } from '@scribe/shared/capture';
+import type { EditResponse, RewriteResponse } from '@scribe/shared/capture';
+import { editsFit, type TextEdits } from '@scribe/shared/edits';
 import { dayBefore } from '@scribe/shared/reminder-labels';
 import type { EventData } from '@scribe/shared/understand';
 import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
-import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
+import { contextKept, headlineBack, withEdits, wordsBack, type ContextOutcome } from '@/lib/edit-logic';
+import { changeLibrary, fileItem, onMoved, readLibrary, refetchLibrary, removeSaves, saveContext, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
 import { deleteAudioFiles } from '@/lib/profile';
@@ -33,10 +35,10 @@ import { supabase } from '@/lib/supabase';
 // A change shows at once and goes back if the server refuses it.
 
 const SAVE_COLUMNS =
-  'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
+  'id,type,status,title,title_edited,text_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
 const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
-const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds';
+const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds,merge_id,user_edited';
 
 type SegmentRow = { ord: number; t_start_seconds: number | null; t_end_seconds: number | null; overlap_seconds: number | null; audio_path: string | null };
 
@@ -60,7 +62,8 @@ async function fetchSave(itemId: string): Promise<SaveDetail | null> {
     supabase.from('items').select(SAVE_COLUMNS).eq('id', itemId).is('deleted_at', null).maybeSingle(),
     supabase.from('actionables').select(ACTIONABLE_COLUMNS).eq('item_id', itemId).order('ord'),
     supabase.from('reminders').select(REMINDER_COLUMNS).eq('source_item_id', itemId).is('deleted_at', null),
-    supabase.from('places').select(PLACE_COLUMNS).eq('item_id', itemId).order('ord'),
+    // A place the person took off the map is not part of the save's map or its count (M11).
+    supabase.from('places').select(PLACE_COLUMNS).eq('item_id', itemId).is('removed_at', null).order('ord'),
   ]);
   if (item.error) throw item.error;
   if (actionables.error) throw actionables.error;
@@ -88,8 +91,12 @@ function change(itemId: string, next: (detail: SaveDetail) => SaveDetail): SaveD
 type Answer = { error: unknown };
 const fine = (...answers: Answer[]) => answers.every((answer) => !answer.error);
 
-/** Shows a change, sends it, and puts the old value back if it was refused. */
-async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail, send: () => PromiseLike<boolean>): Promise<boolean> {
+/**
+ * Shows a change, sends it, and puts the old value back if it was refused. `back` puts back only
+ * what this change touched, for a write that runs beside another one: the whole save as it was
+ * would take the other write's result off the screen with it.
+ */
+async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail, send: () => PromiseLike<boolean>, back?: (now: SaveDetail, before: SaveDetail) => SaveDetail): Promise<boolean> {
   const before = change(itemId, next);
   if (!before) return false;
   let ok = false;
@@ -98,7 +105,10 @@ async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail,
   } catch {
     ok = false;
   }
-  if (!ok) queryClient.setQueryData(saveKey(itemId), before);
+  if (!ok) {
+    if (back) change(itemId, (now) => back(now, before));
+    else queryClient.setQueryData(saveKey(itemId), before);
+  }
   return ok;
 }
 
@@ -181,8 +191,12 @@ export async function saveHeadline(userId: string, itemId: string, title: string
     const row = now.items.find((item) => item.id === itemId);
     return row ? putItem(now, { ...row, title: clean }) : now;
   });
-  const ok = await attempt(itemId, withItem({ title: clean, title_edited: true }), async () =>
-    fine(await supabase.from('items').update({ title: clean, title_edited: true }).eq('id', itemId)),
+  // Done may send the words beside this (saveEdits): a refused headline goes back alone.
+  const ok = await attempt(
+    itemId,
+    withItem({ title: clean, title_edited: true }),
+    async () => fine(await supabase.from('items').update({ title: clean, title_edited: true }).eq('id', itemId)),
+    headlineBack,
   );
   if (!ok) {
     const row = library.items.find((item) => item.id === itemId);
@@ -193,17 +207,69 @@ export async function saveHeadline(userId: string, itemId: string, title: string
 
 /**
  * Saves a changed context note and has the article written again around it. The save shows
- * "Rewriting…" until the new article lands, which the live feed reports.
+ * "Rewriting…" until the new article lands, which the live feed reports. The note goes the one way
+ * every note does (`saveContext`); what is added here is the opened save showing it at once.
+ * A save that is already being written again takes no note: nothing is sent, or the server says
+ * so, and the answer is `busy`, never a note shown as saved.
  */
-export async function rewriteContext(itemId: string, note: string): Promise<boolean> {
+export async function rewriteContext(itemId: string, note: string): Promise<ContextOutcome> {
   const clean = note.trim();
-  return attempt(itemId, withItem({ context_note: clean || null, rewriting: true }), async () => {
-    const sent = await callCapture<RewriteResponse>({ action: 'rewrite', id: itemId, note: clean });
-    if (!sent.ok) return false;
+  // The screen does not offer the change then (`canStartRewrite`); this is for a tap that got in first.
+  if (read(itemId)?.item.rewriting) return 'busy';
+  let outcome: ContextOutcome = 'failed';
+  await attempt(itemId, withItem({ context_note: clean || null, rewriting: true }), async () => {
+    outcome = await saveContext(itemId, clean);
     // A save that is still being read takes the note with it; nothing is written twice.
-    if (sent.data.status === 'saved') change(itemId, withItem({ rewriting: false }));
-    return true;
+    if (outcome === 'saved') change(itemId, withItem({ rewriting: false }));
+    return contextKept(outcome);
   });
+  // Being written again, which this phone had not heard yet: read the save, so the screen shows that and the note it has.
+  if ((outcome as ContextOutcome) === 'busy') void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+  return outcome;
+}
+
+/**
+ * Edit mode's Done (M12): the words the person changed are stored and chunked again, so Ask
+ * finds them. The server applies the edit with the same code that shows it here at once. A
+ * changed summary line or article is the person's from then on, through later rewrites.
+ * Each part carries the words it was typed over; if the save holds other words there by now,
+ * here or on the server, nothing is stored, and the save is read again so the screen shows why.
+ */
+export async function saveEdits(userId: string, itemId: string, edits: TextEdits): Promise<boolean> {
+  const before = read(itemId);
+  if (!before) return false;
+  if (!editsFit({ dek: before.item.dek, article: before.item.article, raw_text: before.item.raw_text }, edits)) return false;
+  const after = withEdits(before, edits);
+  if (after === before) return true;
+  // The summary line is also under the save's title in its Areas.
+  const dek = after.item.dek !== before.item.dek;
+  const row = dek ? readLibrary(userId).items.find((item) => item.id === itemId) : undefined;
+  if (row) changeLibrary(userId, (now) => putItem(now, { ...row, dek: after.item.dek }));
+  let changed = false;
+  // Done may send the headline beside this (saveHeadline): refused words go back alone.
+  const ok = await attempt(
+    itemId,
+    (detail) => withEdits(detail, edits),
+    async () => {
+      const sent = await callCapture<EditResponse>({ action: 'edit', id: itemId, edits });
+      changed = !sent.ok && sent.status === 409;
+      return sent.ok;
+    },
+    wordsBack,
+  );
+  if (!ok && row) changeLibrary(userId, (now) => putItem(now, row));
+  // Refused because the save is not what this phone thought it was: read it again.
+  if (changed) void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+  return ok;
+}
+
+/**
+ * "Rewrite from the original" (M12): the person's edits to the summary line and the article go, and
+ * Scribe writes them again. The edit mark is the worker's to take off, when the new article is
+ * stored: if the rewrite fails, the save and the offer to try again are as they were.
+ */
+export async function rewriteFromOriginal(itemId: string): Promise<boolean> {
+  return attempt(itemId, withItem({ rewriting: true }), async () => (await callCapture<RewriteResponse>({ action: 'rewrite_original', id: itemId })).ok);
 }
 
 /**
@@ -247,6 +313,12 @@ export async function setSaveAreas(userId: string, itemId: string, areaIds: read
   await supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
   return true;
 }
+
+// A moved save's suggested reminder is made again or dropped by the server (M13). A page that has the
+// save open reads it again, so it never offers a suggestion that is no longer there.
+onMoved((moved) => {
+  if (moved.suggestion === 'replaced' || moved.suggestion === 'dropped') void queryClient.invalidateQueries({ queryKey: saveKey(moved.id) });
+});
 
 // ---------------------------------------------------------------- delete
 

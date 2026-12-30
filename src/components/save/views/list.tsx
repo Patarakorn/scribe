@@ -3,9 +3,9 @@ import { Text, View } from 'react-native';
 
 import { Actionables } from '@/components/save/actionables';
 import { Kicker, saveSourceLine } from '@/components/save/article';
+import { Headline } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { PillButton } from '@/components/save/parts';
-import { serif } from '@/lib/fonts';
 import type { AreaRow } from '@/lib/library-logic';
 import type { SaveDetail } from '@/lib/save-logic';
 import { useTheme } from '@/providers/theme';
@@ -20,9 +20,7 @@ export function ListView({ detail, areas }: { detail: SaveDetail; areas: readonl
     <View testID="list-view">
       <Kicker detail={detail} areas={areas} />
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 10, marginBottom: 8 }}>
-        <Text accessibilityRole="header" style={{ flex: 1, fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1 }}>
-          {detail.item.title}
-        </Text>
+        <Headline title={detail.item.title} style={{ flex: 1 }} />
         <View style={{ marginTop: 2 }}>
           <PillButton label={editing ? 'Done' : 'Edit'} tone="surface" onPress={() => setEditing((on) => !on)} testID="list-edit-toggle" />
         </View>

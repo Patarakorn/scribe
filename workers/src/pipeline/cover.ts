@@ -63,7 +63,8 @@ async function today(userId: string, deps: PipelineDeps): Promise<string> {
 
 export async function firstCovers(job: Job, deps: PipelineDeps): Promise<{ painted: number }> {
   const item = await loadItem(job, deps);
-  if (!item) return { painted: 0 };
+  // A page of a guide is not in its Area as a save (M13): the guide gets the Area its cover.
+  if (!item || item.hidden_in_areas === true) return { painted: 0 };
   const links = await deps.db.select<{ area_id: string }>('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id' });
   if (links.length === 0) return { painted: 0 };
   const areas = await deps.db.select<Area>('areas', { id: links.map((link) => link.area_id), user_id: job.user_id, deleted_at: null, cover_path: null }, { columns: AREA_COLUMNS });

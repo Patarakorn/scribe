@@ -12,7 +12,8 @@ tags:
 # A flyer opens as an event card.
 - assertVisible:
     id: event-card
-- assertVisible: 'Winter concert'
+# Since M12 the card is headed by the save's own title, which can be pressed to change it.
+- assertVisible: 'Winter concert at Sanders Theatre'
 - assertVisible: 'Sat, Jan 16 · 8:00 PM'
 - assertVisible: 'Sanders Theatre'
 - assertVisible: 'Students \$10 · General \$25'

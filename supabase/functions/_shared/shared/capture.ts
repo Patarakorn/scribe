@@ -2,6 +2,7 @@
 // The contract between the app and the `capture` Edge Function.
 import { z } from 'zod';
 
+import { TextEdits } from './edits.ts';
 import { CAPTURE_TYPES, isLinkType } from './items.ts';
 import { LINK_TYPES, MAX_URL_CHARS, parseLink } from './links.ts';
 import { FACT_MAX, type FactOffer } from './memory.ts';
@@ -33,12 +34,19 @@ const Create = z
     captured_at: z.iso.datetime(),
     timezone: z.string().min(1).max(64),
     type: z.enum(CAPTURE_TYPES),
+    /** A note's or a chat's own words. With a link or a file it is the person's note about the save (M13). */
     text: z.string().max(MAX_TEXT_CHARS).optional(),
     /** A pasted or shared link. The server decides the type from the address; `text`, when sent with it, is the person's note about it. */
     url: z.string().max(MAX_URL_CHARS).optional(),
     original: Original.optional(),
     triage_image: z.string().max(MAX_TRIAGE_IMAGE_CHARS).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
     batch_id: z.uuid().optional(),
+    /**
+     * Photos saved together (M13): the context they share. Triage reads it with each photo; it is
+     * kept on the one save they become (`combine`), not on the photo. A photo sent with it stays
+     * out of its Area and is suggested no reminder, since it is a page of that save.
+     */
+    context: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional(),
     /** Areas the person already picked (an offline capture). Triage then only looks for a reminder. */
     area_ids: z.array(z.uuid()).max(5).optional(),
   })
@@ -50,6 +58,7 @@ const Create = z
       return;
     }
     const text = value.type === 'note' || value.type === 'chat';
+    if (value.context !== undefined && (text || !value.batch_id)) context.addIssue({ code: 'custom', path: ['context'], message: 'a shared context goes with a file of a batch' });
     if (text) {
       if (!value.text || value.text.trim().length === 0) context.addIssue({ code: 'custom', path: ['text'], message: 'text is required' });
       return;
@@ -58,6 +67,7 @@ const Create = z
       context.addIssue({ code: 'custom', path: ['original'], message: 'file details are required' });
       return;
     }
+    if ((value.text?.length ?? 0) > MAX_CONTEXT_NOTE_CHARS) context.addIssue({ code: 'custom', path: ['text'], message: 'a note about a file is a context note' });
     const wanted = value.type === 'document' ? 'application/pdf' : 'image/jpeg';
     if (value.original.mime !== wanted) context.addIssue({ code: 'custom', path: ['original', 'mime'], message: `must be ${wanted}` });
     if (value.type !== 'document' && (!value.original.width || !value.original.height)) {
@@ -71,8 +81,16 @@ const Retry = z.object({ action: z.literal('retry'), id: z.uuid() });
 const Warm = z.object({ action: z.literal('warm') });
 
 
-/** Saves the context note of a save that has been read and writes its article again. An empty note clears it. */
+/**
+ * Saves the context note of a save and, when it has been read, writes its article again. An empty
+ * note clears it. A save that is already being written again takes no other note: the answer is
+ * 409 `busy` and nothing is stored (the same note sent twice is answered `rewriting`).
+ */
 const Rewrite = z.object({ action: z.literal('rewrite'), id: z.uuid(), note: z.string().max(MAX_CONTEXT_NOTE_CHARS) });
+/** The words of a ready save, changed by the person (M12). Only the parts that changed are sent. */
+const Edit = z.object({ action: z.literal('edit'), id: z.uuid(), edits: TextEdits });
+/** "Rewrite from the original": drops the person's edits to the words and writes the save again. */
+const RewriteOriginal = z.object({ action: z.literal('rewrite_original'), id: z.uuid() });
 /** Regenerate cover: paints new pictures for one Area. */
 const Cover = z.object({ action: z.literal('cover'), area_id: z.uuid() });
 /** After Delete Area: files the saves it left with no Area. `item_ids` are the saves that were in it. */
@@ -148,6 +166,48 @@ const Relation = z
     if (value.kind === 'linked' && !value.other_id) context.addIssue({ code: 'custom', path: ['other_id'], message: 'a link names both saves' });
   });
 
+/** The most saves one guide is made from at once: what the photo picker allows. */
+export const MAX_COMBINE_ITEMS = 20;
+/**
+ * Saves the person put together themselves (M13), as opposed to an offer accepted (`relation`).
+ *   * No `into`: the saves in `item_ids` become one guide, whose id is `id` (made on the phone,
+ *     so sending it twice makes one guide). `note` is the context they share.
+ *   * `into` an ordinary save: a new guide, `id`, over that save and `item_ids`.
+ *   * `into` a guide: `item_ids` join it and it is written again; `id` is not used.
+ */
+const Combine = z
+  .object({
+    action: z.literal('combine'),
+    id: z.uuid(),
+    item_ids: z.array(z.uuid()).min(1).max(MAX_COMBINE_ITEMS),
+    into: z.uuid().optional(),
+    note: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional(),
+  })
+  .superRefine((value, context) => {
+    if (new Set(value.item_ids).size !== value.item_ids.length) context.addIssue({ code: 'custom', path: ['item_ids'], message: 'a save is named once' });
+    if (value.item_ids.includes(value.id)) context.addIssue({ code: 'custom', path: ['id'], message: 'a guide is not its own source' });
+    if (value.into !== undefined && (value.item_ids.includes(value.into) || value.into === value.id)) context.addIssue({ code: 'custom', path: ['into'], message: 'the save added to is not one of the saves added' });
+  });
+
+/**
+ * Photos saved as one that will not become one after all (M13): the server refused to combine
+ * them, so each is a save of its own again, shown in its Areas, with the context they shared
+ * above its own note. Only saves that are still hidden and inside no guide are touched, so
+ * sending it for photos that were combined after all, or twice, changes nothing.
+ */
+const Apart = z
+  .object({ action: z.literal('apart'), item_ids: z.array(z.uuid()).min(1).max(MAX_COMBINE_ITEMS), note: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional() })
+  .superRefine((value, context) => {
+    if (new Set(value.item_ids).size !== value.item_ids.length) context.addIssue({ code: 'custom', path: ['item_ids'], message: 'a save is named once' });
+  });
+
+/**
+ * The person moved a save that was already filed (M13). `was_area_ids` is where it was: a
+ * reminder added from the save that only had those Areas takes the save's new ones, and a
+ * reminder still only suggested is dropped and made again.
+ */
+const Moved = z.object({ action: z.literal('moved'), id: z.uuid(), was_area_ids: z.array(z.uuid()).max(20) });
+
 /** A new fact or goal (PRD 11). The id is made on the phone; Scribe picks the emoji unless one is sent. */
 const Memory = z.object({
   action: z.literal('memory'),
@@ -183,10 +243,13 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction]);
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
+export type CaptureCombine = z.infer<typeof Combine>;
+export type CaptureMoved = z.infer<typeof Moved>;
+export type CaptureApart = z.infer<typeof Apart>;
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
 export type CaptureRecordStart = z.infer<typeof RecordStart>;
 export type CaptureRecordSegment = z.infer<typeof RecordSegment>;
@@ -213,12 +276,25 @@ export type RecordStartResponse = { id: string; status: 'recording'; duplicate?:
 export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' | 'failed'; duplicate?: true; limit?: true };
 export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
+/** `rewriting`: the note is stored and the save is being written again. `saved`: stored for a save still being read, which reads it then. */
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
+/** `saved`: the words are stored and being chunked again. `unchanged`: the edit changed nothing. */
+export type EditResponse = { id: string; status: 'saved' | 'unchanged' };
 export type CoverResponse = { area_id: string; status: 'painting' };
 export type RelationResponse =
   | { kind: 'combined'; status: 'combining'; guide_id: string }
   | { kind: 'linked'; status: 'linked' }
   | { kind: 'combined' | 'linked'; status: 'undone' };
+/**
+ * `combining`: a guide was started, and `id` is the guide. `single`: only one of the saves named
+ * is there, so it stays a save of its own, and `id` is that save. `added`: the saves joined the
+ * guide named in `into`. Shaped like a capture's answer, so the review card can show it.
+ */
+export type CombineResponse = CaptureResponse & { combined: 'combining' | 'single' | 'added'; guide_id: string | null };
+/** The photos that are saves of their own again. One that was combined after all, or was never hidden, is not among them. */
+export type ApartResponse = { released: string[] };
+/** `suggestion`: what became of a reminder that was still only suggested. `followed`: how many added reminders took the save's new Areas. */
+export type MovedResponse = { id: string; followed: number; suggestion: 'none' | 'kept' | 'replaced' | 'dropped'; reminder: CaptureReminder | null };
 export type MemoryResponse = { id: string; emoji: string; text: string };
 export type TagReminderResponse = { id: string; goal_id: string | null };
 export type CorrectionResponse = { offer: FactOffer | null };

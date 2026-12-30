@@ -420,7 +420,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
 
   async function nearestBeyond() {
     if (!location) return [];
-    const placed = await user.select('places?lat=not.is.null&lng=not.is.null&select=id,item_id,name,neighborhood,address,lat,lng&limit=500');
+    const placed = await user.select('places?lat=not.is.null&lng=not.is.null&removed_at=is.null&select=id,item_id,merge_id,name,neighborhood,address,lat,lng&limit=500');
     const measured = placed.rows
       .flatMap((row) => {
         const lat = number(row.lat);
@@ -429,8 +429,14 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
       })
       .sort((a, b) => a.distance_m - b.distance_m);
     const allowed = new Map((await saves(measured.map((entry) => String(entry.row.item_id)))).map((save) => [save.id, save]));
+    // A real place saved more than once is named once (M11).
+    const named = new Set<string>();
+    const once = (row: Record<string, unknown>) => {
+      const real = String(row.merge_id ?? row.id);
+      return named.has(real) ? false : Boolean(named.add(real));
+    };
     return measured
-      .filter((entry) => allowed.has(String(entry.row.item_id)))
+      .filter((entry) => allowed.has(String(entry.row.item_id)) && once(entry.row))
       .slice(0, NEAREST_BEYOND)
       .map(({ row, distance_m }) => ({
         item_id: row.item_id,

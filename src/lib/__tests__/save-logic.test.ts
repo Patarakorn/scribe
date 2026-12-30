@@ -34,6 +34,7 @@ const detail = (over: Partial<SaveDetail['item']> = {}, actionables: Actionable[
     status: 'ready',
     title: 'Hot pot night groceries',
     title_edited: false,
+    text_edited: false,
     dek: null,
     view: 'article',
     view_data: null,

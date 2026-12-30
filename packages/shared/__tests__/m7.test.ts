@@ -234,6 +234,6 @@ describe('a combined article', () => {
         { label: 'Note', path: null, bucket: null, item_id: id(2) },
       ],
     });
-    expect(article.pages[1]).toEqual({ label: 'Note', path: null, bucket: null, item_id: id(2) });
+    expect(article.pages[1]).toEqual({ label: 'Note', path: null, bucket: null, item_id: id(2), note: null });
   });
 });

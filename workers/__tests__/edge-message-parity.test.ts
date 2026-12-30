@@ -4,7 +4,7 @@
 import { executionName, JOB_VERSION, parseJobMessage } from '@scribe/shared/jobs';
 import { describe, expect, it } from 'vitest';
 
-import { accountJob, combineJob, coverJob, goalJob, ingestJob, JOB_VERSION as EDGE_JOB_VERSION, pingJob, rewriteJob } from '../../supabase/functions/_shared/job-message';
+import { accountJob, combineJob, coverJob, goalJob, ingestJob, JOB_VERSION as EDGE_JOB_VERSION, pingJob, reindexJob, rewriteJob } from '../../supabase/functions/_shared/job-message';
 
 const id = '0b8f6a52-6f0e-4c53-9d0c-6f1d5c1d2e3f';
 
@@ -42,6 +42,14 @@ describe('queue message built by the Edge Functions', () => {
     const rewrite = parseJobMessage(JSON.stringify(rewriteJob(id, item, user)));
     expect(rewrite).toEqual({ ok: true, message: { v: 1, kind: 'rewrite', job_id: id, item_id: item, user_id: user } });
     expect(rewrite.ok && executionName(rewrite.message)).toBe(`rewrite-${id}`);
+  });
+
+  it('builds the job that chunks an edited save again', () => {
+    const item = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+    const user = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const reindex = parseJobMessage(JSON.stringify(reindexJob(id, item, user)));
+    expect(reindex).toEqual({ ok: true, message: { v: 1, kind: 'reindex', job_id: id, item_id: item, user_id: user } });
+    expect(reindex.ok && executionName(reindex.message)).toBe(`reindex-${id}`);
   });
 
   it('builds combine and goal jobs the worker accepts', () => {

@@ -244,8 +244,11 @@ describe('context on the card (M10)', () => {
     expect(asksContext('chat')).toBe(false);
     expect(asksContext('recording')).toBe(false);
   });
-  it('is asked for what Scribe has to read: pictures, links and documents', () => {
-    for (const type of ['screenshot', 'photo', 'reel', 'video', 'article', 'document'] as const) expect(asksContext(type)).toBe(true);
+  it('is asked for a link, which has no compose sheet before it', () => {
+    for (const type of ['reel', 'video', 'article'] as const) expect(asksContext(type)).toBe(true);
+  });
+  it('is not asked again for a picture or a document: the compose sheet asked before the save (M13)', () => {
+    for (const type of ['screenshot', 'photo', 'document'] as const) expect(asksContext(type)).toBe(false);
   });
 });
 
