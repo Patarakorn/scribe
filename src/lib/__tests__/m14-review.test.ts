@@ -36,7 +36,7 @@ describe('what the server did with what was added', () => {
   });
 
   it('is nothing when the answer is that the save stayed as it was', () => {
-    expect(addResult(add(), answer({ combined: 'single', guide_id: null, added_ids: [], released_ids: [id(2)] }))).toEqual({ added: [], left: 1 });
+    expect(addResult(add(), answer({ combined: 'single', guide_id: null, added_ids: [], released_ids: [id(2)] }))).toEqual({ added: [], left: 2 });
     // Even if an answer of that kind named none.
     expect(addResult(add(), answer({ combined: 'single', guide_id: null }))).toEqual({ added: [], left: 0 });
   });
@@ -46,7 +46,13 @@ describe('what the server did with what was added', () => {
   });
 
   it('never counts something that was not asked for', () => {
-    expect(addResult(add(), answer({ added_ids: [id(2), id(77)] }))).toEqual({ added: [id(2)], left: 0 });
+    expect(addResult(add(), answer({ added_ids: [id(2), id(77)] }))).toEqual({ added: [id(2)], left: 1 });
+  });
+
+  it('counts as left out what the answer does not name as added, given back by this request or before it', () => {
+    // A thing that could not be read was shown again when its read failed: the request that adds it gives nothing back.
+    expect(addResult(add(), answer({ added_ids: [id(2)], released_ids: [] }))).toEqual({ added: [id(2)], left: 1 });
+    expect(addResult(add(), answer({ combined: 'single', guide_id: null, added_ids: [], released_ids: [] }))).toEqual({ added: [], left: 2 });
   });
 });
 

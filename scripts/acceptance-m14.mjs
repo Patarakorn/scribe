@@ -20,6 +20,17 @@
 //     the expected ones; against the real models only the shape is checked, because the stored
 //     clip is not a lecture on these slides (that check is Perce's, in docs/verify/m14.md).
 //
+//   * nothing stays hidden or locked with no way out (after M14's first review): what is left out
+//     of an add is given back and the answer says so; two adds to one save at the same moment
+//     both land; a save deleted while it was being written and brought back (Undo) is not left
+//     "being written"; what was attached to a recording that is removed by itself is given back;
+//     and, on the local stack, the daily sweeper shows again what is hidden behind nothing, and
+//     leaves a real page of a save alone. Two parts of this run on the local stack only: the one
+//     that needs a save that cannot be read (only the stand-in fails on purpose), and the sweeper
+//     (one pass of scripts/worker-local.mjs --sweep, after the rows are made to look an hour old
+//     with the local stack's own server key; the pass sweeps everything on that stack, as
+//     acceptance-m6's does).
+//
 //   node scripts/acceptance-m14.mjs --local     the local stack and the stand-in model
 //   node scripts/acceptance-m14.mjs             the hosted project and the real models
 //
@@ -28,7 +39,7 @@
 // What a model decides is checked three times: run it three times in a row. The stored clip in
 // fixtures/m6 is the audio either way: what is checked about a recording here is its shape, not
 // its words.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,9 +66,10 @@ function envFile(name) {
   );
 }
 
-let url, key, email, password, other;
+let url, key, email, password, other, secret;
 if (local) {
-  ({ url, publishableKey: key } = localStack());
+  // The server key is used on the local stack only, and only to make a row look an hour old for the sweeper.
+  ({ url, publishableKey: key, secretKey: secret } = localStack());
   assertLocal(url);
   const { users } = JSON.parse(readFileSync(root + 'supabase/local/test-users.json', 'utf8'));
   ({ email, password } = users.find((user) => user.key === 'owner'));
@@ -535,6 +547,172 @@ try {
   check(redoneRow?.type === 'recording' && (redoneRow?.view_data?.attached ?? []).length === 2, 'it still lists what was added to it');
   check(wellFormed(redoneRow), `and its slides fit the transcript it has now (${spansShown(redoneRow)})`);
   check((await itemRow(deck.id))?.hidden_in_areas === true, 'the slides are still shown only through the lecture');
+
+  // ---------------------------------------------------------------- 8. nothing stays hidden or locked
+  console.log('\n8. Nothing stays hidden or locked with no way out (after the first review)');
+  const shownAgain = async (id) => {
+    const row = await itemRow(id);
+    const listedOn = await rest(`item_relations?select=parent_item_id&child_item_id=eq.${id}&kind=eq.combined&in_guide=is.true`);
+    return { row, listed: listedOn.length, areas: (await areasOf(id)).length };
+  };
+  const own = (state) => state.row?.hidden_in_areas === false && state.row.deleted_at === null && state.listed === 0;
+  const jobsOf = (id, stage) => rest(`job_log?select=status,error,created_at&item_id=eq.${id}&stage=eq.${stage}&order=created_at.desc`);
+
+  console.log('\n   Something that could not be read among the things added');
+  if (!local) {
+    note('skipped on the hosted project: only the stand-in model can be made to fail on purpose');
+  } else {
+    const host = await startRecording('Acceptance: a recording for the review');
+    const hostStop = await finishRecording(host.id, 'Acceptance: a recording for the review');
+    const hostRow = await settled(host.id);
+    check(hostStop.status === 200 && hostRow?.status === 'ready', `a recording is made and read (${hostRow?.status})`);
+    // The stand-in fails any note that says "unreadable".
+    const [fine, bad] = await Promise.all([saveNote('A fine note about the quiz on Friday.', { joins: host.id }), saveNote('An unreadable scribble.', { joins: host.id })]);
+    const [fineRow, badRow] = await Promise.all([settled(fine.id), settled(bad.id)]);
+    check(fineRow?.status === 'ready' && badRow?.status === 'failed', `two notes are sent to join it; one is read and one could not be (${fineRow?.status}, ${badRow?.status})`);
+    check((await itemRow(bad.id))?.hidden_in_areas === false, 'the one that could not be read is not hidden any more: it is where "Try again" is');
+    const both = await addTo(host.id, [fine.id, bad.id]);
+    check(both.status === 200 && both.body.combined === 'added', `the recording is asked to take both (${both.status} ${both.body.combined ?? both.body.error ?? ''})`);
+    check(same(both.body.added_ids ?? [], [fine.id]), `the answer names the one it added, and only that one: the phone says "Added 1 of 2" (added ${(both.body.added_ids ?? []).length})`);
+    const hostAfter = await until(() => itemRow(host.id), (row) => row?.rewriting === false && (row?.view_data?.attached ?? []).length === 1);
+    check(same((hostAfter?.view_data?.attached ?? []).map((entry) => entry.item_id), [fine.id]), 'the recording shows the one it took');
+    check(own(await shownAgain(bad.id)), 'the one left out is a save of its own, listed on nothing');
+    const lone = await saveShot(LIST);
+    await settled(lone.id);
+    const badAlone = await saveNote('Another unreadable scribble.', { joins: lone.id });
+    await settled(badAlone.id);
+    const none = await addTo(lone.id, [badAlone.id]);
+    check(none.status === 200 && none.body.combined === 'single' && Array.isArray(none.body.added_ids) && none.body.added_ids.length === 0, `added to a photo by itself, nothing is added and the answer says so (${none.status} ${none.body.combined ?? none.body.error ?? ''}, added ${(none.body.added_ids ?? []).length})`);
+    check(own(await shownAgain(badAlone.id)) && (await pagesOf(lone.id)).length === 0, 'the photo is as it was, and the note is a save of its own');
+  }
+
+  console.log('\n   Two things added to one save at the same moment');
+  const target = await saveShot(LIST);
+  const targetRow = await settled(target.id);
+  check(targetRow?.status === 'ready', `a photo is saved and read (${targetRow?.status})`);
+  const [firstNote, secondNote] = await Promise.all([saveNote('The first thing added at once.', { joins: target.id }), saveNote('The second thing added at once.', { joins: target.id })]);
+  await Promise.all([settled(firstNote.id), settled(secondNote.id)]);
+  const pair = await Promise.all([addTo(target.id, [firstNote.id]), addTo(target.id, [secondNote.id])]);
+  check(pair.every((answer) => answer.status === 200), `both requests are answered in the end, the second after being told to ask again (${pair.map((answer) => `${answer.status} ${answer.body.combined ?? answer.body.error ?? ''}`).join('; ')})`);
+  const pairGuide = pair.find((answer) => answer.body.combined === 'combining')?.body.guide_id ?? pair[0].body.guide_id;
+  const pairRow = await until(() => itemRow(pairGuide), (row) => row?.status === 'ready' && row.rewriting === false && pageIds(row).length === 3);
+  check(pair.every((answer) => answer.body.guide_id === pairGuide) && same(pageIds(pairRow), [target.id, firstNote.id, secondNote.id]), `and both are pages of the one new save (${pageIds(pairRow).length} pages)`);
+  const pairPages = await Promise.all([firstNote.id, secondNote.id].map(itemRow));
+  check(pairPages.every((row) => row?.hidden_in_areas === true), 'neither is left as a save of its own');
+
+  console.log('\n   A save deleted while it was being written, then brought back');
+  const lateNote = await saveNote('Added a moment before the save was deleted.', { joins: pairGuide });
+  await settled(lateNote.id);
+  const lateAdd = await addTo(pairGuide, [lateNote.id]);
+  check(lateAdd.status === 200 && lateAdd.body.combined === 'added', `a note is added to the save (${lateAdd.status} ${lateAdd.body.combined ?? lateAdd.body.error ?? ''})`);
+  // What Delete in the save's menu does: the save and every page it lists, in one statement.
+  const withIt = [pairGuide, ...(await pagesOf(pairGuide)).map((row) => row.child_item_id)];
+  await rest(`items?id=in.(${withIt.join(',')})`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: now() }) });
+  // The job that was to write it finds it deleted, or had finished already: either way it ends.
+  const ended = await until(() => jobsOf(pairGuide, 'combine'), (rows) => rows[0]?.status === 'done' || rows[0]?.status === 'failed');
+  check(['done', 'failed'].includes(ended[0]?.status), `the job that was writing it ends (${ended[0]?.status}${ended[0]?.error ? `: ${ended[0].error}` : ''})`);
+  // Undo.
+  await rest(`items?id=in.(${withIt.join(',')})`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: null }) });
+  const cameBack = await until(() => itemRow(pairGuide), (row) => row?.rewriting === false);
+  check(cameBack?.deleted_at === null && cameBack.status === 'ready' && cameBack.rewriting === false, `brought back, the save is not left "being written" (${cameBack?.status}, rewriting ${cameBack?.rewriting})`);
+  const lateState = await shownAgain(lateNote.id);
+  const asPage = lateState.row?.hidden_in_areas === true && lateState.listed === 1 && pageIds(cameBack).includes(lateNote.id);
+  check(asPage || (own(lateState) && !pageIds(cameBack).includes(lateNote.id)), `and the note is either a page of it or a save of its own, never hidden behind nothing (${asPage ? 'a page' : `its own save, in ${lateState.areas} Area${lateState.areas === 1 ? '' : 's'}`})`);
+  if (!asPage) check(lateState.areas > 0, 'given back, it is filed where the save is');
+  const addAgain = await addTo(pairGuide, [(await saveNote('Added after the save came back.', { joins: pairGuide })).id]);
+  check(addAgain.status === 200 && addAgain.body.combined === 'added', `and the save can be added to again (${addAgain.status} ${addAgain.body.combined ?? addAgain.body.error ?? ''})`);
+  await rewritten(pairGuide);
+
+  console.log('\n   A save being rewritten, deleted, then brought back');
+  const plain = await saveNote('A note whose words will be written again: the trip to the coast is on Saturday.');
+  await settled(plain.id);
+  const asked = await capture({ action: 'rewrite', id: plain.id, note: 'It is the trip with the geography class.' });
+  await rest(`items?id=eq.${plain.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: now() }) });
+  const unlocked = await until(() => itemRow(plain.id), (row) => row?.rewriting === false);
+  await rest(`items?id=eq.${plain.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: null }) });
+  const rewriteJob = (await jobsOf(plain.id, 'rewrite'))[0];
+  const plainBack = await itemRow(plain.id);
+  // The job found it deleted and let go of it, or had written it already: either way it is not locked.
+  check(asked.status === 200 && unlocked?.rewriting === false && plainBack?.deleted_at === null && plainBack.rewriting === false, `the rewrite is asked for (${asked.status}); deleted meanwhile and brought back, the save is not left "being written" (the job ended ${rewriteJob?.status}${rewriteJob?.error ? `: ${rewriteJob.error}` : ''})`);
+
+  console.log('\n   A recording removed by itself, with something attached to it');
+  const undone = await startRecording('Acceptance: a recording that is undone');
+  const kept1 = await saveShot(POSTER, { joins: undone.id });
+  await settled(kept1.id);
+  const pinned1 = await addTo(undone.id, [kept1.id], { at_seconds: [2] });
+  const goneStop = await finishRecording(undone.id, 'Acceptance: a recording that is undone');
+  await until(() => itemRow(undone.id), (row) => (row?.status === 'ready' && row.rewriting === false && (row.view_data?.attached ?? []).length === 1) || row?.status === 'failed');
+  check(pinned1.status === 200 && goneStop.status === 200 && (await itemRow(kept1.id))?.hidden_in_areas === true, 'a photo is attached to a recording while it runs, and is out of its Area');
+  // Undo on the recording's card: the recording goes, and only the recording.
+  await rest(`items?id=eq.${undone.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: now() }) });
+  const givenBack = await capture({ action: 'apart', item_ids: [kept1.id] });
+  check(givenBack.status === 200 && same(givenBack.body.released ?? [], [kept1.id]), `asked to give the photo back, the server does: a page of a removed save is a page of nothing (${givenBack.status}, ${(givenBack.body.released ?? []).length} given back)`);
+  const freedState = await shownAgain(kept1.id);
+  check(own(freedState) && freedState.areas > 0, `the photo is a save of its own again, in an Area (${freedState.areas})`);
+
+  console.log('\n   "Transcribe again" asked while the recording is being written for another reason');
+  const busyRec = await startRecording('Acceptance: a busy recording');
+  await finishRecording(busyRec.id, 'Acceptance: a busy recording');
+  await settled(busyRec.id);
+  const busyNote = await saveNote('A note added just before Transcribe again.', { joins: busyRec.id });
+  await settled(busyNote.id);
+  const busyAdd = await addTo(busyRec.id, [busyNote.id]);
+  const whileBusy = await capture({ action: 'retranscribe', id: busyRec.id });
+  const redoJobs = await jobsOf(busyRec.id, 'retranscribe');
+  // Asked while the recording is being written, it says so. If the writing had already ended, it starts, and then there is a job.
+  check(busyAdd.status === 200 && ((whileBusy.status === 409 && whileBusy.body.error === 'busy' && redoJobs.length === 0) || (whileBusy.status === 200 && redoJobs.length === 1)), `it answers "busy" and starts nothing, or starts a job: never "transcribing" with no job behind it (${whileBusy.status} ${whileBusy.body.error ?? whileBusy.body.status ?? ''}, ${redoJobs.length} job${redoJobs.length === 1 ? '' : 's'})`);
+  await until(() => itemRow(busyRec.id), (row) => row?.rewriting === false && row?.status === 'ready' && (row?.view_data?.attached ?? []).length === 1);
+
+  console.log('\n   The daily sweeper, for what nothing on the phone remembers');
+  if (!local) {
+    note('skipped on the hosted project: the sweeper runs once a day there, and a save has to be an hour old (docs/verify/m14.md says how to see it)');
+  } else {
+    const service = { apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const hourAgo = new Date(Date.now() - 61 * 60_000).toISOString();
+    const age = async (ids, patch) => {
+      const response = await fetch(`${url}/rest/v1/items?id=in.(${ids.join(',')})&user_id=eq.${me.userId}`, { method: 'PATCH', headers: service, body: JSON.stringify(patch) });
+      if (!response.ok) throw new Error(`could not age the rows (${response.status})`);
+    };
+    // 1. Saved to be added to a save, and the request that adds it never came.
+    const never = await saveNote('Saved to be added, and then the app was removed.', { joins: target.id });
+    await settled(never.id);
+    // 2. Attached to a recording that was then removed by itself, and nobody asked for it back.
+    const left = await startRecording('Acceptance: a recording removed an hour ago');
+    const leftShot = await saveShot(LIST, { joins: left.id });
+    await settled(leftShot.id);
+    await addTo(left.id, [leftShot.id], { at_seconds: [1] });
+    await finishRecording(left.id, 'Acceptance: a recording removed an hour ago');
+    await until(() => itemRow(left.id), (row) => (row?.status === 'ready' && row.rewriting === false) || row?.status === 'failed');
+    // 3. The same, removed a moment ago: Undo could still bring both back.
+    const fresh = await startRecording('Acceptance: a recording removed just now');
+    const freshNote = await saveNote('Attached to a recording that was removed just now.', { joins: fresh.id });
+    await settled(freshNote.id);
+    await addTo(fresh.id, [freshNote.id], { at_seconds: [1] });
+    await finishRecording(fresh.id, 'Acceptance: a recording removed just now');
+    await until(() => itemRow(fresh.id), (row) => (row?.status === 'ready' && row.rewriting === false) || row?.status === 'failed');
+    // 4. A real page of a save that is there: the note the lecture took.
+    const realPage = asideNote.id;
+    check([never.id, leftShot.id, freshNote.id, realPage].every(Boolean) && (await Promise.all([never.id, leftShot.id, freshNote.id, realPage].map(itemRow))).every((row) => row?.hidden_in_areas === true), 'four saves are out of their Areas: one never added, one on a recording removed an hour ago, one on a recording removed just now, and one real page');
+    await age([never.id, leftShot.id, freshNote.id, realPage], { created_at: hourAgo });
+    await age([left.id], { deleted_at: hourAgo });
+    await rest(`items?id=eq.${fresh.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: now() }) });
+    const ran = spawnSync(process.execPath, [root + 'scripts/worker-local.mjs', '--sweep'], { encoding: 'utf8' });
+    note((ran.stdout.trim().split('\n').pop() ?? '').slice(0, 160) || 'the local sweeper printed nothing');
+    check(ran.status === 0, `one pass of the sweeper runs (${ran.status})`);
+    const neverState = await shownAgain(never.id);
+    check(own(neverState) && neverState.areas > 0, `the save that was never added is shown again, in an Area (${neverState.areas})`);
+    const leftState = await shownAgain(leftShot.id);
+    check(own(leftState) && leftState.areas > 0, `the photo of the recording removed an hour ago is shown again, in an Area (${leftState.areas})`);
+    check((await itemRow(left.id)) === null, 'and that recording is then gone for good, as anything deleted an hour ago is');
+    const freshState = await shownAgain(freshNote.id);
+    check(freshState.row?.hidden_in_areas === true && freshState.listed === 1, 'the note of the recording removed just now is left as it is: Undo can still bring both back');
+    const realState = await shownAgain(realPage);
+    check(realState.row?.hidden_in_areas === true && realState.listed === 1 && ((await itemRow(talk.id))?.view_data?.attached ?? []).some((entry) => entry.item_id === realPage), 'and the real page of the lecture is untouched: still its page, still out of its Area');
+    // Other people's saves on a shared stack are swept too, so the count it prints is not ours to check: ours must not change.
+    const second = spawnSync(process.execPath, [root + 'scripts/worker-local.mjs', '--sweep'], { encoding: 'utf8' });
+    const after = await Promise.all([never.id, leftShot.id, freshNote.id, realPage].map(shownAgain));
+    check(second.status === 0 && own(after[0]) && after[0].areas === neverState.areas && own(after[1]) && after[1].areas === leftState.areas && after[2].row?.hidden_in_areas === true && after[3].row?.hidden_in_areas === true, 'a second pass changes none of the four');
+  }
 
   console.log(`\n  took ${Math.round((Date.now() - startedAt) / 1000)} s`);
 } finally {

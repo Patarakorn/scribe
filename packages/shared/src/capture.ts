@@ -318,7 +318,11 @@ export type CombineResponse = CaptureResponse & {
   guide_id: string | null;
   /** Which of the saves named are pages now (M14). The save that was added to is not among them. */
   added_ids?: string[];
-  /** Which of the saves named were given back as saves of their own: one that could not be read. A refusal carries this too. */
+  /**
+   * Which of the saves named this request gave back as saves of their own: one that is not there to
+   * be read yet. A refusal carries this too. One that could not be read was shown again when its
+   * read failed, so it is not here: what was left out is what was named and is not in `added_ids`.
+   */
   released_ids?: string[];
 };
 /** The photos that are saves of their own again. One that was combined after all, or was never hidden, is not among them. */

@@ -155,11 +155,16 @@ export function neverPrepared(list: readonly Add[], known: readonly string[]): A
  * What the server did with a request it answered: the things it added, and how many it left out
  * (each of those is a save of its own). `single` means the save stayed as it was and nothing
  * was added. The count the person is told comes from here, never from what was asked for.
+ *
+ * Left out is what was asked for and is not named as added. It is not the count of
+ * `released_ids`: those are only what this request gave back, and a thing that could not be read
+ * was shown again when its read failed, before the request got there.
  */
 export function addResult(add: Pick<Add, 'itemIds'>, answer: Pick<CombineResponse, 'combined' | 'added_ids' | 'released_ids'>): { added: string[]; left: number } {
-  const left = answer.released_ids?.length ?? 0;
-  if (answer.combined === 'single') return { added: [], left };
-  return { added: (answer.added_ids ?? add.itemIds).filter((id) => add.itemIds.includes(id)), left };
+  const named = answer.added_ids !== undefined;
+  const added = answer.combined === 'single' ? [] : (answer.added_ids ?? add.itemIds).filter((id) => add.itemIds.includes(id));
+  // A server from before the review names nothing: what it gave back is all there is to go by.
+  return { added, left: named ? add.itemIds.length - added.length : (answer.released_ids?.length ?? 0) };
 }
 
 /** The requests still waiting that are about a save: the one added to, or a thing added. */
