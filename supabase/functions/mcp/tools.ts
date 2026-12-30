@@ -94,7 +94,9 @@ export function shown(value: string): string {
       // An address given apart from its words, `[label]: address`. Every `]:` is judged by what
       // follows it, whatever the label looks like (a bracket written with a backslash, two lines),
       // wherever the line is (a quote, a list), and also when the address sits in angle brackets.
-      .replace(/\]:(?=[ \t]*\n?[ \t]*(<[^>\n]*>?|\S*))/g, (whole, target: string) => (followable(target) ? whole : '] :'))
+      // Room before the address is any white space, with at most one end of line in it, written
+      // any of the three ways.
+      .replace(/\]:(?=[^\S\r\n]*(?:\r\n?|\n)?[^\S\r\n]*(<[^>\r\n]*>?|\S*))/g, (whole, target: string) => (followable(target) ? whole : '] :'))
   );
 }
 
