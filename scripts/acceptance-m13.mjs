@@ -7,6 +7,11 @@
 //   * two photos saved with a shared context become one save with a page for each photo and each
 //     photo's own note beside it; without a shared context they stay two saves; a photo or a save
 //     can be added to a save that exists (the shape M14 uses);
+//   * the photos of such a save are never filed by themselves and make no Area, also when Scribe
+//     was unsure where they go; a save is in one such save at most; photos that cannot be combined
+//     are given back as saves of their own, each with the shared context (`apart`);
+//   * a note typed before a save has been read takes part in the first read: the save Scribe
+//     filed moves, and the suggestion is decided again;
 //   * reminders follow the save: an added one takes the save's new Areas, a suggested one is made
 //     again or dropped when the person moves the save, before or after it has been read;
 //   * an Area keeps a line about what it holds, never over one the person wrote, and that line
@@ -129,7 +134,7 @@ async function until(read, done, budget) {
     await sleep(local ? 300 : 4000);
   }
 }
-const ITEM = 'id,type,status,error,view,title,dek,article,context_note,rewriting,hidden_in_areas,import_batch_id,deleted_at';
+const ITEM = 'id,type,status,error,view,title,dek,article,context_note,note_changed,rewriting,hidden_in_areas,import_batch_id,deleted_at';
 const itemRow = async (id) => (await rest(`items?select=${ITEM}&id=eq.${id}`))[0] ?? null;
 const settled = (id) => until(() => itemRow(id), (row) => row?.status === 'ready' || row?.status === 'failed', READY_MS);
 const rewritten = (id) => until(() => itemRow(id), (row) => row?.rewriting === false && row?.status === 'ready', READY_MS);
@@ -277,6 +282,7 @@ try {
   check(asked.status === 200 && asked.body.status === 'rewriting', `changing its note asks for it to be written again (${asked.status} ${asked.body.status ?? asked.body.error ?? ''})`);
   const again = await rewritten(plain.id);
   check(again?.rewriting === false && again?.context_note === NOTE, 'it is written again, with the note kept');
+  check(again?.note_changed === false, 'and the mark that its note changed is taken off once it was filed by it');
   if (plainLinks.length > 0 && plainLinks.every((link) => link.assigned_by === 'ai')) check(same(await areasOf(plain.id), [app.id]), 'Scribe had filed it, so it moves to App Notes');
   else note('it had not been filed by Scribe, so where it is was left alone');
   const leftOver = await suggestedFor(plain.id);
@@ -290,8 +296,24 @@ try {
   const keptRow = await rewritten(kept.id);
   check(keptAsk.status === 200 && keptRow?.context_note === NOTE && same(await areasOf(kept.id), [elsewhere.id]), `a save the person filed in ${elsewhere.name} takes the note and stays there`);
 
+  console.log('\n   A note typed before the save has been read');
+  const late = await saveShot(FIRST, { hold: true });
+  const lateLinks = await rest(`item_areas?select=area_id,assigned_by&item_id=eq.${late.id}`);
+  if (local) check(same(lateLinks.map((link) => link.area_id), [fun.id]) && late.answer.reminder?.title === 'Buy groceries', 'saved without a note, it is filed in Fun with a suggestion to buy groceries');
+  const typed = await capture({ action: 'rewrite', id: late.id, note: NOTE });
+  check(typed.status === 200 && typed.body.status === 'saved', `the note typed on its card is kept for the read (${typed.status} ${typed.body.status ?? typed.body.error ?? ''})`);
+  check((await itemRow(late.id))?.note_changed === true, 'and marked as newer than where the save was filed');
+  await late.confirm();
+  const lateRow = await settled(late.id);
+  check(lateRow?.status === 'ready' && lateRow.context_note === NOTE && lateRow.note_changed === false, `it is read with the note (${lateRow?.status})`);
+  if (lateLinks.length > 0 && lateLinks.every((link) => link.assigned_by === 'ai')) check(same(await areasOf(late.id), [app.id]), 'Scribe had filed it, so the first read moves it to App Notes');
+  else note('it had not been filed by Scribe, so where it is was left alone');
+  const lateLeft = await suggestedFor(late.id);
+  check(local ? lateLeft.length === 0 : aboutRestaurant(lateLeft).length === 0, local ? 'and the suggestion made without the note is gone' : 'and no reminder about the restaurant is left suggested');
+
   // ---------------------------------------------------------------- 3. photos saved together
   console.log('\n3. Two photos saved with a shared context');
+  const areasBeforePhotos = (await areaRows()).map((row) => row.id);
   const batch = randomUUID();
   const one = await saveShot(FIRST, { note: FIRST_NOTE, context: NOTE, batch });
   const two = await saveShot(SECOND, { note: SECOND_NOTE, context: NOTE, batch });
@@ -319,10 +341,68 @@ try {
   check(sources.length === 2 && sources.every((row) => row.status === 'ready' && row.hidden_in_areas === true), 'the two photos are kept, read, and stay out of the Area');
   const links = await rest(`item_relations?select=child_item_id,kind,status&parent_item_id=eq.${guideId}`);
   check(links.length === 2 && links.every((row) => row.kind === 'combined' && row.status === 'accepted'), 'the save lists both photos as its sources');
+  const guideAreas = await areasOf(guideId);
+  const pageAreas = [...(await areasOf(one.id)), ...(await areasOf(two.id))];
+  check(pageAreas.every((id) => guideAreas.includes(id)), 'the photos have no Area of their own: they are filed nowhere the save is not');
   const pageReminders = [...(await suggestedFor(one.id)), ...(await suggestedFor(two.id))];
   const guideReminders = await suggestedFor(guideId);
   check(pageReminders.length === 0, 'no reminder is suggested for a photo that is a page');
   check(local ? guideReminders.length <= 1 : aboutRestaurant(guideReminders).length === 0, local ? 'and at most one for the save they became' : 'and none about the restaurant for the save they became');
+
+  console.log('\n   Scribe was unsure where the photos go');
+  // A photo nobody filed is filed by the read, or gets a new Area, some seconds after it is
+  // ready. A page must not be: its links are taken away before it is read, as when triage is unsure.
+  const unsure = randomUUID();
+  const pageOne = await saveShot(FIRST, { note: FIRST_NOTE, context: NOTE, batch: unsure, hold: true });
+  const pageTwo = await saveShot(SECOND, { context: NOTE, batch: unsure, hold: true });
+  await rest(`item_areas?item_id=in.(${pageOne.id},${pageTwo.id})`, { method: 'DELETE', headers: quietly });
+  await Promise.all([pageOne.confirm(), pageTwo.confirm()]);
+  const unsureGuide = randomUUID();
+  made.items.push(unsureGuide);
+  const unsureAsk = await capture({ action: 'combine', id: unsureGuide, item_ids: [pageOne.id, pageTwo.id], note: NOTE });
+  check(unsureAsk.status === 200 && unsureAsk.body.combined === 'combining', `they are asked for as one save (${unsureAsk.status} ${unsureAsk.body.combined ?? unsureAsk.body.error ?? ''})`);
+  const unsureRow = await settled(unsureGuide);
+  await Promise.all([settled(pageOne.id), settled(pageTwo.id)]);
+  // Longer than the pipeline waits before it files a save nobody placed (15 seconds from its creation).
+  await sleep(local ? 17_000 : 30_000);
+  const unsureAreas = await areasOf(unsureGuide);
+  const unsurePages = [...(await areasOf(pageOne.id)), ...(await areasOf(pageTwo.id))];
+  check(unsureRow?.status === 'ready' && unsureAreas.length > 0, `the one save is written and filed (${unsureRow?.status}, ${unsureAreas.length} Area${unsureAreas.length === 1 ? '' : 's'})`);
+  check(unsurePages.every((id) => unsureAreas.includes(id)), `its photos were not filed by themselves (${unsurePages.length} link${unsurePages.length === 1 ? '' : 's'} of their own)`);
+  const areasNow = await areaRows();
+  const newAreas = areasNow.filter((row) => !areasBeforePhotos.includes(row.id));
+  if (local) check(newAreas.length === 0, `and no new Area was made for them (${newAreas.map((row) => row.name).join(', ') || 'none'})`);
+  else check(newAreas.every((row) => !unsurePages.includes(row.id)), 'and no Area made meanwhile holds one of them');
+
+  console.log('\n   A save is in one such save at most, and photos that cannot be combined are given back');
+  const asSource = await capture({ action: 'combine', id: randomUUID(), item_ids: [guideId, pageOne.id], note: NOTE });
+  check(asSource.status === 409 && asSource.body.error === 'guide_as_source', `a save made of photos is refused as a photo of another (${asSource.status} ${asSource.body.error ?? ''})`);
+  const takenId = randomUUID();
+  made.items.push(takenId);
+  const taken = await capture({ action: 'combine', id: takenId, item_ids: [one.id, pageOne.id], note: NOTE });
+  const inGuides = await rest(`item_relations?select=parent_item_id&kind=eq.combined&status=eq.accepted&in_guide=is.true&child_item_id=in.(${one.id},${pageOne.id})`);
+  check(taken.status !== 200 || taken.body.combined !== 'combining', `photos that are already pages are not combined again (${taken.status} ${taken.body.combined ?? taken.body.error ?? ''})`);
+  check(inGuides.length === 2 && same(inGuides.map((row) => row.parent_item_id), [guideId, unsureGuide]), 'each is still a page of its own save, and of no other');
+
+  const givenBack = randomUUID();
+  const left = await saveShot(FIRST, { note: FIRST_NOTE, context: NOTE, batch: givenBack });
+  const right = await saveShot(SECOND, { context: NOTE, batch: givenBack });
+  const hiddenFirst = await rest(`items?select=id&hidden_in_areas=is.true&id=in.(${left.id},${right.id})`);
+  const released = await capture({ action: 'apart', item_ids: [left.id, right.id], note: NOTE });
+  check(hiddenFirst.length === 2 && released.status === 200 && same(released.body.released ?? [], [left.id, right.id]), `told they will not be combined, the server gives both photos back (${released.status})`);
+  const releasedAgain = await capture({ action: 'apart', item_ids: [left.id, right.id], note: NOTE });
+  check(releasedAgain.status === 200 && (releasedAgain.body.released ?? []).length === 0, 'asked twice, there is nothing more to give back');
+  const [leftRow, rightRow] = await Promise.all([rewritten(left.id), rewritten(right.id)]);
+  check(leftRow?.hidden_in_areas === false && rightRow?.hidden_in_areas === false, 'each shows in its Area as a save of its own');
+  check(leftRow?.context_note === `${NOTE}\n\n${FIRST_NOTE}` && rightRow?.context_note === NOTE, 'each has the shared context as its note, above what was written about it');
+  check((await areasOf(left.id)).length > 0 && (await areasOf(right.id)).length > 0, 'and each is filed');
+  const stillPages = await capture({ action: 'apart', item_ids: [one.id, two.id], note: 'not this' });
+  const pagesAfter = await rest(`items?select=id,hidden_in_areas,context_note&id=in.(${one.id},${two.id})`);
+  check(stillPages.status === 200 && (stillPages.body.released ?? []).length === 0 && pagesAfter.every((row) => row.hidden_in_areas === true && !String(row.context_note ?? '').includes('not this')), 'photos that are pages of a save are not taken out of it this way');
+  if (stranger) {
+    const theirApart = await capture({ action: 'apart', item_ids: [one.id], note: 'mine now' }, stranger);
+    check((theirApart.body.released ?? []).length === 0, `another account cannot give them back either (${theirApart.status})`);
+  }
 
   console.log('\n   Two photos saved without a shared context');
   const loose = randomUUID();
@@ -401,7 +481,7 @@ try {
     check(suggestion?.title === 'Buy groceries', 'a save that has been read has its suggestion');
     const both = await fileByHand(read.id, [fun.id, school.id]);
     const remade = await suggestedFor(read.id);
-    check(both?.body.suggestion === 'replaced' && remade.length === 1 && remade[0].id !== suggestion?.id && remade[0].title === 'Buy groceries', `moved to Fun and School, where it still fits, the suggestion is made again (${both?.body.suggestion})`);
+    check(both?.body.suggestion === 'replaced' && remade.length === 1 && remade[0].id === suggestion?.id && remade[0].title === 'Buy groceries', `moved to Fun and School, where it still fits, the suggestion is made again under the id the card holds (${both?.body.suggestion})`);
     const away = await fileByHand(read.id, [school.id]);
     check(away?.body.suggestion === 'dropped' && (await suggestedFor(read.id)).length === 0, `moved to School alone, where it does not fit, the suggestion goes (${away?.body.suggestion})`);
 
