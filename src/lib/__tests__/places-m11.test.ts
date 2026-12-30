@@ -2,8 +2,9 @@
 // be removed, renamed and moved, and a row the person removed is gone from every list.
 import { describe, expect, it } from 'vitest';
 
-import { cleanPlaceName, editPlaces, hitLine, movePatch, moveLabel, PLACE_NAME_MAX, removePatch, renamePatch, restorePatch, searchAround, searchWords } from '@/lib/place-edit-logic';
+import { cleanPlaceName, editPlaces, hitLine, movePatch, moveLabel, PLACE_NAME_MAX, reminderRenames, removePatch, renamePatch, restorePatch, savesHolding, searchAround, searchWords } from '@/lib/place-edit-logic';
 import { applyPlaceChange, areaFilters, mergeKey, placesInArea, placesSheet, realPlaces, savesInArea, toSavedPlace, type PlaceSave, type SavedPlace } from '@/lib/places-logic';
+import { placeReminder, type SaveDetail } from '@/lib/save-logic';
 
 const place = (id: string, item_id: string, name: string, over: Partial<SavedPlace> = {}): SavedPlace => ({
   id,
@@ -245,5 +246,57 @@ describe('live changes, with merged and removed places', () => {
   it('a rename heard from the server shows', () => {
     const list = applyPlaceChange([], { eventType: 'INSERT', new: row, old: {} });
     expect(applyPlaceChange(list, { eventType: 'UPDATE', new: { ...row, name: 'The steak place' }, old: { id: 'p1' } })[0]!.name).toBe('The steak place');
+  });
+});
+
+// Review round 1.
+describe('a renamed place and its reminder', () => {
+  const rows = [
+    { item_id: 'first', name: 'Ember & Oak Steakhouse' },
+    { item_id: 'second', name: 'Ember and Oak' },
+  ];
+
+  it('retitles "Go to …" on every save of the place, whichever of its names the reminder was made under', () => {
+    expect(reminderRenames(rows, ' The steak  place ')).toEqual({
+      itemIds: ['first', 'second'],
+      from: ['Go to Ember & Oak Steakhouse', 'Go to Ember and Oak'],
+      to: 'Go to The steak place',
+    });
+  });
+
+  it('has nothing to do when the name is empty, unchanged, or the place has no rows', () => {
+    expect(reminderRenames(rows, '  ')).toBeNull();
+    expect(reminderRenames([{ item_id: 'first', name: 'Ember & Oak Steakhouse' }], 'Ember & Oak Steakhouse')).toBeNull();
+    expect(reminderRenames([], 'The steak place')).toBeNull();
+  });
+
+  it('leaves out the title that is already right', () => {
+    expect(reminderRenames(rows, 'Ember and Oak')).toEqual({ itemIds: ['first', 'second'], from: ['Go to Ember & Oak Steakhouse'], to: 'Go to Ember and Oak' });
+  });
+
+  it('is the title "Remind me" looks for afterwards', () => {
+    const change = reminderRenames(rows, 'The steak place')!;
+    const reminders = [{ id: 'r1', title: change.to, due_date: '2027-01-02', due_time: null, status: 'open', created_via: 'manual' }];
+    expect(placeReminder({ reminders } as unknown as SaveDetail, 'The steak place', '2026-12-29')).toMatchObject({ set: true, reminderId: 'r1' });
+  });
+});
+
+describe('the saves whose open pages hold a place', () => {
+  const page = (...places: { id: string; merge_id?: string | null }[]) => ({ places });
+
+  it('are every cached save with a row of it, not only the one being looked at', () => {
+    const pages = [
+      ['first', page({ id: 's1', merge_id: 'steak' }, { id: 'x', merge_id: 'other' })],
+      ['second', page({ id: 's2', merge_id: 'steak' })],
+      ['reel', page({ id: 'n1', merge_id: 'nami' })],
+      ['loading', undefined],
+      ['gone', null],
+    ] as const;
+    expect(savesHolding(pages, 'steak')).toEqual(['first', 'second']);
+    expect(savesHolding(pages, 'nobody')).toEqual([]);
+  });
+
+  it('know a row written before places were merged by its own id', () => {
+    expect(savesHolding([['old', page({ id: 'p9' })]], 'p9')).toEqual(['old']);
   });
 });

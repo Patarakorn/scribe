@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FAKE_STEAK, fakeExtract, fakeTriageRaw, fakeUnderstandRaw } from '../src/fake-ai';
-import { knownPlaceForKey, knownPlaceLines, knownPlaces, MAX_KNOWN_PLACES, mergePlan, placeLocation, placeNameKey, placeWhereKey, samePlace, type StoredPlace } from '../src/places';
+import { knownPlaceForKey, knownPlaceLines, knownPlaces, MAX_KNOWN_PLACES, mergePlan, placeLocation, placeNameKey, placesKeptApart, placeWhereKey, samePlace, sameSavedPlace, type StoredPlace } from '../src/places';
 import { understandPrompt } from '../src/prompts';
 import { normalizeUnderstand, UNDERSTAND_JSON_SCHEMA, type UnderstandContext } from '../src/understand';
 
@@ -323,5 +323,109 @@ describe('the clean-up of places saved before M11', () => {
     const rows = [row(1, { lat: 13.73, lng: 100.58, geocode_status: 'found' }), row(2), row(3)];
     const after = rows.map((entry) => ({ ...entry, ...(mergePlan(rows)[0].changes.find((change) => change.id === entry.id)?.patch ?? {}) }));
     expect(mergePlan(after as StoredPlace[])).toEqual([]);
+  });
+});
+
+// Review round 1: a place stored without the model's word, and the clean-up on real data.
+describe('two saved rows are the same place without the model saying so', () => {
+  const steak = { name: 'Ember & Oak Steakhouse', neighborhood: 'Thonglor', city: 'Bangkok' };
+
+  it('when the name and the neighbourhood are the same', () => {
+    expect(sameSavedPlace(steak, { name: 'ember and oak steakhouse', neighborhood: 'Thonglor, Bangkok', city: null })).toBe(true);
+    expect(sameSavedPlace({ ...steak, neighborhood: null }, { ...steak, neighborhood: null })).toBe(true);
+  });
+
+  it('never when both name a city and the cities differ', () => {
+    expect(sameSavedPlace({ name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland' }, { name: 'Blue Bottle', neighborhood: 'Downtown', city: 'San Francisco' })).toBe(false);
+    expect(sameSavedPlace({ name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland' }, { name: 'Blue Bottle', neighborhood: 'Downtown', city: null })).toBe(true);
+  });
+
+  it('never when neither a neighbourhood nor a city is named: a name alone is not a place', () => {
+    expect(sameSavedPlace({ name: 'Blue Bottle', neighborhood: null, city: null }, { name: 'Blue Bottle', neighborhood: null, city: null })).toBe(false);
+    expect(sameSavedPlace({ name: 'Blue Bottle', neighborhood: ' ', city: '' }, { name: 'Blue Bottle', neighborhood: null })).toBe(false);
+  });
+});
+
+describe('the clean-up, on places the model already joined and on namesakes', () => {
+  it('moves a whole place the model joined, not one row out of it', () => {
+    // A and B are one place already (the model joined a short and a long name). C is an older stray with B's name.
+    const rows = [
+      row(2, { item_id: id(2), name: 'Ember & Oak', merge_id: id(9) }),
+      row(3, { item_id: id(3), merge_id: id(9) }),
+      row(1, { item_id: id(1), merge_id: id(7) }),
+    ];
+    const plan = mergePlan(rows);
+    expect(plan).toHaveLength(1);
+    expect(plan[0]).toMatchObject({ merge_id: id(7), ids: [id(1), id(2), id(3)] });
+    expect(plan[0].changes).toEqual([
+      { id: id(2), patch: { merge_id: id(7) } },
+      { id: id(3), patch: { merge_id: id(7) } },
+    ]);
+  });
+
+  it('joins two places through a place the model joined, in one run', () => {
+    // "Ember & Oak" and "Ember & Oak Steakhouse" are different names to the clean-up; the place the model joined has both.
+    const rows = [
+      row(1, { item_id: id(1), name: 'Ember & Oak' }),
+      row(2, { item_id: id(2) }),
+      row(3, { item_id: id(3), name: 'Ember & Oak', merge_id: id(9) }),
+      row(4, { item_id: id(4), merge_id: id(9) }),
+    ];
+    const plan = mergePlan(rows);
+    expect(plan).toHaveLength(1);
+    expect(plan[0].ids).toEqual([id(1), id(2), id(3), id(4)]);
+    const after = rows.map((entry) => ({ ...entry, ...(plan[0].changes.find((change) => change.id === entry.id)?.patch ?? {}) }));
+    expect(mergePlan(after as StoredPlace[])).toEqual([]);
+  });
+
+  it('keeps apart one name and neighbourhood in two cities', () => {
+    const rows = [
+      row(1, { name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland', lat: 37.8044, lng: -122.2712, geocode_status: 'found' }),
+      row(2, { item_id: id(2), name: 'Blue Bottle', neighborhood: 'Downtown', city: 'San Francisco', lat: 37.7879, lng: -122.4075, geocode_status: 'found' }),
+    ];
+    expect(mergePlan(rows)).toEqual([]);
+    // Not through a third row that names no city either.
+    const plan = mergePlan([...rows, row(3, { item_id: id(3), name: 'Blue Bottle', neighborhood: 'Downtown', city: null })]);
+    expect(plan.map((merge) => merge.ids)).toEqual([[id(1), id(3)]]);
+  });
+
+  it('leaves alone a row with no position and neither neighbourhood nor city', () => {
+    const bare = { name: 'Blue Bottle', neighborhood: null, city: null };
+    const rows = [
+      row(1, { ...bare, lat: 13.73, lng: 100.58, geocode_status: 'found' }),
+      row(2, { ...bare, item_id: id(2), lat: 35.67, lng: 139.76, geocode_status: 'found' }),
+      row(3, { ...bare, item_id: id(3) }),
+    ];
+    expect(mergePlan(rows)).toEqual([]);
+    expect(mergePlan([row(1, bare), row(2, { ...bare, item_id: id(2) })])).toEqual([]);
+    expect(mergePlan([row(1, { name: 'Blue Bottle' }), row(2, { ...bare, item_id: id(2) })])).toEqual([]);
+  });
+
+  it('joins rows that name no neighbourhood or city only when both are on the map at the same spot', () => {
+    const bare = { name: 'Blue Bottle', neighborhood: null, city: null, geocode_status: 'found' };
+    expect(mergePlan([row(1, { ...bare, lat: 13.73, lng: 100.58 }), row(2, { ...bare, item_id: id(2), lat: 13.7302, lng: 100.5801 })])).toHaveLength(1);
+    expect(mergePlan([row(1, { ...bare, lat: 13.73, lng: 100.58 }), row(2, { ...bare, item_id: id(2), lat: 13.78, lng: 100.58 })])).toEqual([]);
+  });
+
+  it('lists every row of a place as it is now, for a person to read before anything is written', () => {
+    const rows = [row(1, { lat: 13.73, lng: 100.58, geocode_status: 'found' }), row(2, { item_id: id(2), name: 'Ember and Oak Steakhouse', city: null })];
+    expect(mergePlan(rows)[0].rows).toEqual([
+      { id: id(1), item_id: id(1), merge_id: id(1), name: 'Ember & Oak Steakhouse', neighborhood: 'Thonglor', city: 'Bangkok', location: { lat: 13.73, lng: 100.58, geocode_status: 'found' } },
+      { id: id(2), item_id: id(2), merge_id: id(2), name: 'Ember and Oak Steakhouse', neighborhood: 'Thonglor', city: null, location: null },
+    ]);
+  });
+
+  it('says which rows of one name it keeps apart', () => {
+    const rows = [
+      row(1, { name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland' }),
+      row(2, { item_id: id(2), name: 'Blue Bottle', neighborhood: 'Downtown', city: 'San Francisco' }),
+      row(3, { item_id: id(3), name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland' }),
+      row(4, { item_id: id(4), name: 'Sushi Nami', neighborhood: 'Yurakucho', city: 'Tokyo' }),
+    ];
+    const apart = placesKeptApart(rows);
+    expect(apart).toHaveLength(1);
+    expect(apart[0].name).toBe('Blue Bottle');
+    expect(apart[0].places.map((place) => place.map((entry) => entry.id))).toEqual([[id(1), id(3)], [id(2)]]);
+    expect(placesKeptApart([row(1), row(2, { item_id: id(2) })])).toEqual([]);
   });
 });

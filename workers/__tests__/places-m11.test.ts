@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
+import { describeMerges } from '../src/merge-places';
 import { mergeSavedPlaces } from '../src/pipeline/places';
 import { runRewrite } from '../src/pipeline/rewrite';
 import { understand } from '../src/pipeline/stages';
@@ -69,7 +70,10 @@ const place = (id: string, over: Row = {}): Row => ({
   ...over,
 });
 
-function setup(seed: Record<string, Row[]> = {}, script?: (input: UnderstandCall, raw: Record<string, unknown>) => unknown) {
+/** Something that happens in the table while a save's places are stored: another job, or the person on their phone. */
+type Meanwhile = { beforeRemove?: (table: Row[]) => void; beforeInsert?: (table: Row[]) => void };
+
+function setup(seed: Record<string, Row[]> = {}, script?: (input: UnderstandCall, raw: Record<string, unknown>) => unknown, meanwhile?: Meanwhile) {
   const store = memory({
     profiles: [{ id: USER, timezone: 'Asia/Bangkok', settings: { suggestions_on: true } }],
     areas: [
@@ -95,8 +99,24 @@ function setup(seed: Record<string, Row[]> = {}, script?: (input: UnderstandCall
   });
   const fake = createFakeAi();
   const calls: UnderstandCall[] = [];
+  // With `meanwhile`, rows are written as the database writes them (it stamps when), and the
+  // table can change between the worker's steps.
+  const db: PipelineDeps['db'] = meanwhile
+    ? {
+        ...store.db,
+        remove: async (name, filter) => {
+          if (name === 'places') meanwhile.beforeRemove?.(store.table('places'));
+          return store.db.remove(name, filter);
+        },
+        insert: async (name, rows, options) => {
+          if (name !== 'places') return store.db.insert(name, rows, options);
+          meanwhile.beforeInsert?.(store.table('places'));
+          return store.db.insert(name, (Array.isArray(rows) ? rows : [rows]).map((row) => ({ ...row, created_at: NOW })), options);
+        },
+      }
+    : store.db;
   const deps: PipelineDeps = {
-    db: store.db,
+    db,
     ai: {
       ...fake,
       understand: async (input) => {
@@ -188,7 +208,7 @@ describe('understand: the same place in a second save', () => {
   it('never stores what the model said about it beyond the place itself', async () => {
     const t = setup({ places: [place('p-steak', { merge_id: MERGE })] });
     await understand(job, t.deps);
-    expect(Object.keys(t.mine()[0]).sort()).toEqual(['address', 'city', 'geocode_status', 'id', 'item_id', 'lat', 'lng', 'merge_id', 'name', 'neighborhood', 'note', 'ord', 't_seconds', 'user_id']);
+    expect(Object.keys(t.mine()[0]).sort()).toEqual(['address', 'city', 'geocode_status', 'id', 'item_id', 'lat', 'lng', 'merge_id', 'name', 'neighborhood', 'note', 'ord', 't_seconds', 'user_edited', 'user_id']);
   });
 
   it('stays joined when the save is written again', async () => {
@@ -302,5 +322,180 @@ describe('the clean-up of places saved before M11', () => {
     const t = setup(seed());
     await mergeSavedPlaces(t.deps.db, USER, { write: true });
     expect(await mergeSavedPlaces(t.deps.db, USER, { write: true })).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- review round 1
+
+/** The model's answer with nothing said about which place it is: as when the other save was not there to be shown. */
+const silent = (_input: UnderstandCall, raw: Record<string, unknown>) => ({ ...raw, places: (raw.places as Row[]).map((entry) => ({ ...entry, same_as: null })) });
+const LOCATED = { lat: 13.7301, lng: 100.5812, geocode_status: 'found' };
+
+describe('understand: the same place in two saves read at the same moment', () => {
+  it('joins the other save’s place when it was written while the model was reading this one', async () => {
+    // The other save's place is not there when the known places are read, and is when these are stored.
+    const t = setup({}, (input, raw) => {
+      expect(input.places ?? []).toEqual([]);
+      t.store.table('places').push(place('p-steak', { merge_id: MERGE, ...LOCATED }));
+      return raw;
+    });
+    await understand(job, t.deps);
+    expect(t.mine()).toHaveLength(1);
+    expect(t.mine()[0]).toMatchObject({ merge_id: MERGE, ...LOCATED });
+  });
+
+  it('joins a place of the same name and neighbourhood when the model leaves it unsaid', async () => {
+    const t = setup({ places: [place('p-steak', { merge_id: MERGE, name: 'ember and oak steakhouse', neighborhood: 'Thonglor, Bangkok', city: null })] }, silent);
+    await understand(job, t.deps);
+    expect(t.mine()[0]).toMatchObject({ merge_id: MERGE, geocode_status: 'pending' });
+  });
+
+  it('does not join a namesake in another city, or one with no neighbourhood or city to go by', async () => {
+    const elsewhere = setup({ places: [place('p-steak', { merge_id: MERGE, city: 'Chiang Mai' })] }, silent);
+    await understand(job, elsewhere.deps);
+    expect(elsewhere.mine()[0].merge_id).not.toBe(MERGE);
+
+    const bare = setup({ places: [place('p-steak', { merge_id: MERGE, neighborhood: null, city: null })] }, (_input, raw) => ({
+      ...raw,
+      places: (raw.places as Row[]).map((entry) => ({ ...entry, same_as: null, neighborhood: null, city: null })),
+    }));
+    await understand(job, bare.deps);
+    expect(bare.mine()[0].merge_id).not.toBe(MERGE);
+  });
+
+  it('does not join a place the person removed, another person’s, or one of a save in the trash', async () => {
+    for (const over of [{ removed_at: '2026-12-28T12:00:00.000Z' }, { user_id: OTHER }]) {
+      const t = setup({ places: [place('p-steak', { merge_id: MERGE, ...over })] }, silent);
+      await understand(job, t.deps);
+      expect(t.mine()[0].merge_id).not.toBe(MERGE);
+    }
+    const t = setup({ items: [item(), item({ id: FIRST, deleted_at: '2026-12-29T12:00:00.000Z' })], places: [place('p-steak', { merge_id: MERGE })] }, silent);
+    await understand(job, t.deps);
+    expect(t.mine()[0].merge_id).not.toBe(MERGE);
+  });
+
+  it('prefers what the model said, then what the place was before a rewrite, to a place of the same name', async () => {
+    const other = 'bbbbbbbb-0000-4000-8000-000000000002';
+    const t = setup({
+      places: [place('p-steak', { merge_id: MERGE }), place('p-stray', { item_id: TOKYO, merge_id: other, created_at: '2026-12-01T10:00:00.000Z' })],
+    });
+    await understand(job, t.deps);
+    // The model is shown the most recently saved first and says the place is that one.
+    expect(t.mine()[0].merge_id).toBe(t.calls[0].places![0].merge_id);
+  });
+
+  it('settles on one place when both saves stored theirs at once: the later row joins the earlier', async () => {
+    // The other job's row lands after this one looked and before it wrote. It was written first, so this one joins it.
+    const t = setup({}, undefined, {
+      beforeInsert: (table) => void table.push(place('p-steak', { merge_id: MERGE, ...LOCATED, created_at: '2026-12-29T15:59:59.990Z' })),
+    });
+    await understand(job, t.deps);
+    expect(t.mine()).toHaveLength(1);
+    expect(t.mine()[0]).toMatchObject({ merge_id: MERGE, ...LOCATED });
+  });
+
+  it('keeps its own place when its row was the first written: the other save joins this one', async () => {
+    const t = setup({}, undefined, {
+      beforeInsert: (table) => void table.push(place('p-steak', { merge_id: MERGE, created_at: '2026-12-29T16:00:00.010Z' })),
+    });
+    await understand(job, t.deps);
+    expect(t.mine()[0].merge_id).not.toBe(MERGE);
+    expect(t.mine()[0].merge_id).toMatch(uuid);
+  });
+});
+
+describe('understand: the places the person already has, of saves that are still theirs to see', () => {
+  it('leaves out the places of a save in the trash and of a save that failed', async () => {
+    const t = setup({
+      items: [item(), item({ id: FIRST, deleted_at: '2026-12-29T12:00:00.000Z' }), item({ id: TOKYO, status: 'failed' })],
+      places: [place('p-steak', { merge_id: MERGE }), place('p-tokyo', { item_id: TOKYO, name: 'Sushi Nami', neighborhood: 'Yurakucho', city: 'Tokyo' })],
+    });
+    await understand(job, t.deps);
+    expect(t.calls[0].places ?? []).toEqual([]);
+    expect(t.mine()[0].merge_id).not.toBe(MERGE);
+  });
+
+  it('keeps the places of a save that is still being read', async () => {
+    const t = setup({ items: [item(), item({ id: FIRST, status: 'understanding' })], places: [place('p-steak', { merge_id: MERGE })] });
+    await understand(job, t.deps);
+    expect(t.calls[0].places).toEqual([{ merge_id: MERGE, name: FAKE_STEAK.name, neighborhood: 'Thonglor', city: 'Bangkok' }]);
+  });
+});
+
+describe('understand again: an edit that lands while the places are being stored', () => {
+  const own = (id: string, over: Row = {}) => place(id, { item_id: ITEM, merge_id: `${id}-merge`, ...over });
+  const two = (_input: UnderstandCall, raw: Record<string, unknown>) => ({ ...raw, places: [...(raw.places as Row[]), { name: 'Sushi Nami', neighborhood: 'Yurakucho', city: 'Tokyo', address: null, note: null, at: null, about: true, same_as: null }] });
+
+  it('a rename is kept, and the place is not written a second time', async () => {
+    const t = setup({ places: [own('p-own')] }, undefined, {
+      beforeRemove: (table) => void Object.assign(table.find((row) => row.id === 'p-own')!, { name: 'The steak place', user_edited: true }),
+    });
+    await t.rewrite('Again.');
+    expect(t.mine()).toEqual([expect.objectContaining({ id: 'p-own', name: 'The steak place', user_edited: true, merge_id: 'p-own-merge' })]);
+  });
+
+  it('a removal is kept, and the place does not come back', async () => {
+    const t = setup({ places: [own('p-own')] }, undefined, {
+      beforeRemove: (table) => void Object.assign(table.find((row) => row.id === 'p-own')!, { removed_at: '2026-12-29T15:59:59.000Z' }),
+    });
+    await t.rewrite('Again.');
+    expect(t.mine()).toEqual([expect.objectContaining({ id: 'p-own', removed_at: '2026-12-29T15:59:59.000Z' })]);
+  });
+
+  it('the save’s other places are still written, once each', async () => {
+    const t = setup({ places: [own('p-own'), own('p-nami', { ord: 1, name: 'Sushi Nami', neighborhood: 'Yurakucho', city: 'Tokyo' })] }, two, {
+      beforeRemove: (table) => void Object.assign(table.find((row) => row.id === 'p-own')!, { name: 'The steak place', user_edited: true }),
+    });
+    await t.rewrite('Again.');
+    expect(t.mine().map((row) => [row.name, row.merge_id]).sort()).toEqual([
+      ['Sushi Nami', 'p-nami-merge'],
+      ['The steak place', 'p-own-merge'],
+    ]);
+  });
+
+  it('only rows nobody edited are deleted, and the filter says so', async () => {
+    const t = setup({ places: [own('p-own')] });
+    await t.rewrite('Again.');
+    const removals = t.store.log.filter((entry) => entry.op === 'remove' && entry.table === 'places');
+    expect(removals).toHaveLength(1);
+    expect(removals[0].filter).toMatchObject({ item_id: ITEM, user_id: USER, user_edited: false, removed_at: null });
+  });
+});
+
+describe('the clean-up, read by a person before it writes', () => {
+  const seed = () => ({
+    items: [
+      item({ title: 'Back at the steak place' }),
+      item({ id: FIRST, title: 'A steakhouse in Thonglor', captured_at: '2026-12-20T09:00:00.000Z' }),
+      item({ id: TOKYO, title: null, deleted_at: '2026-12-28T09:00:00.000Z' }),
+    ],
+    places: [
+      place('p1', { item_id: FIRST, ...LOCATED, created_at: '2026-12-20T10:00:00.000Z' }),
+      place('p2', { item_id: ITEM, name: 'Ember and Oak Steakhouse', city: null, created_at: '2026-12-21T10:00:00.000Z' }),
+      place('p3', { item_id: TOKYO, lat: 13.9, lng: 100.4, geocode_status: 'approximate', created_at: '2026-12-22T10:00:00.000Z' }),
+      place('p4', { item_id: FIRST, name: 'Blue Bottle', neighborhood: 'Downtown', city: 'Oakland' }),
+      place('p5', { item_id: ITEM, name: 'Blue Bottle', neighborhood: 'Downtown', city: 'San Francisco' }),
+    ],
+  });
+
+  it('shows each row’s name, neighbourhood, city, position and save under the place it would become', async () => {
+    const t = setup(seed());
+    const lines = await describeMerges(t.deps.db, USER, await mergeSavedPlaces(t.deps.db, USER, { write: false }));
+    expect(lines).toEqual([
+      '  Ember & Oak Steakhouse · Thonglor · Bangkok: 3 rows become one place, found at 13.7301, 100.5812',
+      '    stays    Ember & Oak Steakhouse · Thonglor · Bangkok · found at 13.7301, 100.5812 · in "A steakhouse in Thonglor"',
+      '    joins    Ember and Oak Steakhouse · Thonglor · (no city) · not on the map · in "Back at the steak place"',
+      '    joins    Ember & Oak Steakhouse · Thonglor · Bangkok · approximate at 13.9000, 100.4000, moves 27.2 km · in an untitled save (in the trash)',
+      '  Same name, kept apart:',
+      '    Blue Bottle · Downtown · Oakland · not on the map · in "A steakhouse in Thonglor"',
+      '    Blue Bottle · Downtown · San Francisco · not on the map · in "Back at the steak place"',
+    ]);
+  });
+
+  it('reads only the person’s own saves for it', async () => {
+    const t = setup({ ...seed(), items: [...seed().items, item({ id: 'theirs', user_id: OTHER, title: 'Not yours' })] });
+    await describeMerges(t.deps.db, USER, await mergeSavedPlaces(t.deps.db, USER, { write: false }));
+    const reads = t.store.log.filter((entry) => entry.op === 'select' && entry.table === 'items' && !(entry.filter as Row).user_id);
+    expect(reads).toEqual([]);
   });
 });

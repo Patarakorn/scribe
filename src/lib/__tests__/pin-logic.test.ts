@@ -2,7 +2,7 @@
 // native markers, or (the fallback, one constant away) annotations with the emoji as text.
 import { describe, expect, it } from 'vitest';
 
-import { NO_AREA_EMOJI, PIN_STYLE, pinEmojis, pinTint, placeEmoji, singlePins } from '@/lib/pin-logic';
+import { NO_AREA_EMOJI, PIN_STYLE, pinEmojis, pinTint, placeEmoji, singlePins, tappedPin } from '@/lib/pin-logic';
 
 const AREAS = [
   { id: 'fun', emoji: '🎈', sort: 2, created_at: '2026-01-01T00:00:00Z' },
@@ -113,5 +113,39 @@ describe('what the map is handed for single places', () => {
     expect(chosen!.backgroundColor).toBe(COLORS.t1);
     expect(other!.backgroundColor).toBe(COLORS.bg);
     expect(singlePins(pins, null, emojiOf, COLORS, 'annotation').annotations[0]!.backgroundColor).toBe(COLORS.accent);
+  });
+});
+
+// Review round 1. The map reports a selection as a tap on a marker, also a selection Scribe made
+// itself for a place chosen from the list, and it names the first marker at that spot. Two places
+// at the same coordinates (two places known only by one neighbourhood) are one spot to it.
+describe('a tap on a marker, as the map reports it', () => {
+  const at = (lat: number, lng: number) => ({ latitude: lat, longitude: lng });
+  const FIRST = { id: 'first', lat: 35.6467, lng: 139.7101 };
+  const SECOND = { id: 'second', lat: 35.6467, lng: 139.7101 };
+
+  it('chooses the marker when nothing is chosen', () => {
+    expect(tappedPin({ id: 'first', coordinates: at(35.6467, 139.7101) }, null)).toBe('first');
+  });
+
+  it('is nothing new for the place already chosen', () => {
+    expect(tappedPin({ id: 'first', coordinates: at(35.6467, 139.7101) }, FIRST)).toBeNull();
+  });
+
+  it('is the echo of Scribe’s own choice when it names another marker at the chosen place’s spot', () => {
+    // "second" was chosen from the list; the map answers with the first marker it finds there.
+    expect(tappedPin({ id: 'first', coordinates: at(35.6467, 139.7101) }, SECOND)).toBeNull();
+    expect(tappedPin({ id: 'first', coordinates: at(35.64670000001, 139.71009999999) }, SECOND)).toBeNull();
+  });
+
+  it('chooses a marker anywhere else', () => {
+    expect(tappedPin({ id: 'nami', coordinates: at(35.675, 139.763) }, SECOND)).toBe('nami');
+    expect(tappedPin({ id: 'near', coordinates: at(35.6468, 139.7101) }, SECOND)).toBe('near');
+  });
+
+  it('ignores a report with no id, and takes one with no coordinates by its id', () => {
+    expect(tappedPin({}, null)).toBeNull();
+    expect(tappedPin({ id: 'first' }, SECOND)).toBe('first');
+    expect(tappedPin({ id: 'second' }, SECOND)).toBeNull();
   });
 });
