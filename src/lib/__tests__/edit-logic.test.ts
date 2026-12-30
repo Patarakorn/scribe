@@ -2,7 +2,7 @@
 // on the phone looks at once.
 import { describe, expect, it } from 'vitest';
 
-import { canEdit, canStartRewrite, draftEdits, draftKey, editableParts, fittingDrafts, headlineBack, typedInto, withEdits, wordsBack, type Drafts } from '@/lib/edit-logic';
+import { canEdit, canStartRewrite, contextKept, contextOutcome, contextToast, draftEdits, draftKey, editableParts, fittingDrafts, headlineBack, typedInto, withEdits, wordsBack, type Drafts } from '@/lib/edit-logic';
 import { gapLine } from '@scribe/shared/recording';
 import type { SaveDetail } from '@/lib/save-logic';
 import { transcriptLines } from '@/lib/transcript-logic';
@@ -229,5 +229,29 @@ describe('what else can be started on the save', () => {
   it('nor while it is already being written again', () => {
     const busy = { ...detail(), item: { ...detail().item, rewriting: true } };
     expect(canStartRewrite(busy, { on: false })).toBe(false);
+  });
+});
+
+describe('a context note sent to the server (one path for the save page, the "…" sheet and the review card)', () => {
+  it('is kept when a rewrite was started or the note was stored for a save still being read', () => {
+    expect(contextOutcome({ ok: true, data: { status: 'rewriting' } })).toBe('rewriting');
+    expect(contextOutcome({ ok: true, data: { status: 'saved' } })).toBe('saved');
+    expect([contextKept('rewriting'), contextKept('saved')]).toEqual([true, true]);
+    expect([contextToast('rewriting'), contextToast('saved')]).toEqual([null, null]);
+  });
+
+  it('is not kept when the save was already being written again, and the person is told that, not that it was saved', () => {
+    const outcome = contextOutcome({ ok: false, status: 409, code: 'busy' });
+    expect(outcome).toBe('busy');
+    expect(contextKept(outcome)).toBe(false);
+    expect(contextToast(outcome)).toBe('Scribe is writing this save again. Add your context when it’s done.');
+  });
+
+  it('is not kept when the server could not be reached or refused it', () => {
+    for (const sent of [{ ok: false as const, status: null }, { ok: false as const, status: 503 }, { ok: false as const, status: 404 }, { ok: false as const, status: 401 }]) {
+      expect(contextOutcome(sent)).toBe('failed');
+    }
+    expect(contextKept('failed')).toBe(false);
+    expect(contextToast('failed')).toBe('Couldn’t save your context. Try again.');
   });
 });

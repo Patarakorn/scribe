@@ -81,7 +81,11 @@ const Retry = z.object({ action: z.literal('retry'), id: z.uuid() });
 const Warm = z.object({ action: z.literal('warm') });
 
 
-/** Saves the context note of a save that has been read and writes its article again. An empty note clears it. */
+/**
+ * Saves the context note of a save and, when it has been read, writes its article again. An empty
+ * note clears it. A save that is already being written again takes no other note: the answer is
+ * 409 `busy` and nothing is stored (the same note sent twice is answered `rewriting`).
+ */
 const Rewrite = z.object({ action: z.literal('rewrite'), id: z.uuid(), note: z.string().max(MAX_CONTEXT_NOTE_CHARS) });
 /** The words of a ready save, changed by the person (M12). Only the parts that changed are sent. */
 const Edit = z.object({ action: z.literal('edit'), id: z.uuid(), edits: TextEdits });
@@ -272,6 +276,7 @@ export type RecordStartResponse = { id: string; status: 'recording'; duplicate?:
 export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' | 'failed'; duplicate?: true; limit?: true };
 export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
+/** `rewriting`: the note is stored and the save is being written again. `saved`: stored for a save still being read, which reads it then. */
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
 /** `saved`: the words are stored and being chunked again. `unchanged`: the edit changed nothing. */
 export type EditResponse = { id: string; status: 'saved' | 'unchanged' };

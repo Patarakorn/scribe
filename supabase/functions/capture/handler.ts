@@ -773,7 +773,11 @@ async function rewrite(context: Context, id: string, note: string): Promise<Resp
   if (claimed.rows.length === 0) {
     const now = (await user.select(`items?select=id,rewriting,context_note&id=eq.${id}&deleted_at=is.null`)).rows[0];
     if (!now) return json({ error: 'not found' }, 404);
-    if (now.rewriting === true) return json({ id, status: 'rewriting' });
+    // Already being written again, for this note or for something else (the original asked for, a
+    // page added, a linked chat). The read that is running may have passed the note by, so nothing
+    // is stored: the same note sent twice (two taps on Save) is in and is told so, another note is
+    // refused as an edit is, and the phone does not tell the person it was saved.
+    if (now.rewriting === true) return storedNote(now.context_note) === text ? json({ id, status: 'rewriting' }) : json({ error: 'busy' }, 409);
     // Still being read: the pipeline reads the note itself when it gets there, and files by it
     // when it is not the note triage filed the save with.
     await user.update(`items?id=eq.${id}`, notePatch(now.context_note, text));

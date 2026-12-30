@@ -39,7 +39,7 @@ import { Shimmer, ShimmerText } from '@/components/shimmer';
 import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
-import { canEdit, draftEdits, fittingDrafts, typedInto, type Drafts } from '@/lib/edit-logic';
+import { canEdit, canStartRewrite, contextToast, draftEdits, fittingDrafts, typedInto, type Drafts } from '@/lib/edit-logic';
 import { rewriteContext, rewriteFromOriginal, saveEdits, saveHeadline, setSaveView, useSave } from '@/lib/save';
 import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, shareMessage, shownView, type MenuId, type ViewChange } from '@/lib/save-bar-logic';
 import { availableViews, deckOf, eventOf, followOf, SAVE_VIEWS, threadOf, transcriptOf, type SaveDetail, type SaveView } from '@/lib/save-logic';
@@ -286,10 +286,17 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
     }
     setViewing(item.id);
   };
-  const saveNote = (note: string) =>
-    void rewriteContext(item.id, note).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t save your context. Try again.' });
+  // A note has the save written again, so it waits while the save's words are being edited or
+  // the save is already being written again: the menu does not offer it then, and a sheet that
+  // was open when that began has its Save off.
+  const canNote = canStartRewrite(detail, { on: editing });
+  const saveNote = (note: string) => {
+    if (!canNote) return;
+    void rewriteContext(item.id, note).then((outcome) => {
+      const text = contextToast(outcome);
+      if (text) toast.show({ text });
     });
+  };
   /** What each entry of the "…" menu does. The entries themselves are `MENU` in save-bar-logic.ts. */
   const actions: Record<MenuId, () => void> = {
     original: openOriginal,
@@ -395,7 +402,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
         </Portal>
       ) : null}
       <Portal>
-        <ContextNoteSheet open={noting} note={item.context_note ?? ''} onSave={saveNote} onClose={() => setNoting(false)} />
+        <ContextNoteSheet open={noting} note={item.context_note ?? ''} canSave={canNote} onSave={saveNote} onClose={() => setNoting(false)} />
       </Portal>
       {viewing ? (
         <Portal>

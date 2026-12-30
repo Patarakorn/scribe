@@ -1,9 +1,10 @@
-import type { MovedResponse } from '@scribe/shared/capture';
+import type { MovedResponse, RewriteResponse } from '@scribe/shared/capture';
 import type { ProposedArea } from '@scribe/shared/triage';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { callCapture } from '@/lib/capture-api';
+import { contextOutcome, type ContextOutcome } from '@/lib/edit-logic';
 import {
   AREA_COLUMNS,
   EMPTY_LIBRARY,
@@ -238,13 +239,14 @@ export async function acceptSuggestion(reminderId: string): Promise<'added' | 'g
 }
 
 /**
- * Saves what the person wrote about a save. It goes through the server (M13): a save that has been
- * read is written again with the note in hand, and may move Area; one still being read keeps the
- * note for the pipeline to find.
+ * Saves what the person wrote about a save, and says what became of it. This is the one way a
+ * note reaches the server after the save exists: the review card, "Your context" on the article
+ * and the "…" sheet all end here. It goes through the server (M13): a save that has been read is
+ * written again with the note in hand, and may move Area; one still being read keeps the note for
+ * the pipeline to find; one already being written again takes nothing (`busy`).
  */
-export async function saveContext(itemId: string, note: string): Promise<boolean> {
-  const sent = await callCapture<{ id: string; status: 'rewriting' | 'saved' }>({ action: 'rewrite', id: itemId, note });
-  return sent.ok;
+export async function saveContext(itemId: string, note: string): Promise<ContextOutcome> {
+  return contextOutcome(await callCapture<RewriteResponse>({ action: 'rewrite', id: itemId, note }));
 }
 
 /** Remembers that the person moved a save, so Scribe files the next one like it better (PRD 7.2). */

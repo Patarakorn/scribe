@@ -10,7 +10,7 @@ import { SaveFooter } from '@/components/save/footer';
 import { Original } from '@/components/save/original';
 import { focusPosition, Label, Picture } from '@/components/save/parts';
 import { serif } from '@/lib/fonts';
-import { canStartRewrite, draftKey } from '@/lib/edit-logic';
+import { canStartRewrite, contextToast, draftKey } from '@/lib/edit-logic';
 import type { AreaRow } from '@/lib/library-logic';
 import { rewriteContext } from '@/lib/save';
 import { kickerLine, type SaveDetail } from '@/lib/save-logic';
@@ -49,8 +49,9 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
     const next = (draft ?? '').trim();
     setDraft(null);
     if (next === note.trim()) return;
-    void rewriteContext(detail.item.id, next).then((ok) => {
-      if (!ok) toast.show({ text: 'Couldn’t save your context. Try again.' });
+    void rewriteContext(detail.item.id, next).then((outcome) => {
+      const text = contextToast(outcome);
+      if (text) toast.show({ text });
     });
   };
 
