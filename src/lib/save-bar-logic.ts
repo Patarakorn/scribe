@@ -51,41 +51,36 @@ export function tabFade({ x, content, width }: { x: number; content: number; wid
 export type TabFrame = { x: number; width: number };
 /** How much of a tab at a cut edge shows: enough of its icon to read as a tab under the fade. */
 const PEEK = 0.6;
-const cutThrough = (frame: TabFrame) => frame.x + PEEK * frame.width;
 
 /**
- * How wide the tab row is drawn when it starts `start` points along and its tabs do not all fit
- * in `room`, or null when they do. The row is cut through a tab, PEEK of the way in, so that its
- * icon fades out at the edge. Cut where the room happened to end, it could end in the space before
- * a tab's icon, and then nothing showed that there were more (seen on the Mac, M12 V13). When too
- * little of the first tab past the edge would show, the cut goes through the tab before it. The
- * chosen tab (`chosen`, its place in `frames`) is never cut: its name is always whole.
+ * The part of the tab row that shows when its tabs do not all fit in `room`: where it starts and
+ * how wide it is drawn, or null when they all fit. Each edge is either the row's own end or a cut
+ * through a tab, PEEK of the way in from the side that shows, so that its icon fades out there.
+ * Cut wherever the room happened to end, the row could end in the space before a tab's icon, and
+ * then nothing showed that there were more (seen on the Mac, M12 V13). The chosen tab is always
+ * whole. The row starts as near its beginning as that allows, and from there shows as much as fits. `tail` is
+ * the space the row has after its last tab: a row that ends there shows it, so nothing fades.
  */
-export function tabWindow(frames: readonly TabFrame[], room: number, chosen: number, start = 0): number | null {
+export function tabSpan(frames: readonly TabFrame[], room: number, chosen: number, tail = 0): { start: number; width: number } | null {
   const last = frames[frames.length - 1];
-  if (!last || !(room > 0)) return null;
-  const content = last.x + last.width;
-  if (content <= room + 2) return null;
-  const end = start + room;
-  if (content <= end + 2) return content - start;
-  const first = frames.findIndex((frame) => frame.x + frame.width > end);
-  if (first === chosen) return room;
-  if (cutThrough(frames[first]) <= end) return cutThrough(frames[first]) - start;
-  const before = first - 1;
-  return before >= 0 && before !== chosen && cutThrough(frames[before]) > start ? cutThrough(frames[before]) - start : room;
-}
-
-/**
- * How far along the row starts: at the beginning, unless the chosen tab would not be whole there
- * (a save opened on a tab far along, or a tab chosen after the row was swiped). Then it starts
- * where the tab before the chosen one shows PEEK of itself, fading at the left edge.
- */
-export function tabStart(frames: readonly TabFrame[], chosen: number, room: number): number {
   const tab = frames[chosen];
-  const window = tabWindow(frames, room, chosen);
-  if (window === null || !tab || chosen === 0 || tab.x + tab.width <= window) return 0;
-  const before = frames[chosen - 1];
-  return before.x + (1 - PEEK) * before.width;
+  if (!last || !tab || !(room > 0)) return null;
+  const content = last.x + last.width + tail;
+  if (content <= room + 2) return null;
+  // Earliest first: the first start from which the chosen tab is whole wins.
+  const starts = [0, ...frames.slice(0, chosen).map((frame) => frame.x + (1 - PEEK) * frame.width)];
+  const ends = [content, ...frames.slice(chosen + 1).map((frame) => frame.x + PEEK * frame.width)];
+  let best: { start: number; width: number } | null = null;
+  for (const start of starts) {
+    if (start > tab.x) continue;
+    for (const end of ends) {
+      const width = end - start;
+      if (end < tab.x + tab.width || width > room) continue;
+      if (!best || (start === best.start && width > best.width)) best = { start, width };
+    }
+    if (best) return best;
+  }
+  return { start: tab.x, width: room };
 }
 
 // ---------------------------------------------------------------- the "…" menu

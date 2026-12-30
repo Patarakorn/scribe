@@ -8,7 +8,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PillButton } from '@/components/save/parts';
 import { useFrame } from '@/lib/frame';
-import { tabFade, tabStart, tabWindow, type BarTab, type TabFrame } from '@/lib/save-bar-logic';
+import { tabFade, tabSpan, type BarTab, type TabFrame } from '@/lib/save-bar-logic';
 import type { SaveView } from '@/lib/save-logic';
 import { useTheme } from '@/providers/theme';
 
@@ -46,6 +46,8 @@ const FADE = 18;
 const ICON_WIDTH = 38;
 const BAR_PADDING = 5;
 const RULE = { width: 0.5, margin: 2 };
+/** The space after the last tab, before the rule. */
+const ROW_TAIL = 4;
 const BESIDE_TABS = 2 * BAR_PADDING + RULE.width + 2 * RULE.margin + 3 * ICON_WIDTH;
 
 /**
@@ -60,12 +62,12 @@ function Tabs({ tabs, scrolls, onTab, room }: Pick<GlassBarProps, 'tabs' | 'scro
   const at = useRef({ x: 0, content: 0, width: 0 });
   const [fade, setFade] = useState({ left: false, right: false });
   const [width, setWidth] = useState(0);
-  // Where each tab is in the row, as drawn: the row is cut through a tab and not between two (`tabWindow`).
+  // Where each tab is in the row, as drawn: the row is cut through a tab and not between two (`tabSpan`).
   const [frames, setFrames] = useState<(TabFrame | undefined)[]>([]);
   const measured = frames.length === tabs.length && frames.every(Boolean) ? (frames as TabFrame[]) : [];
   const chosen = tabs.findIndex((tab) => tab.selected);
-  const start = measured.length > 0 ? tabStart(measured, chosen, room) : 0;
-  const window = measured.length > 0 ? tabWindow(measured, room, chosen, start) : null;
+  const span = measured.length > 0 ? tabSpan(measured, room, chosen, ROW_TAIL) : null;
+  const start = span?.start ?? 0;
   const frame = (index: number, next: TabFrame) =>
     setFrames((before) => {
       const old = before[index];
@@ -99,8 +101,8 @@ function Tabs({ tabs, scrolls, onTab, room }: Pick<GlassBarProps, 'tabs' | 'scro
         setWidth(event.nativeEvent.layout.width);
         measure({ width: event.nativeEvent.layout.width });
       }}
-      style={window === null ? { flexShrink: 1, flexGrow: 0 } : { width: window, flexShrink: 0, flexGrow: 0 }}
-      contentContainerStyle={{ alignItems: 'center', gap: 2, paddingRight: 4 }}>
+      style={span === null ? { flexShrink: 1, flexGrow: 0 } : { width: span.width, flexShrink: 0, flexGrow: 0 }}
+      contentContainerStyle={{ alignItems: 'center', gap: 2, paddingRight: ROW_TAIL }}>
       {tabs.map((tab, index) => (
         <Press
           key={tab.view}
