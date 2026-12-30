@@ -547,7 +547,12 @@ function linkAnswer(input: FakeUnderstandInput): unknown {
   const preamble = linkPreamble(input.rawText);
   const named = preamble.match(/^Title: (.+)$/m)?.[1]?.trim();
   const body = preamble.split('\n').filter((line) => !/^(Title|By|Caption): /.test(line)).join('\n');
-  const answer = noteAnswer(`${named ?? ''} ${body}`, input.areas, input.today);
+  // Words that say nothing about where they go are read with the person's note, as the real model
+  // reads both: a tsukemen reel "for the January trip" is Travel, not Fun.
+  const own = `${named ?? ''} ${body}`;
+  const note = input.contextNote ?? '';
+  const told = !TOPICS.some((entry) => entry.test.test(own)) && TOPICS.some((entry) => entry.test.test(note));
+  const answer = noteAnswer(told ? note : own, input.areas, input.today);
   const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area };
   const spoken = parseTimedText(input.rawText);
   const paragraphs = body.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);

@@ -132,6 +132,18 @@ describe('stand-in pipeline', () => {
     expect(noted.article!.blocks.slice(1)).toEqual(plain.article!.blocks);
   });
 
+  it('reads the note with a link whose own words name no topic, as the real model would', () => {
+    // The seeded tsukemen reel says nothing about travel; its note does. A note edit must not move it to Fun (e2e 21).
+    const rawText = 'Tsukemen, explained in ninety seconds\n\nHow to order it, dip it and finish the broth.\n\nTsukemen is ramen taken apart.';
+    const input = { type: 'reel' as const, width: null, height: null, rawText, areas, today };
+    const read = (contextNote?: string) => normalizeUnderstand(fakeUnderstandRaw({ ...input, contextNote }), { type: 'reel', areas, goals: [], turns: [] })!.area_ids;
+    expect(read()).toEqual([id(3)]);
+    expect(read('For the January trip. We land at Haneda on the 3rd. Ana is vegetarian.')).toEqual([id(4)]);
+    // A save that names its own topic keeps it, whatever the note's words.
+    const gym = { ...input, rawText: 'Push day at the gym\n\nFive movements.' };
+    expect(normalizeUnderstand(fakeUnderstandRaw({ ...gym, contextNote: 'For the trip' }), { type: 'reel', areas, goals: [], turns: [] })!.area_ids).toEqual([id(2)]);
+  });
+
   it('picks a cover subject from the Area and what is saved in it', () => {
     expect(fakeCoverPick({ name: 'Fun', emoji: '🎈', titles: ['Hot pot night groceries'] })).toEqual({
       subject: 'A still life for Fun: Hot pot night groceries',
