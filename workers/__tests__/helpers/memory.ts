@@ -30,7 +30,7 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
       log.push({ op: 'select', table: name, filter });
       const rows = table(name).filter((row) => matches(row, filter));
       const by = options.order;
-      if (by) rows.sort((a, b) => String(a[by]).localeCompare(String(b[by])));
+      if (by) rows.sort((a, b) => (typeof a[by] === 'number' && typeof b[by] === 'number' ? (a[by] as number) - (b[by] as number) : String(a[by]).localeCompare(String(b[by]))));
       return rows.slice(0, options.limit ?? rows.length).map((row) => ({ ...row })) as never;
     },
     async insert(name, rows, options = {}) {
