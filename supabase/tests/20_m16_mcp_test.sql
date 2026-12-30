@@ -10,7 +10,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(119);
+select plan(121);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users (id, instance_id, aud, role, email)
@@ -96,6 +96,25 @@ select is_empty(
 select ok(
   tests.guarded('storage.objects', 'r') and tests.guarded('storage.objects', 'a') and tests.guarded('storage.objects', 'w') and tests.guarded('storage.objects', 'd'),
   'files are closed to a connected app, for every command'
+);
+
+-- The policies bind a function only while it runs as its caller, and a view only while it reads as
+-- its caller. One that runs as its owner would be a way around them for any signed-in token.
+select is_empty(
+  $$ select p.oid::regprocedure::text
+     from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.prosecdef
+       and p.prorettype <> 'trigger'::regtype
+       and has_function_privilege('authenticated', p.oid, 'execute') $$,
+  'no function a signed-in caller can run in public runs as its owner'
+);
+select is_empty(
+  $$ select c.relname::text
+     from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')
+       and has_table_privilege('authenticated', c.oid, 'select')
+       and not coalesce((select o.option_value = 'true' from pg_options_to_table(c.reloptions) o where o.option_name = 'security_invoker'), false) $$,
+  'no view a signed-in caller can read in public reads as its owner'
 );
 
 -- ---------------------------------------------------------------- one row of everything, for person A

@@ -329,6 +329,9 @@ try {
   const unknown = await authorize(randomUUID(), REDIRECT);
   check(unknown.status >= 400 || !(unknown.location ?? '').includes('authorization_id'), `an app nobody registered is refused (${unknown.status})`);
 
+  const plain = await fetch(`${url}/auth/v1/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, state: 'no-pkce' })}`, { redirect: 'manual', headers: { apikey: key } });
+  await plain.body?.cancel();
+  check(!(plain.headers.get('location') ?? '').includes('authorization_id'), `a request without PKCE is not taken (${plain.status})`);
   const first = await authorize(clientId, REDIRECT, false);
   const landing = first.location ? new URL(first.location) : null;
   check((first.status === 302 || first.status === 303) && landing?.pathname === '/oauth/consent', `Auth sends the browser to the page, with no project key asked of it (${first.status}${landing ? `, ${landing.origin}${landing.pathname}` : ''})`);

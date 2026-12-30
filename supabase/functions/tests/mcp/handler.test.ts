@@ -296,6 +296,20 @@ Deno.test('mcp list_areas: the person’s Areas in the app’s order, and nobody
   assertEquals((await call(b, 'list_areas', {}, b.tokens.b)).data.areas, [{ id: areaId(9), name: 'Secret Plans', emoji: '🕵️' }]);
 });
 
+Deno.test('mcp: two people asking at the same moment each get their own answer, in both eras', async () => {
+  // One handler serves every request. Nothing of one caller may be left in it for the next.
+  const b = backend();
+  const asks = Array.from({ length: 24 }, (_, at) => ({ mine: at % 2 === 0, era: (at % 4 < 2 ? '2025' : '2026') as Era }));
+  const answers = await Promise.all(asks.map((ask) => call(b, 'list_areas', {}, ask.mine ? b.tokens.a : b.tokens.b, ask.era)));
+  answers.forEach((answer, at) => {
+    const names = answer.data.areas.map((area: { name: string }) => area.name).join();
+    assertEquals(names, asks[at].mine ? 'Fun,Travel,Building' : 'Secret Plans');
+  });
+  // Each call was counted against the person who made it.
+  const counted = (user: string) => b.tables.usage_daily.filter((row) => row.user_id === user).reduce((sum, row) => sum + Number(row.mcp_calls ?? 0), 0);
+  assertEquals([counted(USER_A), counted(USER_B)], [12, 12]);
+});
+
 Deno.test('mcp search_saves: finds the person’s saves by the search chat uses, and says only what a result needs', async () => {
   const b = backend();
   const answer = await call(b, 'search_saves', { query: 'where to eat in Tokyo' });
