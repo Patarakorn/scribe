@@ -93,3 +93,17 @@ export const FAKE_LECTURE = {
 
 /** The slide with this title, when the lecture has one. */
 export const fakeSlide = (title: string): FakeSlide | undefined => FAKE_LECTURE.slides.find((slide) => slide[0] === title.trim());
+
+/**
+ * The slides of the lecture the stand-in "hears" in every recording (`fakeTranscript`): M14's
+ * fixture deck, `fixtures/m14/table-of-answers-slides.pdf`. Each title is a phrase of that
+ * lecture, so the stand-in can say when the slide came up; "Office hours" is never said, so a
+ * local run also has a slide with nothing said on it. [the title, the sentence under it]
+ */
+export const FAKE_TABLE_SLIDES: readonly (readonly [title: string, body: string])[] = [
+  ['A table of answers', 'Filled one row at a time.'],
+  ['The order matters', 'A cell may only use cells that are already filled.'],
+  ['Office hours', 'Thursdays at four, in room 2.14.'],
+  ['The cost is the number of cells', 'Times the work done in each one.'],
+  ['The answer sits in the last cell', 'The path back to the start explains it.'],
+];

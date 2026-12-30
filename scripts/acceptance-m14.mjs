@@ -12,7 +12,13 @@
 //     takes it in when it is read;
 //   * words the person edited are kept: an edited save that is added to gives them to the new
 //     save, and an edited save that already has pages keeps its text and gains the page;
-//   * nobody else can add to, or take from, a save that is not theirs.
+//   * nobody else can add to, or take from, a save that is not theirs;
+//   * a lecture recorded with its slides attached says which slide was up when: in slide order,
+//     every time the start of a line that was said. The answer is kept when the recording is
+//     written again for another reason, and still fits after "Transcribe again". Against the
+//     stand-in, whose lecture the fixture deck was written for, the slides and times are exactly
+//     the expected ones; against the real models only the shape is checked, because the stored
+//     clip is not a lecture on these slides (that check is Perce's, in docs/verify/m14.md).
 //
 //   node scripts/acceptance-m14.mjs --local     the local stack and the stand-in model
 //   node scripts/acceptance-m14.mjs             the hosted project and the real models
@@ -28,6 +34,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { FAKE_TABLE_SLIDES } from '../supabase/functions/_shared/shared/fake-deck.ts';
 import { MAX_GUIDE_PAGES } from '../supabase/functions/_shared/shared/mixed.ts';
 import { audioPath, BUCKET_AUDIO, SEGMENT_MIME } from '../supabase/functions/_shared/shared/recording.ts';
 import { assertLocal, localStack } from './local-stack.mjs';
@@ -158,7 +165,7 @@ async function search(who, text, itemIds) {
 }
 
 // ------------------------------------------------------------------ what the phone sends
-const made = { items: [], recordings: [] };
+const made = { items: [], recordings: [], decks: [] };
 const work = mkdtempSync(`${tmpdir()}/scribe-m14-`);
 const now = () => new Date().toISOString();
 
@@ -180,6 +187,7 @@ const picture = (path) => {
 const POSTER = picture('fixtures/m1/batch-1-trivia.png');
 const LIST = picture('fixtures/m1/groceries.png');
 const HANDOUT = 'fixtures/m7/class-notes-week-9.pdf';
+const SLIDES = 'fixtures/m14/table-of-answers-slides.pdf';
 const CLIP = readFileSync(root + 'fixtures/m6/segment.m4a');
 const prepared = new Map();
 function files(shot) {
@@ -451,6 +459,83 @@ try {
   const stamped = await capture({ action: 'combine', id: randomUUID(), item_ids: [randomUUID()], at_seconds: [3] });
   check(stamped.status === 400, `a second without a save to add to is refused (${stamped.status})`);
 
+  // ---------------------------------------------------------------- 6. a lecture with its slides
+  console.log('\n6. A lecture recorded with its slides attached');
+  const TALK = 'Acceptance: lecture with slides';
+  const talk = await startRecording(TALK);
+  const deck = await savePdf(SLIDES, { joins: talk.id });
+  made.decks.push(deck.id);
+  check(talk.ok && deck.ok, `the recording has begun, and the slides that join it are sent (${talk.status}, ${deck.status})`);
+  const deckRow = await settled(deck.id);
+  const deckPages = deckRow?.view_data?.pages ?? [];
+  check(deckRow?.status === 'ready' && deckRow.view === 'deck' && deckPages.length === FAKE_TABLE_SLIDES.length, `the slides are read as a deck of ${FAKE_TABLE_SLIDES.length} (${deckRow?.status} ${deckRow?.view} ${deckPages.length})`);
+  check(deckRow?.hidden_in_areas === true && (await areasOf(deck.id)).length === 0, 'and are in no Area by themselves');
+  const pinnedDeck = await addTo(talk.id, [deck.id], { at_seconds: [5] });
+  check(pinnedDeck.status === 200 && pinnedDeck.body.combined === 'added', `the recording takes them while it runs (${pinnedDeck.status} ${pinnedDeck.body.combined ?? pinnedDeck.body.error ?? ''})`);
+  const talkStop = await finishRecording(talk.id, TALK, 3);
+  check(talkStop.status === 200, `Stop is taken as always (${talkStop.status})`);
+  const slidesOf = (row) => row?.view_data?.slides ?? null;
+  const talked = await until(() => itemRow(talk.id), (row) => (row?.status === 'ready' && row.rewriting === false && slidesOf(row) !== null) || row?.status === 'failed');
+  check(talked?.status === 'ready' && talked.type === 'recording' && talked.view === 'transcript', `the recording is read, and is a recording (${talked?.status}${talked?.error ? `: ${talked.error}` : ''})`);
+  check(talked?.view_data?.attached?.[0]?.item_id === deck.id && talked.view_data.attached[0].t === 5, 'the slides are listed on it where they were attached, at 0:05');
+
+  /** The lines of a transcript as it is stored: "[m:ss] words". */
+  const linesOf = (row) =>
+    String(row?.raw_text ?? '')
+      .split('\n')
+      .map((line) => line.match(/^\[(?:(\d+):)?(\d+):(\d\d)\] (.*)$/))
+      .filter(Boolean)
+      .map((match) => ({ t: Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]), text: match[4] }));
+  /** What must hold of any answer, whoever gave it. */
+  const wellFormed = (row) => {
+    const slides = slidesOf(row);
+    const starts = new Set(linesOf(row).map((line) => line.t));
+    const spans = slides?.spans ?? [];
+    return (
+      slides?.item_id === deck.id &&
+      spans.length <= 120 &&
+      spans.every((span, index) => Number.isInteger(span.n) && span.n >= 1 && span.n <= deckPages.length && starts.has(span.t) && (index === 0 || (span.n > spans[index - 1].n && span.t >= spans[index - 1].t)))
+    );
+  };
+  const clockOf = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const spansShown = (row) => (slidesOf(row)?.spans ?? []).map((span) => `${span.n} at ${clockOf(span.t)}`).join(', ') || 'none';
+  check(wellFormed(talked), `it says which slide was up when: in slide order, each at the start of a line (${spansShown(talked)})`);
+  if (local) {
+    // The stand-in hears the lecture these slides were written for, so the answer is known: each
+    // slide at the first line, from the one before on, that says its title. "Office hours" is never said.
+    const wanted = [];
+    let fromLine = 0;
+    const spoken = linesOf(talked);
+    FAKE_TABLE_SLIDES.forEach(([title], index) => {
+      const at = spoken.findIndex((line, place) => place >= fromLine && line.text.toLowerCase().includes(title.toLowerCase()));
+      if (at < 0) return;
+      wanted.push({ n: index + 1, t: spoken[at].t });
+      fromLine = at;
+    });
+    check(wanted.length === 4 && JSON.stringify(slidesOf(talked)?.spans) === JSON.stringify(wanted), `the slides and their times are the expected ones (${wanted.map((span) => `${span.n} at ${clockOf(span.t)}`).join(', ')})`);
+    check(!(slidesOf(talked)?.spans ?? []).some((span) => span.n === 3), 'and the slide nobody talked about has no time');
+  }
+  const askedSlides = async () => (await rest(`job_log?select=id&item_id=eq.${talk.id}&stage=eq.slides`)).length;
+  const askedOnce = await askedSlides();
+  check(askedOnce === 1, `the model was asked once (${askedOnce})`);
+
+  console.log('\n   Written again for another reason');
+  const asideNote = await saveNote('Bring the worked example to the next class.', { joins: talk.id });
+  const afterwards = await addTo(talk.id, [asideNote.id]);
+  check(afterwards.status === 200 && afterwards.body.combined === 'added', `a note is added to the lecture afterwards (${afterwards.status} ${afterwards.body.combined ?? afterwards.body.error ?? ''})`);
+  const rewrote = await until(() => itemRow(talk.id), (row) => row?.rewriting === false && (row?.view_data?.attached ?? []).length === 2);
+  check((rewrote?.view_data?.attached ?? []).length === 2 && JSON.stringify(slidesOf(rewrote)) === JSON.stringify(slidesOf(talked)), 'the slides and their times are as they were');
+  check((await askedSlides()) === askedOnce, 'and the model was not asked again');
+
+  console.log('\n   "Transcribe again"');
+  const redoAnswer = await patiently({ action: 'retranscribe', id: talk.id });
+  check(redoAnswer.status === 200, `the recording is transcribed again (${redoAnswer.status} ${redoAnswer.body.error ?? ''})`);
+  await sleep(local ? 600 : 5000);
+  const redoneRow = await until(() => itemRow(talk.id), (row) => row?.rewriting === false && row?.status === 'ready');
+  check(redoneRow?.type === 'recording' && (redoneRow?.view_data?.attached ?? []).length === 2, 'it still lists what was added to it');
+  check(wellFormed(redoneRow), `and its slides fit the transcript it has now (${spansShown(redoneRow)})`);
+  check((await itemRow(deck.id))?.hidden_in_areas === true, 'the slides are still shown only through the lecture');
+
   console.log(`\n  took ${Math.round((Date.now() - startedAt) / 1000)} s`);
 } finally {
   // Leave the account as it was found.
@@ -462,7 +547,7 @@ try {
   if (made.items.length > 0) {
     const list = made.items.join(',');
     await quiet(fetch(`${url}/storage/v1/object/originals`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: made.items.flatMap((id) => [`${me.userId}/${id}/original.jpg`, `${me.userId}/${id}/original.pdf`]) }) }));
-    await quiet(fetch(`${url}/storage/v1/object/derived`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: made.items.map((id) => `${me.userId}/${id}/thumb.jpg`) }) }));
+    await quiet(fetch(`${url}/storage/v1/object/derived`, { method: 'DELETE', headers: { ...me.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [...made.items.map((id) => `${me.userId}/${id}/thumb.jpg`), ...made.decks.flatMap((id) => FAKE_TABLE_SLIDES.flatMap((_, index) => [`${me.userId}/${id}/page-${index + 1}.jpg`, `${me.userId}/${id}/page-${index + 1}-s.jpg`]))] }) }));
     await quiet(rest(`reminders?source_item_id=in.(${list})`, { method: 'DELETE', headers: quietly }));
     await quiet(rest(`items?id=in.(${list})`, { method: 'DELETE', headers: quietly }));
   }

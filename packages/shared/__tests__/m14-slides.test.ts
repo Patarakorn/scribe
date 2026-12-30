@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fakeSlideMatchRaw, fakeTranscript } from '../src/fake-ai';
+import { FAKE_TABLE_SLIDES } from '../src/fake-deck';
 import { clockLabel, parseTimedText, type Segment } from '../src/links';
 import { MISSING_LINE, recordingRawText, stitchSegments } from '../src/recording';
 import { normalizeSlideSpans, SLIDE_MATCH_JSON_SCHEMA, SLIDE_SPANS_MAX, slideInputs, slideLines, slideMatchPrompt, slideSaid, SlidesData, slidesKey } from '../src/slides';
@@ -164,7 +165,7 @@ describe('the view of a recording', () => {
 
 describe('the stand-in', () => {
   // The fixture deck's titles are phrases of the stand-in lecture, so a local run has an answer to check.
-  const TITLES = ['A table of answers', 'The order matters', 'A slide nobody talks about', 'The cost is the number of cells', 'The answer sits in the last cell'];
+  const TITLES = FAKE_TABLE_SLIDES.map(([title]) => title);
   const spoken = parseTimedText(
     recordingRawText(stitchSegments([0, 1, 2].map((ord) => ({ ord, t_start: ord * 60, t_end: ord * 60 + 60, overlap: 0, gap: 0, text: fakeTranscript(ord) })))),
   );

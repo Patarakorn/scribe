@@ -3,6 +3,7 @@
 // view. It is kept as it is while the transcript and the deck stay the same, asked again when
 // either changes, and never stands in the way of the recording being written.
 import { fakeTranscript } from '@scribe/shared/fake-ai';
+import { FAKE_TABLE_SLIDES } from '@scribe/shared/fake-deck';
 import { parseTimedText } from '@scribe/shared/links';
 import { recordingRawText, stitchSegments } from '@scribe/shared/recording';
 import { TranscriptData } from '@scribe/shared/understand';
@@ -56,7 +57,7 @@ const save = (itemId: string, over: Row): Row => ({
 });
 const page = (parent: string, child: string, over: Row = {}): Row => ({ id: `rel-${parent.slice(-2)}-${child.slice(-2)}`, user_id: USER, parent_item_id: parent, child_item_id: child, kind: 'combined', status: 'accepted', in_guide: true, t_seconds: null, ...over });
 
-const TITLES = ['A table of answers', 'The order matters', 'A slide nobody talks about', 'The cost is the number of cells', 'The answer sits in the last cell'];
+const TITLES = FAKE_TABLE_SLIDES.map(([title]) => title);
 const slide = (n: number, title: string) => ({ n, image_path: `${USER}/${DECK}/deck/page-${n}.jpg`, thumb_path: `${USER}/${DECK}/deck/thumb-${n}.jpg`, title, notes: `Notes on slide ${n}.`, terms: [] });
 const deck = (itemId = DECK, over: Row = {}) =>
   save(itemId, {
