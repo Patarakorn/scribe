@@ -19,7 +19,7 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { createUIMessageStreamResponse, isStepCount, type LanguageModel, type ModelMessage, streamText, type ToolSet } from 'ai';
 
-import { isOAuthClientToken } from '../_shared/caller.ts';
+import { callerKind } from '../_shared/caller.ts';
 import { restClient, type Rest, type Row } from '../_shared/rest.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import {
@@ -114,6 +114,8 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   }
 
   // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+  // Whose session it is, the app's own or one of an app the person connected, is asked beside it.
+  const kind = callerKind(settings, deps.fetch, token);
   let userId: string | undefined;
   try {
     const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, { headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` } });
@@ -126,7 +128,9 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
   // Auth says the same of a token its OAuth server gave to an app the person connected. Such an
   // app reads through `mcp` and does nothing else (_shared/caller.ts).
-  if (isOAuthClientToken(token)) return json({ error: 'forbidden' }, 403);
+  const whose = await kind;
+  if (whose === null) return json({ error: 'try again' }, 503);
+  if (whose !== 'person') return json({ error: 'forbidden' }, 403);
 
   let body: unknown;
   try {

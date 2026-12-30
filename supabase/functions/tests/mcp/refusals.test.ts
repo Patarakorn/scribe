@@ -229,7 +229,8 @@ Deno.test('capture: the Scribe app’s own session is asked about once and then 
   // The share card has no session, only its own token: there is nothing to ask about.
   const shared = capture.backend();
   shared.tables.devices.push({ id: 'de000001-0000-4000-8000-000000000000', user_id: capture.USER_A, capture_token_hash: await capture.sha256(capture.CAPTURE_TOKEN) });
-  const response = await handleCapture(capture.share(capture.note()), shared.deps);
+  // (A share card saves links, and only links.)
+  const { result: response } = await capture.withConsole(() => handleCapture(capture.share(capture.link('https://www.instagram.com/reel/C8onigiri/')), shared.deps));
   assertEquals(response.status, 200);
   assertEquals(shared.calls.filter((entry) => new URL(entry.request.url).pathname.endsWith('/rpc/caller_kind')).length, 0);
 });

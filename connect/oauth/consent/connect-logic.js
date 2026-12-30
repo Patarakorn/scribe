@@ -7,6 +7,9 @@
 //     in it is read, so it cannot name an app or an address to go to.
 //   - The person is asked only when the request names the app, where it sends them back to, and
 //     whose account is signed in.
+//   - An app gets what the page says and no more: a request that asks Auth for anything beyond
+//     the account's email address (a name, a phone number, a sign-in token) cannot be allowed.
+//   - Nothing happens without a tap. An app the person allowed before is still asked about.
 //   - The browser is sent only to the address Auth answers with, and only when that is the
 //     address the request named.
 //   - A password or a token goes in a request's body or header, never in an address.
@@ -21,7 +24,11 @@ export const WORDS = {
   signIn: 'Sign in',
   signOut: 'Sign out',
   /** @param {string} app */
-  asks: (app) => `${app} wants to read your saves, Areas and reminders. It cannot add, change or delete anything.`,
+  asks: (app) => `${app} wants to read your saves, Areas and reminders. It will see your email address. It cannot add, change or delete anything.`,
+  /** @param {string} where */
+  again: (where) => `You allowed this app before. If you continue, you go back to ${where}.`,
+  /** @param {string} app @param {string} asked */
+  tooMuch: (app, asked) => `${app} asks for more than Scribe gives to other apps: ${asked}. It cannot be connected this way.`,
   /** @param {string} where */
   returnsTo: (where) => `After you choose, you go back to ${where}.`,
   /** @param {string} email */
@@ -29,6 +36,10 @@ export const WORDS = {
   stays: 'It keeps this access until you remove it here, under Connected apps.',
   allow: 'Allow',
   deny: 'Don’t allow',
+  goOn: 'Continue',
+  cancel: 'Cancel',
+  back: 'Go back to the app',
+  stopped: 'Nothing was sent. You can close this page.',
   apps: 'Connected apps',
   remove: 'Remove',
   noApps: 'No apps are connected.',
@@ -114,22 +125,50 @@ function whereTo(url) {
   return `an app on this device (${url.protocol}//${url.host})`;
 }
 
+/** The one thing Auth is asked to give an app besides the token: the account's email address, which the token carries anyway. */
+const GIVEN = new Set(['email']);
+/** The other scopes Auth knows, in words. Any other is shown by its own name. */
+const SCOPE_WORDS = new Map([
+  ['openid', 'a sign-in token'],
+  ['profile', 'your name and picture'],
+  ['phone', 'your phone number'],
+]);
+
+/**
+ * What a request asks for beyond what Scribe gives, in words, or '' when it asks for no more.
+ * @param {string} scope The request's scopes as Auth reports them, separated by spaces.
+ */
+function askedBeyond(scope) {
+  const more = [...new Set(scope.split(/\s+/).filter((name) => name !== '' && !GIVEN.has(name)))];
+  const said = [...new Set(more.map((name) => SCOPE_WORDS.get(name) ?? `“${words(name, 40)}”`))].join(', ');
+  return said.length > 400 ? `${said.slice(0, 399)}…` : said;
+}
+
 /**
  * What to do with Auth's answer about a request.
+ *   ask     the person chooses Allow or Don't allow;
+ *   again   they allowed this app before, and Auth answered with the address alone: the page still asks;
+ *   refuse  the app asked for more than Scribe gives, and the only way on is back to the app, refused;
+ *   broken  the request cannot be shown safely.
  * @param {any} details
- * @returns {{ kind: 'ask', appName: string, returnsTo: string, email: string, redirectUri: string } | { kind: 'go', url: string } | { kind: 'broken' }}
+ * @returns {{ kind: 'ask', appName: string, returnsTo: string, email: string, redirectUri: string } | { kind: 'refuse', appName: string, returnsTo: string, email: string, redirectUri: string, asked: string } | { kind: 'again', url: string, returnsTo: string } | { kind: 'broken' }}
  */
 export function consentModel(details) {
   if (details === null || typeof details !== 'object') return { kind: 'broken' };
   if (typeof details.redirect_url === 'string' && details.client === undefined) {
     const url = safeRedirect(details.redirect_url, null);
-    return url ? { kind: 'go', url } : { kind: 'broken' };
+    const to = url ? parse(url) : null;
+    return url && to ? { kind: 'again', url, returnsTo: whereTo(to) } : { kind: 'broken' };
   }
   const appName = words(details.client?.name, 60);
   const email = words(details.user?.email, 120);
   const redirect = parse(details.redirect_uri);
   if (!appName || !email || !redirect || !isAppAddress(redirect)) return { kind: 'broken' };
-  return { kind: 'ask', appName, returnsTo: whereTo(redirect), email, redirectUri: details.redirect_uri };
+  // Not knowing what was asked is no reason to ask the person.
+  if (typeof details.scope !== 'string') return { kind: 'broken' };
+  const asked = askedBeyond(details.scope);
+  const request = { appName, returnsTo: whereTo(redirect), email, redirectUri: details.redirect_uri };
+  return asked === '' ? { kind: 'ask', ...request } : { kind: 'refuse', ...request, asked };
 }
 
 /**

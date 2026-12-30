@@ -9,9 +9,9 @@
 //
 // What keeps this safe does not rest on this file alone:
 //   - The token is the person's own session with a `client_id` claim. The database lets such a
-//     token read eight tables and change nothing (migration m16_mcp), and `chat`, `capture` and
-//     `account` refuse it. This function is one of several doors that are closed to it, and the
-//     only one that is open.
+//     token read seven tables, and in them only the rows the tools show, and change nothing
+//     (migrations m16_mcp and m16_mcp_review), and `chat`, `capture` and `account` refuse it.
+//     This function is one of several doors that are closed to it, and the only one that is open.
 //   - Every read is the Data API with the caller's token, so row-level security decides what a
 //     tool can see. The server key is used for one thing: counting the call against the day.
 //   - Only an app's token is served here: a Scribe app session (no `client_id`) is refused.
@@ -42,8 +42,13 @@ export type McpDeps = {
 export const CALLS_PER_DAY = 300;
 /** A question, a few ids. Nothing a tool takes comes near this. */
 const MAX_BODY_BYTES = 64 * 1024;
-/** Auth's tokens are well under this. Anything longer is not one. */
-const MAX_TOKEN_CHARS = 4096;
+/**
+ * A token carries the person's `user_metadata` and `app_metadata`, so its length is theirs and
+ * not fixed. This is what gateways take as one header line; anything longer is not a token.
+ */
+const MAX_TOKEN_CHARS = 8192;
+/** The one scope an app needs to ask for. The consent page refuses a request for more (connect/). */
+const SCOPE = 'email';
 const AUTH_TIMEOUT_MS = 8000;
 const METADATA_PATHS = new Set(['/.well-known/oauth-protected-resource', '/oauth-protected-resource']);
 /** What a client may ask for. Everything else the protocol knows (resources, prompts, subscriptions, tasks) is not here. */
@@ -190,12 +195,13 @@ export async function handleMcp(request: Request, deps: McpDeps): Promise<Respon
   const base = publicBase(settings, request);
   const resource = `${base}/functions/v1/mcp`;
   if (metadata) {
-    // RFC 9728. No scopes are named: Auth has none that narrow access, the database does that.
-    return json({ resource, authorization_servers: [`${base}/auth/v1`], bearer_methods_supported: ['header'], resource_name: 'Scribe' });
+    // RFC 9728. Auth has no scope that narrows access, the database does that. The one scope
+    // named is the least Auth gives, so that an app asks for it and not for a name or a phone number.
+    return json({ resource, authorization_servers: [`${base}/auth/v1`], bearer_methods_supported: ['header'], scopes_supported: [SCOPE], resource_name: 'Scribe' });
   }
 
   const challenge = (invalid: boolean) =>
-    json({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': `Bearer ${invalid ? 'error="invalid_token", ' : ''}resource_metadata="${resource}/.well-known/oauth-protected-resource"` });
+    json({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': `Bearer ${invalid ? 'error="invalid_token", ' : ''}resource_metadata="${resource}/.well-known/oauth-protected-resource", scope="${SCOPE}"` });
 
   // The header only. A token in the address would end up in logs along the way.
   const authorization = request.headers.get('authorization');
@@ -269,10 +275,13 @@ export async function handleMcp(request: Request, deps: McpDeps): Promise<Respon
       }
     },
     // The one use of the server key: the counter a person, and an app of theirs, may not move.
-    claim: async (day) => {
-      const counted = await restClient(settings, deps.fetch, 'server').rpc('claim_mcp_call', { p_user_id: caller.userId, p_day: day, p_limit: CALLS_PER_DAY });
-      if (!counted.ok) return 'failed';
-      return counted.data === true ? 'counted' : 'limit';
+    // It answers with the person's time zone as well, which an app's token cannot read.
+    claim: async () => {
+      const counted = await restClient(settings, deps.fetch, 'server').rpc('claim_mcp_call', { p_user_id: caller.userId, p_now: deps.now().toISOString(), p_limit: CALLS_PER_DAY });
+      const answer = counted.ok ? (counted.data as { counted?: unknown; time_zone?: unknown } | null) : null;
+      // Anything but a plain yes or no is a counter that failed, and nothing is read.
+      if (typeof answer !== 'object' || answer === null || Array.isArray(answer) || typeof answer.counted !== 'boolean') return { outcome: 'failed' };
+      return { outcome: answer.counted ? 'counted' : 'limit', timeZone: typeof answer.time_zone === 'string' ? answer.time_zone : null };
     },
     now: deps.now,
   };

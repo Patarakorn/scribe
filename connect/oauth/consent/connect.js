@@ -35,6 +35,8 @@ function start() {
   const connect = createConnect({ supabaseUrl: CONFIG.supabaseUrl, publishableKey: CONFIG.publishableKey, fetch: (url, init) => fetch(url, init) });
   /** @type {string | null} */
   let accessToken = null;
+  /** The email of the account that signed in on this page, for the line that says whose it is. */
+  let signedInAs = '';
   let busy = false;
 
   /** Ends the session and sends the browser on. @param {string} url */
@@ -110,12 +112,32 @@ function start() {
     const answer = await connect.authorization(authorizationId, accessToken);
     if (!answer.ok) return stop(answer.reason);
     const model = answer.model;
-    // The person approved this app before: Auth has already answered for them.
-    if (model.kind === 'go') return leave(model.url);
+    const allow = el('allow');
+    const deny = el('deny');
 
-    el('consent-asks').textContent = WORDS.asks(model.appName);
-    el('consent-returns').textContent = WORDS.returnsTo(model.returnsTo);
-    el('consent-account').textContent = WORDS.signedInAs(model.email);
+    if (model.kind === 'again') {
+      // The person allowed this app before, and Auth has already answered for them. The page
+      // still asks, and the browser goes nowhere until they tap.
+      el('consent-asks').textContent = WORDS.again(model.returnsTo);
+      el('consent-returns').hidden = true;
+      el('consent-stays').hidden = false;
+      el('consent-account').textContent = signedInAs ? WORDS.signedInAs(signedInAs) : '';
+      allow.hidden = false;
+      allow.textContent = WORDS.goOn;
+      deny.textContent = WORDS.cancel;
+      allow.onclick = () => once(() => leave(model.url));
+      deny.onclick = () =>
+        once(async () => {
+          const token = accessToken;
+          accessToken = null;
+          if (token) await connect.signOut(token);
+          el('consent').hidden = true;
+          say(WORDS.stopped);
+        });
+      say('');
+      return show('consent');
+    }
+
     /** @param {'approve' | 'deny'} action */
     const decide = (action) =>
       once(async () => {
@@ -124,8 +146,26 @@ function start() {
         if (!decided.ok) return stop(decided.reason);
         await leave(decided.url);
       });
-    el('allow').onclick = () => decide('approve');
-    el('deny').onclick = () => decide('deny');
+    el('consent-returns').hidden = false;
+    el('consent-returns').textContent = WORDS.returnsTo(model.returnsTo);
+    el('consent-account').textContent = WORDS.signedInAs(model.email);
+    if (model.kind === 'refuse') {
+      // The app asked Auth for more than reading. There is nothing to allow: the one button
+      // sends the person back to the app with a refusal.
+      el('consent-asks').textContent = WORDS.tooMuch(model.appName, model.asked);
+      el('consent-stays').hidden = true;
+      allow.hidden = true;
+      allow.onclick = null;
+      deny.textContent = WORDS.back;
+    } else {
+      el('consent-asks').textContent = WORDS.asks(model.appName);
+      el('consent-stays').hidden = false;
+      allow.hidden = false;
+      allow.textContent = WORDS.allow;
+      allow.onclick = () => decide('approve');
+      deny.textContent = WORDS.deny;
+    }
+    deny.onclick = () => decide('deny');
     say('');
     show('consent');
   }
@@ -152,6 +192,7 @@ function start() {
       password.value = '';
       if (!signedIn.ok) return say(WORDS[signedIn.reason], 'error');
       accessToken = signedIn.accessToken;
+      signedInAs = signedIn.email;
       el('apps-account').textContent = WORDS.signedInAs(signedIn.email);
       if (request.view === 'consent') await showRequest(request.authorizationId);
       else await showApps();
