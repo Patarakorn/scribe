@@ -68,12 +68,6 @@ export function parseCaptureLink(path: unknown): QuickRequest | null {
   return { mode: null };
 }
 
-/** The same, from the `mode` the router read off `/capture?mode=…` (the route is the fallback way in). */
-export function requestFromMode(mode: string | string[] | undefined): QuickRequest {
-  const first = Array.isArray(mode) ? mode[0] : mode;
-  return { mode: typeof first === 'string' ? knownMode(first) : null };
-}
-
 /**
  * Where the router goes for a capture link. The sheet is an overlay, not a screen: a running app
  * stays on the screen it is showing (null: no navigation), and an app started by the link starts
@@ -214,13 +208,18 @@ export function handoverVerdict(handover: Handover | null, userId: string, now: 
 /** As many pictures as the photo picker allows in one save (capture-sheet.tsx). The rest wait. */
 export const HANDOVER_LIMIT = 20;
 
+/** The pictures one compose sheet takes: the oldest first, and no more than one save holds. */
+export function handoversToTake<T extends Pick<Handover, 'id' | 'createdAt'>>(list: readonly T[]): T[] {
+  return [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).slice(0, HANDOVER_LIMIT);
+}
+
 /**
  * What the compose sheet opens on: the pictures in the order they came, and the context the
  * Shortcut passed, once. A Shortcut run several times before Scribe was opened gives several
  * pictures; they become attachments of one save, which is what the person can then take apart.
  */
 export function composeFromHandovers(list: readonly (Handover & { uri: string })[]): { inputs: ComposeInput[]; context: string | undefined } {
-  const taken = [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).slice(0, HANDOVER_LIMIT);
+  const taken = handoversToTake(list);
   const contexts = [...new Set(taken.map((entry) => entry.context).filter((context): context is string => context !== null))];
   return {
     inputs: taken.map((entry) => ({ uri: entry.uri, fileName: entry.name ?? entry.file, mimeType: entry.mimeType })),

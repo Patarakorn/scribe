@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
-import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
+import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep, type SourceKey } from '@/lib/capture-logic';
 import { composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { discardCapture } from '@/lib/files';
@@ -35,11 +35,14 @@ import {
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import { quickCapture } from '@/lib/quick-capture';
+import { composeFromHandovers, HANDOVER_CHECKS_MS, quickAction, type QuickState } from '@/lib/quick-capture-logic';
+import { recorder } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { shouldDiscard } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
-import { drainShareOutbox, ensureShareAccess } from '@/lib/share';
-import { entryFromShare, shareAreas, type ShareArea } from '@/lib/share-logic';
+import { drainSharedPictures, drainShareOutbox, ensureShareAccess, pendingHandovers, takeHandovers } from '@/lib/share';
+import { entryFromShare, entryFromSharedImage, shareAreas, type ShareArea } from '@/lib/share-logic';
 import {
   addReminder,
   applyCapture,
@@ -103,6 +106,12 @@ type CaptureApi = {
   setStep: (step: CaptureStep) => void;
   /** Opens the sheet on the recorder, for the pill and the "Recording…" row. */
   openRecorder: () => void;
+  /**
+   * A capture link named a source (M15): the capture sheet goes on to it as a tap on its tile
+   * would, with the same questions about the camera and the microphone, then clears it.
+   */
+  quickSource: SourceKey | null;
+  clearQuickSource: () => void;
 
   /** A recording was stopped: the usual card follows it. */
   reviewRecording: (itemId: string) => void;
@@ -178,6 +187,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [batch, setBatch] = useState<BatchState | null>(null);
   const [compose, setCompose] = useState<CaptureApi['compose']>(null);
   const [areaForm, setAreaForm] = useState<AreaFormState | null>(null);
+  const [quickSource, setQuickSource] = useState<SourceKey | null>(null);
 
   // Callbacks registered once (the outbox, timers) read the latest values through these.
   const toastRef = useRef(toast);
@@ -273,6 +283,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       setBatch(null);
       setCompose(null);
       setAreaForm(null);
+      setQuickSource(null);
       setSheet({ open: false, step: 'home' });
     };
   }, [userId]);
@@ -293,16 +304,33 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     wasOnline.current = online;
   }, [online]);
 
-  // Links the share card kept while it could not reach Scribe join the outbox, and saves it made
-  // while Scribe was in the background are read in.
+  // Links and pictures the share card kept while it could not reach Scribe join the outbox, and
+  // saves it made while Scribe was in the background are read in.
   useEffect(() => {
     if (!userId) return;
-    const takeShared = () =>
+    let signedOut = false;
+    const takeShared = () => {
       drainShareOutbox(userId, (shared) => {
         const entry = entryFromShare(shared, isOnline());
         if (entry && !outbox.entries().some((known) => known.id === entry.id)) outbox.add(entry);
         return true;
       });
+      // A kept picture is converted like one picked in the app, then sent like one (M15).
+      void drainSharedPictures(userId, async (image, uri) => {
+        if (signedOut) return false;
+        if (outbox.entries().some((known) => known.id === image.id)) return true;
+        try {
+          const prepared = await prepareImage(image.id, uri, image.name);
+          if (signedOut) return false;
+          outbox.add(entryFromSharedImage(image, prepared, isOnline()));
+        } catch {
+          // Not a picture that can be read: there is nothing to send, now or later.
+          discardCapture(image.id, true);
+          toastRef.current.show({ text: 'Couldn’t read a picture you shared.' });
+        }
+        return true;
+      });
+    };
     takeShared();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
@@ -311,7 +339,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       together.flush();
       void refetchLibrary(userId);
     });
-    return () => subscription.remove();
+    return () => {
+      signedOut = true;
+      subscription.remove();
+    };
   }, [userId]);
 
   // The share card saves with this phone's capture token and offers these Areas.
@@ -608,6 +639,98 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     saveFiles(files, Crypto.randomUUID());
   };
 
+  // ------------------------------------------------------------ quick capture from outside the app (M15)
+
+  const openSheet = () => {
+    // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
+    dismissKeyboard();
+    toast.dismiss();
+    warmCapture();
+    setSheet({ open: true, step: 'home' });
+  };
+  const openRecorder = () => {
+    dismissKeyboard();
+    toast.dismiss();
+    setSheet({ open: true, step: 'record' });
+  };
+
+  /** What is on screen now, for deciding what a capture link or a handed-over picture opens. */
+  const quickState = (handovers: number): QuickState => ({
+    signedIn: Boolean(userId),
+    sheetOpen: sheet.open,
+    step: sheet.step,
+    composeOpen: compose !== null,
+    formOpen: areaForm !== null,
+    recording: recorder.activeId() !== null,
+    handovers,
+  });
+
+  /** The pictures "Save to Scribe" left become the attachments of a compose sheet. */
+  const openHandovers = async () => {
+    if (!userId) return;
+    const taken = await takeHandovers(userId);
+    if (taken.length === 0) return;
+    const { inputs, context } = composeFromHandovers(taken);
+    // Through the ref: the copy took a moment, and the card on screen may have changed meanwhile.
+    quick.current.compose(inputs, context ? { context } : undefined);
+  };
+
+  /** `scribe://capture`, with or without a mode. What it opens is decided in quick-capture-logic. */
+  const onCaptureLink = () => {
+    if (!userId) return;
+    const request = quickCapture.take();
+    if (!request) return;
+    const action = quickAction(request, quickState(pendingHandovers(userId)));
+    if (action.kind === 'compose') void openHandovers();
+    else if (action.kind === 'recorder') openRecorder();
+    else if (action.kind === 'sheet') {
+      if (!sheet.open) openSheet();
+      // A note needs nothing asked first. The camera and the recorders go through the sheet's own
+      // tiles, which ask for the camera or the microphone the first time.
+      if (action.source === 'note') setSheet({ open: true, step: 'note' });
+      else setQuickSource(action.source);
+    }
+  };
+
+  /** Scribe came forward: a picture may have been handed over, with no link to say so. */
+  const lookForHandover = () => {
+    if (!userId) return;
+    if (quickAction({ mode: null }, quickState(pendingHandovers(userId))).kind === 'compose') void openHandovers();
+  };
+
+  const quick = useRef({ link: onCaptureLink, look: lookForHandover, compose: openCompose });
+  useEffect(() => {
+    quick.current = { link: onCaptureLink, look: lookForHandover, compose: openCompose };
+  });
+
+  useEffect(() => {
+    if (!userId) return;
+    // A link that started the app waited for the session to be read: it is taken now.
+    quick.current.link();
+    const unsubscribe = quickCapture.subscribe(() => quick.current.link());
+    // The action opens Scribe as it finishes, so its picture can land a moment after Scribe is in front.
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const look = () => {
+      timers.forEach(clearTimeout);
+      timers = HANDOVER_CHECKS_MS.map((wait) => setTimeout(() => quick.current.look(), wait));
+    };
+    look();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') look();
+    });
+    return () => {
+      unsubscribe();
+      subscription.remove();
+      timers.forEach(clearTimeout);
+    };
+  }, [userId]);
+
+  // More pictures than one save holds were handed over: the rest follow once this sheet is done.
+  const composing = compose !== null;
+  useEffect(() => {
+    if (!composing) quick.current.look();
+  }, [composing]);
+
   // ------------------------------------------------------------ the review card's controls
 
   /**
@@ -705,20 +828,15 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
     sheetOpen: sheet.open,
     step: sheet.step,
-    openSheet: () => {
-      // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
-      dismissKeyboard();
-      toast.dismiss();
-      warmCapture();
-      setSheet({ open: true, step: 'home' });
+    openSheet,
+    closeSheet: () => {
+      setQuickSource(null);
+      setSheet((current) => ({ ...current, open: false }));
     },
-    closeSheet: () => setSheet((current) => ({ ...current, open: false })),
     setStep: (step) => setSheet((current) => ({ ...current, step })),
-    openRecorder: () => {
-      dismissKeyboard();
-      toast.dismiss();
-      setSheet({ open: true, step: 'record' });
-    },
+    openRecorder,
+    quickSource,
+    clearQuickSource: () => setQuickSource(null),
 
     reviewRecording: (itemId) => {
       begin();
