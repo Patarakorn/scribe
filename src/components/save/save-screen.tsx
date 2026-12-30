@@ -15,7 +15,7 @@ import { PrimaryButton } from '@/components/primary-button';
 import { useDeleteSave } from '@/components/save/actions';
 import { Article, ARTICLE_SIDE } from '@/components/save/article';
 import { ContextNoteSheet } from '@/components/save/context-note-sheet';
-import { EditingProvider, type SaveEditing } from '@/components/save/editing';
+import { EditingProvider, HEADLINE_FIELD, type SaveEditing } from '@/components/save/editing';
 import { useSaveAreas } from '@/components/save/footer';
 import { GlassBar } from '@/components/save/glass-bar';
 import { PlaybackProvider, usePlayback } from '@/components/save/playback';
@@ -39,7 +39,7 @@ import { Shimmer, ShimmerText } from '@/components/shimmer';
 import { offerFactFrom } from '@/lib/fact-offer';
 import { useFrame } from '@/lib/frame';
 import { dismissKeyboard } from '@/lib/keyboard';
-import { draftEdits, type Drafts } from '@/lib/edit-logic';
+import { canEdit, draftEdits, fittingDrafts, typedInto, type Drafts } from '@/lib/edit-logic';
 import { rewriteContext, rewriteFromOriginal, saveEdits, saveHeadline, setSaveView, useSave } from '@/lib/save';
 import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, shareMessage, shownView, type MenuId, type ViewChange } from '@/lib/save-bar-logic';
 import { availableViews, deckOf, eventOf, followOf, SAVE_VIEWS, threadOf, transcriptOf, type SaveDetail, type SaveView } from '@/lib/save-logic';
@@ -93,11 +93,31 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   // A tab on the bar changes the view for this visit and writes nothing; "Make this the default"
   // in the "…" menu is what changes how the save opens from now on.
   const [override, setOverride] = useState<SaveView | null>(startView);
-  const [headline, setHeadline] = useState<string | null>(null);
+  const [headline, showHeadline] = useState<string | null>(null);
   /** Edit mode ("…" › Edit): the words Scribe wrote are fields, and this is what was typed into them. */
-  const [editing, setEditing] = useState(false);
-  const [drafts, setDrafts] = useState<Drafts>({});
+  const [editing, showEditing] = useState(false);
+  const [drafts, showDrafts] = useState<Drafts>({});
   const [active, setActive] = useState<string | null>(null);
+  // What is being edited, the moment it changes. Done saves from this and not from what the last
+  // render saw: a field can say what it holds (`ended`) and Done can follow in the same breath.
+  const held = useRef<{ headline: string | null; on: boolean; drafts: Drafts }>({ headline: null, on: false, drafts: {} });
+  const setHeadline = (next: string | null) => {
+    held.current.headline = next;
+    showHeadline(next);
+  };
+  const setEditing = (next: boolean) => {
+    held.current.on = next;
+    showEditing(next);
+  };
+  const setDrafts = (next: Drafts) => {
+    held.current.drafts = next;
+    showDrafts(next);
+  };
+  /** The field that has the keyboard, and Done's wait for it to give the keyboard up. */
+  const focused = useRef<string | null>(null);
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Whether the view on screen can be edited, as of the last render that reached the screen. */
+  const canNow = useRef(true);
   const [menu, setMenu] = useState(false);
   const [noting, setNoting] = useState(false);
   /** The save whose original is open full screen: this one, or one source of a combined guide. */
@@ -171,27 +191,87 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
   };
   const progress = useAnimatedStyle(() => ({ transform: [{ scaleX: read.get() }] }));
 
-  /** The bar's Done: saves the headline if it was changed, and the words if edit mode was on. */
-  const done = () => {
-    const title = headline === null ? null : headlineChange(item.title, headline);
-    const typed = drafts;
-    const edits = editing ? draftEdits(detail, shown, typed) : null;
+  /** Leaves edit mode and the headline field with nothing kept. */
+  const stopEditing = () => {
+    if (leaving.current !== null) clearTimeout(leaving.current);
+    leaving.current = null;
+    focused.current = null;
     setHeadline(null);
     setEditing(false);
     setDrafts({});
     setActive(null);
+  };
+
+  // Edit mode ends when the save starts being written again (a context note changed on another
+  // phone, the worker picked the save up): the words under the fields are about to be replaced,
+  // and the server refuses an edit until they are. Nothing typed is kept: it was typed over
+  // words that will not be there.
+  // The state is put right while rendering, so no frame shows fields over words that are going;
+  // the refs, the keyboard and the line that says why follow in the effect.
+  const editable = canEdit(detail, shown);
+  if (editing && !editable) {
+    showEditing(false);
+    showDrafts({});
+    showHeadline(null);
+    setActive(null);
+  }
+  useEffect(() => {
+    canNow.current = editable;
+    if (editable || !held.current.on) return;
+    if (leaving.current !== null) clearTimeout(leaving.current);
+    leaving.current = null;
+    focused.current = null;
+    held.current = { headline: null, on: false, drafts: {} };
+    dismissKeyboard();
+    toast.show({ text: 'Editing stopped. Scribe is rewriting this save.' });
+  });
+
+  /** Saves the headline if it was changed, and the words if edit mode was on, from what the fields hold. */
+  const finish = () => {
+    const { headline: titled, on, drafts: typed } = held.current;
+    const title = titled === null ? null : headlineChange(item.title, titled);
+    // Only what was typed over the words that are still there: see `fittingDrafts`.
+    const edits = on ? draftEdits(detail, shown, typed) : null;
+    stopEditing();
     dismissKeyboard();
     if (!userId) return;
+    // Two writes, side by side. Each one that is refused puts back only what it changed (`headlineBack`, `wordsBack`).
     if (title) void saveHeadline(userId, item.id, title).then((ok) => toast.show({ text: ok ? 'Headline saved' : 'Couldn’t save the headline. Try again.' }));
     if (edits) {
       void saveEdits(userId, item.id, edits).then((ok) => {
         toast.show({ text: ok ? 'Changes saved' : 'Couldn’t save your changes. Try again.' });
         if (ok) return;
-        // What was typed is not lost: the fields come back as they were left.
+        // What was typed is not lost: the fields come back as they were left. A field whose words
+        // have changed in the meantime comes back as the save now has it. Not while the save is
+        // being written again: there is nothing to type over until it is back.
+        if (!canNow.current) return;
         setDrafts(typed);
         setEditing(true);
       });
     }
+  };
+
+  /**
+   * The bar's Done. A field that has the keyboard is asked to give it up first, and what it then
+   * says it holds is what is saved (`ended`): iOS can change the words as the keyboard goes.
+   */
+  const done = () => {
+    if (focused.current === null || leaving.current !== null) return finish();
+    // If the field never answers (it has gone, or a keyboard that is not on screen), Done still happens.
+    leaving.current = setTimeout(finish, 600);
+    dismissKeyboard();
+  };
+  const ended = (key: string, text: string, was: string) => {
+    if (focused.current === key) focused.current = null;
+    if (key === HEADLINE_FIELD) {
+      if (held.current.headline !== null) setHeadline(text);
+    } else if (held.current.on) {
+      const now = fittingDrafts(detail, shown, held.current.drafts);
+      if (text !== (now[key]?.text ?? was)) setDrafts(typedInto(now, key, text, was));
+      // A field that loses the keyboard closes, unless another one has already been opened.
+      setActive((open) => (open === key ? null : open));
+    }
+    if (leaving.current !== null) finish();
   };
 
   const share = () => void Share.share({ message: shareMessage(item) }).catch(() => undefined);
@@ -215,8 +295,7 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
     original: openOriginal,
     context: () => setNoting(true),
     edit: () => {
-      setDrafts({});
-      setActive(null);
+      stopEditing();
       setEditing(true);
     },
     default: () => applyView(makeDefault(detail, shown)),
@@ -238,12 +317,15 @@ function Opened({ detail, startView, startAt }: { detail: SaveDetail; startView:
     headline,
     setHeadline,
     on: editing,
-    drafts,
-    setDraft: (key, text) => setDrafts((now) => ({ ...now, [key]: text })),
+    // A draft is shown only on the words it was typed over.
+    drafts: fittingDrafts(detail, shown, drafts),
+    setDraft: (key, text, was) => setDrafts(typedInto(fittingDrafts(detail, shown, held.current.drafts), key, text, was)),
     active,
     open: setActive,
-    // A field that loses the keyboard closes, unless another one has already been opened.
-    close: (key) => setActive((now) => (now === key ? null : now)),
+    began: (key) => {
+      focused.current = key;
+    },
+    ended,
   };
 
   const side = SIDES[shown];

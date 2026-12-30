@@ -5,12 +5,12 @@ import { Text, TextInput, View } from 'react-native';
 import { Press } from '@/components/press';
 import { Actionables } from '@/components/save/actionables';
 import { Blocks } from '@/components/save/blocks';
-import { Headline, Words } from '@/components/save/editing';
+import { Headline, useEditing, Words } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Original } from '@/components/save/original';
 import { focusPosition, Label, Picture } from '@/components/save/parts';
 import { serif } from '@/lib/fonts';
-import { draftKey } from '@/lib/edit-logic';
+import { canStartRewrite, draftKey } from '@/lib/edit-logic';
 import type { AreaRow } from '@/lib/library-logic';
 import { rewriteContext } from '@/lib/save';
 import { kickerLine, type SaveDetail } from '@/lib/save-logic';
@@ -39,7 +39,11 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
   const toast = useToast();
   const note = detail.item.context_note ?? '';
   const [draft, setDraft] = useState<string | null>(null);
-  const editing = draft !== null;
+  // Changing the note has the article written again, so it waits while the article's words are
+  // being edited ("…" › Edit) or the save is already being written again. An open draft closes.
+  const open = canStartRewrite(detail, useEditing());
+  if (!open && draft !== null) setDraft(null);
+  const editing = draft !== null && open;
 
   const save = () => {
     const next = (draft ?? '').trim();
@@ -53,7 +57,15 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
   const card = { backgroundColor: colors.s1, borderRadius: 16, borderCurve: 'continuous' as const, paddingVertical: 12, paddingHorizontal: 14, marginTop: -8, marginBottom: 22 };
   if (!editing) {
     return (
-      <Press onPress={() => setDraft(note)} accessibilityRole="button" accessibilityLabel={`Your context: ${note}`} accessibilityHint="Edit your context" testID="context-card" style={card}>
+      <Press
+        onPress={() => setDraft(note)}
+        disabled={!open}
+        accessibilityRole="button"
+        accessibilityLabel={`Your context: ${note}`}
+        accessibilityHint={open ? 'Edit your context' : undefined}
+        accessibilityState={{ disabled: !open }}
+        testID="context-card"
+        style={[card, open ? null : { opacity: 0.5 }]}>
         <Label style={{ marginBottom: 6 }}>Your context</Label>
         <Text style={{ fontSize: 15.5, lineHeight: 21.7, color: colors.t1 }}>{note}</Text>
       </Press>
@@ -104,6 +116,7 @@ type ArticleProps = {
 export function Article({ detail, areas, onOpenOriginal, onOpenSource, onJump, onOriginalLayout }: ArticleProps) {
   const { colors } = useTheme();
   const [editingList, setEditingList] = useState(false);
+  const editing = useEditing().on;
   const { item } = detail;
   const article = item.article;
   const hero = article?.hero?.path ?? null;
@@ -113,9 +126,10 @@ export function Article({ detail, areas, onOpenOriginal, onOpenSource, onJump, o
     <View testID="article-view">
       <Kicker detail={detail} areas={areas} />
       <Headline title={item.title} textStyle={HEADLINE} style={{ marginTop: 10, marginBottom: 12 }} />
-      {item.dek ? (
+      {/* In edit mode the summary line is always a field: one that was emptied can be typed back. */}
+      {item.dek || editing ? (
         <View style={{ marginBottom: 14 }}>
-          <Words part={draftKey('dek', 0)} text={item.dek} name="Summary line" style={{ fontFamily: serif.regular, fontSize: 20, lineHeight: 27.6, color: colors.t2 }} />
+          <Words part={draftKey('dek', 0)} text={item.dek ?? ''} name="Summary line" style={{ fontFamily: serif.regular, fontSize: 20, lineHeight: 27.6, color: colors.t2 }} />
         </View>
       ) : null}
       <Text style={{ fontSize: 13, color: colors.t3, marginBottom: 22 }}>{saveSourceLine(detail)}</Text>

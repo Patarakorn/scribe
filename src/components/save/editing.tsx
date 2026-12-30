@@ -17,16 +17,27 @@ export type SaveEditing = {
   setHeadline: (draft: string | null) => void;
   /** Edit mode is on. */
   on: boolean;
-  /** What has been typed so far, by part key (`draftKey`). */
+  /** What has been typed so far, by part key (`draftKey`), for the parts that still hold the words it was typed over. */
   drafts: Drafts;
-  setDraft: (key: string, text: string) => void;
+  /** `was` is the part as it is on screen: what the draft is typed over. */
+  setDraft: (key: string, text: string, was: string) => void;
   /** The part that has the keyboard. One field is open at a time, so a long transcript stays light. */
   active: string | null;
   open: (key: string) => void;
-  close: (key: string) => void;
+  /** A field took the keyboard: a part's key, or `HEADLINE_FIELD`. */
+  began: (key: string) => void;
+  /**
+   * A field gave the keyboard up, holding `text`. That is what is saved: iOS can change a field as
+   * it loses the keyboard (an autocorrection it was still offering), after the last change it reported.
+   */
+  ended: (key: string, text: string, was: string) => void;
 };
 
-const OFF: SaveEditing = { headline: null, setHeadline: () => undefined, on: false, drafts: {}, setDraft: () => undefined, active: null, open: () => undefined, close: () => undefined };
+/** The headline's name among the fields, beside the part keys. */
+export const HEADLINE_FIELD = 'headline';
+
+const NOOP = () => undefined;
+const OFF: SaveEditing = { headline: null, setHeadline: NOOP, on: false, drafts: {}, setDraft: NOOP, active: null, open: NOOP, began: NOOP, ended: NOOP };
 const Editing = createContext<SaveEditing>(OFF);
 
 export function EditingProvider({ value, children }: { value: SaveEditing; children: ReactNode }) {
@@ -42,6 +53,8 @@ type HeadlineProps = {
   /** The view's own size for its headline. The serif face and the colour are the same everywhere. */
   textStyle?: StyleProp<TextStyle>;
   style?: StyleProp<ViewStyle>;
+  /** Where there is little room (the chip on a map), the headline is cut after this many lines until it is pressed. */
+  lines?: number;
   testID?: string;
 };
 
@@ -49,13 +62,15 @@ type HeadlineProps = {
  * The save's headline, in every view (M12): pressed, it becomes a field, and the bar's Done saves
  * it. A headline the person wrote is kept through later rewrites.
  */
-export function Headline({ title, textStyle, style, testID = 'headline' }: HeadlineProps) {
+export function Headline({ title, textStyle, style, lines, testID = 'headline' }: HeadlineProps) {
   const { colors } = useTheme();
-  const { headline, setHeadline } = useEditing();
+  const { headline, setHeadline, began, ended } = useEditing();
   if (headline === null) {
     return (
       <Press onPress={() => setHeadline(title ?? '')} accessibilityRole="header" accessibilityLabel={title ?? ''} accessibilityHint="Edit the headline" testID={testID} style={style}>
-        <Text style={[HEADLINE, textStyle, { color: colors.t1 }]}>{title}</Text>
+        <Text numberOfLines={lines} style={[HEADLINE, textStyle, { color: colors.t1 }]}>
+          {title}
+        </Text>
       </Press>
     );
   }
@@ -65,6 +80,8 @@ export function Headline({ title, textStyle, style, testID = 'headline' }: Headl
       <TextInput
         value={headline}
         onChangeText={(text) => setHeadline(text.replace(/\n/g, ' '))}
+        onFocus={() => began(HEADLINE_FIELD)}
+        onEndEditing={(event) => ended(HEADLINE_FIELD, event.nativeEvent.text.replace(/\n/g, ' '), title ?? '')}
         multiline
         autoFocus
         submitBehavior="blurAndSubmit"
@@ -108,14 +125,16 @@ export function Words({ part, text, style, name, boxStyle, children }: WordsProp
       </Text>
     ) : null;
   }
-  const value = editing.drafts[part] ?? text;
+  const value = editing.drafts[part]?.text ?? text;
   const box = { backgroundColor: colors.s1, borderRadius: 10, borderCurve: 'continuous' as const, paddingVertical: 4, paddingHorizontal: 8, marginVertical: -4, marginHorizontal: -8 };
   if (editing.active === part) {
     return (
       <TextInput
         value={value}
-        onChangeText={(next) => editing.setDraft(part, next.replace(/\n/g, ' '))}
-        onBlur={() => editing.close(part)}
+        onChangeText={(next) => editing.setDraft(part, next.replace(/\n/g, ' '), text)}
+        onFocus={() => editing.began(part)}
+        // The field closes when it loses the keyboard, and says what it holds as it does.
+        onEndEditing={(event) => editing.ended(part, event.nativeEvent.text.replace(/\n/g, ' '), text)}
         multiline
         autoFocus
         submitBehavior="blurAndSubmit"

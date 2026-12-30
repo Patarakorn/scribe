@@ -7,6 +7,7 @@ import { EdgeFade } from '@/components/edge-fade';
 import { pinAnnotation, usePinPictures } from '@/components/places/pins';
 import { PlaceCard } from '@/components/places/place-card';
 import { PlacesSheet } from '@/components/places/places-sheet';
+import { MapHeadline } from '@/components/save/map-headline';
 import { SaveFooter } from '@/components/save/footer';
 import { useFrame } from '@/lib/frame';
 import { saveKey } from '@/lib/library';
@@ -120,6 +121,7 @@ export function MapView({ detail, onPlayAt }: { detail: SaveDetail; onPlayAt: (s
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.85 }]}>
         <EdgeFade edge="top" height={frame.top(110)} />
       </View>
+      <MapHeadline title={item.title} />
       <PlacesSheet
         title="Places"
         groups={[{ key: 'save', label: null, rows: pins }]}

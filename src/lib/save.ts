@@ -1,12 +1,12 @@
 import type { EditResponse, RewriteResponse } from '@scribe/shared/capture';
-import type { TextEdits } from '@scribe/shared/edits';
+import { editsFit, type TextEdits } from '@scribe/shared/edits';
 import { dayBefore } from '@scribe/shared/reminder-labels';
 import type { EventData } from '@scribe/shared/understand';
 import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
-import { withEdits } from '@/lib/edit-logic';
+import { headlineBack, withEdits, wordsBack } from '@/lib/edit-logic';
 import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
@@ -90,8 +90,12 @@ function change(itemId: string, next: (detail: SaveDetail) => SaveDetail): SaveD
 type Answer = { error: unknown };
 const fine = (...answers: Answer[]) => answers.every((answer) => !answer.error);
 
-/** Shows a change, sends it, and puts the old value back if it was refused. */
-async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail, send: () => PromiseLike<boolean>): Promise<boolean> {
+/**
+ * Shows a change, sends it, and puts the old value back if it was refused. `back` puts back only
+ * what this change touched, for a write that runs beside another one: the whole save as it was
+ * would take the other write's result off the screen with it.
+ */
+async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail, send: () => PromiseLike<boolean>, back?: (now: SaveDetail, before: SaveDetail) => SaveDetail): Promise<boolean> {
   const before = change(itemId, next);
   if (!before) return false;
   let ok = false;
@@ -100,7 +104,10 @@ async function attempt(itemId: string, next: (detail: SaveDetail) => SaveDetail,
   } catch {
     ok = false;
   }
-  if (!ok) queryClient.setQueryData(saveKey(itemId), before);
+  if (!ok) {
+    if (back) change(itemId, (now) => back(now, before));
+    else queryClient.setQueryData(saveKey(itemId), before);
+  }
   return ok;
 }
 
@@ -183,8 +190,12 @@ export async function saveHeadline(userId: string, itemId: string, title: string
     const row = now.items.find((item) => item.id === itemId);
     return row ? putItem(now, { ...row, title: clean }) : now;
   });
-  const ok = await attempt(itemId, withItem({ title: clean, title_edited: true }), async () =>
-    fine(await supabase.from('items').update({ title: clean, title_edited: true }).eq('id', itemId)),
+  // Done may send the words beside this (saveEdits): a refused headline goes back alone.
+  const ok = await attempt(
+    itemId,
+    withItem({ title: clean, title_edited: true }),
+    async () => fine(await supabase.from('items').update({ title: clean, title_edited: true }).eq('id', itemId)),
+    headlineBack,
   );
   if (!ok) {
     const row = library.items.find((item) => item.id === itemId);
@@ -212,24 +223,44 @@ export async function rewriteContext(itemId: string, note: string): Promise<bool
  * Edit mode's Done (M12): the words the person changed are stored and chunked again, so Ask
  * finds them. The server applies the edit with the same code that shows it here at once. A
  * changed summary line or article is the person's from then on, through later rewrites.
+ * Each part carries the words it was typed over; if the save holds other words there by now,
+ * here or on the server, nothing is stored, and the save is read again so the screen shows why.
  */
 export async function saveEdits(userId: string, itemId: string, edits: TextEdits): Promise<boolean> {
   const before = read(itemId);
   if (!before) return false;
+  if (!editsFit({ dek: before.item.dek, article: before.item.article, raw_text: before.item.raw_text }, edits)) return false;
   const after = withEdits(before, edits);
   if (after === before) return true;
   // The summary line is also under the save's title in its Areas.
   const dek = after.item.dek !== before.item.dek;
   const row = dek ? readLibrary(userId).items.find((item) => item.id === itemId) : undefined;
   if (row) changeLibrary(userId, (now) => putItem(now, { ...row, dek: after.item.dek }));
-  const ok = await attempt(itemId, (detail) => withEdits(detail, edits), async () => (await callCapture<EditResponse>({ action: 'edit', id: itemId, edits })).ok);
+  let changed = false;
+  // Done may send the headline beside this (saveHeadline): refused words go back alone.
+  const ok = await attempt(
+    itemId,
+    (detail) => withEdits(detail, edits),
+    async () => {
+      const sent = await callCapture<EditResponse>({ action: 'edit', id: itemId, edits });
+      changed = !sent.ok && sent.status === 409;
+      return sent.ok;
+    },
+    wordsBack,
+  );
   if (!ok && row) changeLibrary(userId, (now) => putItem(now, row));
+  // Refused because the save is not what this phone thought it was: read it again.
+  if (changed) void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
   return ok;
 }
 
-/** "Rewrite from the original" (M12): the person's edits to the summary line and the article go, and Scribe writes them again. */
+/**
+ * "Rewrite from the original" (M12): the person's edits to the summary line and the article go, and
+ * Scribe writes them again. The edit mark is the worker's to take off, when the new article is
+ * stored: if the rewrite fails, the save and the offer to try again are as they were.
+ */
 export async function rewriteFromOriginal(itemId: string): Promise<boolean> {
-  return attempt(itemId, withItem({ rewriting: true, text_edited: false }), async () => (await callCapture<RewriteResponse>({ action: 'rewrite_original', id: itemId })).ok);
+  return attempt(itemId, withItem({ rewriting: true }), async () => (await callCapture<RewriteResponse>({ action: 'rewrite_original', id: itemId })).ok);
 }
 
 /**

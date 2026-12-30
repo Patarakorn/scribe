@@ -2,7 +2,7 @@
 // on the phone looks at once.
 import { describe, expect, it } from 'vitest';
 
-import { canEdit, draftEdits, draftKey, editableParts, fittingDrafts, headlineBack, typedInto, withEdits, wordsBack, type Drafts } from '@/lib/edit-logic';
+import { canEdit, canStartRewrite, draftEdits, draftKey, editableParts, fittingDrafts, headlineBack, typedInto, withEdits, wordsBack, type Drafts } from '@/lib/edit-logic';
 import { gapLine } from '@scribe/shared/recording';
 import type { SaveDetail } from '@/lib/save-logic';
 import { transcriptLines } from '@/lib/transcript-logic';
@@ -217,5 +217,17 @@ describe('when one of Done’s two writes fails', () => {
     const now = { ...renamed(withEdits(before, edits)), item: { ...renamed(withEdits(before, edits)).item, context_note: 'Ana is vegetarian' } };
     expect(wordsBack(now, before).item.context_note).toBe('Ana is vegetarian');
     expect(headlineBack(now, before).item.context_note).toBe('Ana is vegetarian');
+  });
+});
+
+describe('what else can be started on the save', () => {
+  it('nothing that has the save written again while its words are being edited', () => {
+    expect(canStartRewrite(detail(), { on: true })).toBe(false);
+    expect(canStartRewrite(detail(), { on: false })).toBe(true);
+  });
+
+  it('nor while it is already being written again', () => {
+    const busy = { ...detail(), item: { ...detail().item, rewriting: true } };
+    expect(canStartRewrite(busy, { on: false })).toBe(false);
   });
 });

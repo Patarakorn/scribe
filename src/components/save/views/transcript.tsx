@@ -18,7 +18,7 @@ import { Player, usePlayback } from '@/components/save/playback';
 import { ProposalCard } from '@/components/save/proposal-card';
 import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
-import { draftKey } from '@/lib/edit-logic';
+import { canStartRewrite, draftKey } from '@/lib/edit-logic';
 import { dismissKeyboard } from '@/lib/keyboard';
 import type { AreaRow } from '@/lib/library-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
@@ -399,8 +399,9 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
                   <Text style={{ fontSize: 12.5, fontWeight: '500', color: colors.t3 }}>Delete audio</Text>
                 </Press>
               )}
-              <Press onPress={again} disabled={item.rewriting} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: item.rewriting, busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: item.rewriting ? colors.t3 : colors.t1 }}>{RETRANSCRIBE}</Text>
+              {/* Not while the lines are being edited: transcribing again replaces them. */}
+              <Press onPress={again} disabled={!canStartRewrite(detail, { on: editing })} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: !canStartRewrite(detail, { on: editing }), busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: canStartRewrite(detail, { on: editing }) ? colors.t1 : colors.t3 }}>{RETRANSCRIBE}</Text>
               </Press>
             </View>
           </Glass>

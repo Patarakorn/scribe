@@ -172,8 +172,11 @@ describe('the "…" menu', () => {
     expect(ids(menuEntries(save, 'article'))).toContain('edit');
     expect(ids(menuEntries(save, 'list'))).not.toContain('edit');
     expect(ids(menuEntries(save, 'map'))).not.toContain('edit');
-    // An article with no words of its own has nothing to edit.
-    expect(ids(menuEntries(detail({ dek: null, article: { kicker: null, headline: 'x', dek: null, source_line: null, hero: null, blocks: [], marks: [], pages: [] } }), 'article'))).not.toContain('edit');
+    // An article with no words of its own can still be given a summary line (since the review of M12:
+    // a summary line that was emptied could otherwise never be written again).
+    expect(ids(menuEntries(detail({ dek: null, article: { kicker: null, headline: 'x', dek: null, source_line: null, hero: null, blocks: [], marks: [], pages: [] } }), 'article'))).toContain('edit');
+    // A photo kept as it is has no article at all.
+    expect(ids(menuEntries(detail({ dek: null, article: null, view: 'media_only' }), 'media_only'))).not.toContain('edit');
   });
 
   it('offers "Rewrite from the original" only for a save whose words were edited', () => {

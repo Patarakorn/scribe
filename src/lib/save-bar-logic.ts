@@ -31,8 +31,21 @@ export const chooseTab = (view: SaveView): ViewChange => ({ override: view, writ
 
 /** "Make this the default": the one thing that stores the view the save opens in. */
 export function makeDefault(detail: SaveDetail, shown: SaveView): ViewChange {
-  const stores = availableViews(detail).includes(shown) && shown !== openView(detail);
-  return { override: null, write: stores ? shown : null };
+  const can = availableViews(detail).includes(shown);
+  // The view on screen stays chosen for the visit. Letting go of it here would show the old
+  // default until the stored view arrives a moment later, and the page would be drawn twice.
+  return { override: can ? shown : null, write: can && shown !== openView(detail) ? shown : null };
+}
+
+/**
+ * Which edges of the tab row fade: the side that has tabs past it. `x` is how far the row is
+ * scrolled, `content` the width of all the tabs, `width` the width that shows.
+ */
+export function tabFade({ x, content, width }: { x: number; content: number; width: number }): { left: boolean; right: boolean } {
+  const SLACK = 2;
+  const room = content - width;
+  if (room <= SLACK) return { left: false, right: false };
+  return { left: x > SLACK, right: x < room - SLACK };
 }
 
 // ---------------------------------------------------------------- the "…" menu
