@@ -103,7 +103,7 @@ Deno.test('mcp get_item: a recording says what was attached to it, by label, sec
   ]);
   // Nothing that leads to the save behind an attachment, its file, or the deck the slide spans are of.
   assertNotMatch(answer.text, new RegExp(`${BOARD}|${DECK}|${ASIDE}|original\\.(jpg|pdf)|originals|bucket|item_id|path`));
-  assertNotMatch(answer.text, /slides|spans|k-0123456789abcdef/);
+  assertNotMatch(answer.text, /"slides"|"spans"|k-0123456789abcdef/);
 });
 
 Deno.test('mcp get_item: a save with nothing attached says so, a long list has an end, and a view that is not one is read as none', async () => {

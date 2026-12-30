@@ -211,7 +211,7 @@ export function buildServer(session: Session): McpServer {
 
   define(
     'get_item',
-    `Read saves in full: the text, the places, the list, the timestamps of a video, and for a save made of several photos or saves, its pages with the person’s note on each. Long text is cut and marked truncated. ${NOTICE}`,
+    `Read saves in full: the text, the places, the list, the timestamps of a video, and for a save made of several photos or saves, its pages with the person’s note on each, and for a recording, what was attached to it and at which second. Long text is cut and marked truncated. ${NOTICE}`,
     z.strictObject({ ids: z.array(Uuid).min(1).max(READ_AT_ONCE).describe('The item_id of each save to read, from search_saves.') }),
     async (input, timeZone) => {
       const areaById = new Map((await areasOf(session)).map((area) => [area.id, area]));
@@ -236,6 +236,7 @@ export function buildServer(session: Session): McpServer {
             truncated: body.length > READ_CHARS,
             marks: (save.body?.marks ?? []).slice(0, MARKS_AT_MOST).map((mark) => ({ time: mark.time, label: typeof mark.label === 'string' ? mark.label : '' })),
             pages: save.body?.pages ?? [],
+            attached: save.body?.attached ?? [],
             places: save.places.slice(0, PLACES_AT_MOST).map((place) => ({ name: place.name, neighborhood: place.neighborhood, note: place.note })),
             list: save.list.slice(0, LIST_AT_MOST).map((row) => ({ text: row.text, done: row.done })),
           },

@@ -35,8 +35,16 @@ export type Save = {
   /**
    * Only read when the save's content is asked for. `pages`: for a save made of several (photos
    * saved together, an accepted offer), each one by its name and what the person wrote about it.
+   * `attached`: for a recording (M14), what was added to it, the same way, with the second it was
+   * attached at (null for one added afterwards).
    */
-  body?: { text: string; marks: { time: number; label: string }[]; note: string | null; pages: { label: string; note: string | null }[] };
+  body?: {
+    text: string;
+    marks: { time: number; label: string }[];
+    note: string | null;
+    pages: { label: string; note: string | null }[];
+    attached: { label: string; at_seconds: number | null; note: string | null }[];
+  };
 };
 
 /** The most pages of one save that are read out, and the most of one page's note. */
@@ -81,7 +89,7 @@ export function articleText(article: unknown, raw: string | null): string {
  * `UUID`: they go into the address of the request.
  */
 export async function readSaves(user: Pick<Rest, 'select'>, ids: readonly string[], areaById: ReadonlyMap<string, Area>, withBody: boolean): Promise<Save[]> {
-  const columns = `id,type,title,dek,view,captured_at,source_url,thumb_path,duration_seconds${withBody ? ',article,raw_text,context_note' : ''}`;
+  const columns = `id,type,title,dek,view,captured_at,source_url,thumb_path,duration_seconds${withBody ? ',article,raw_text,context_note,view_data' : ''}`;
   const [items, links, places, actionables] = await Promise.all([
     user.select(`items?id=${list(ids)}&status=eq.ready&deleted_at=is.null&select=${columns}`),
     user.select(`item_areas?item_id=${list(ids)}&select=item_id,area_id`),
@@ -112,6 +120,7 @@ export async function readSaves(user: Pick<Rest, 'select'>, ids: readonly string
     if (withBody) {
       const marks = (item.article as { marks?: unknown } | null)?.marks;
       const pages = (item.article as { pages?: unknown } | null)?.pages;
+      const attached = (item.view_data as { attached?: unknown } | null)?.attached;
       save.body = {
         text: articleText(item.article, text(item.raw_text)),
         marks: Array.isArray(marks) ? (marks as { time: number; label: string }[]).filter((mark) => typeof mark?.time === 'number') : [],
@@ -121,6 +130,15 @@ export async function readSaves(user: Pick<Rest, 'select'>, ids: readonly string
           .filter((page): page is Row => typeof page === 'object' && page !== null && text((page as Row).label) !== null)
           .slice(0, PAGES_AT_MOST)
           .map((page) => ({ label: String(page.label), note: text(page.note)?.slice(0, PAGE_NOTE_CHARS) ?? null })),
+        // The same for what was attached to a recording, with its second: never the save behind it (`item_id`), its file
+        // (`path`, `bucket`), or the deck the recording's slide spans are of (`view_data.slides`).
+        attached: (Array.isArray(attached) ? (attached as unknown[]) : [])
+          .filter((thing): thing is Row => typeof thing === 'object' && thing !== null && text((thing as Row).label) !== null)
+          .slice(0, PAGES_AT_MOST)
+          .map((thing) => {
+            const second = number(thing.t);
+            return { label: String(thing.label), at_seconds: second !== null && second >= 0 ? Math.floor(second) : null, note: text(thing.note)?.slice(0, PAGE_NOTE_CHARS) ?? null };
+          }),
       };
     }
     return save;
