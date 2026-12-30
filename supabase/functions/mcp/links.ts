@@ -7,8 +7,11 @@
 // metadata service is dropped, however it is written.
 //
 // Nothing is looked up here. A public name can still point at a private address; the client that
-// fetches is the one that can know, and the ranges below are the ones the link pipeline refuses
+// fetches is the one that can know. The IPv4 ranges below are the ones the link pipeline refuses
 // for its own fetches (workers/src/links/ssrf.ts).
+//
+// What is handed on is never the stored text. It is the address as this parser read it, written
+// out again, and a stored text that another parser could read differently is refused outright.
 
 /** Longer than any address a person would follow. */
 const MAX_CHARS = 2048;
@@ -30,15 +33,6 @@ const BLOCKED_V4: [number, number, number, number, number][] = [
   [203, 0, 113, 0, 24], // documentation
   [224, 0, 0, 0, 4], // multicast
   [240, 0, 0, 0, 4], // reserved, including broadcast
-];
-
-const BLOCKED_V6: [number[], number][] = [
-  [[0x00, 0x64, 0xff, 0x9b, 0x00, 0x01], 48], // 64:ff9b:1::/48, local NAT64
-  [[0x01, 0x00, 0, 0, 0, 0, 0, 0], 64], // 100::/64, discard
-  [[0x20, 0x01, 0x0d, 0xb8], 32], // 2001:db8::/32, documentation
-  [[0xfc], 7], // unique local, including the metadata service's fd00:ec2::254
-  [[0xfe, 0x80], 10], // link-local
-  [[0xff], 8], // multicast
 ];
 
 function within(bytes: number[], network: number[], prefix: number): boolean {
@@ -72,19 +66,30 @@ function v6Bytes(address: string): number[] | null {
   return bytes;
 }
 
+// IPv6 is judged the other way round from IPv4: an address counts only when it is in the one
+// block the open internet uses, 2000::/3, and not in a part of it set aside for something else.
+// Everything outside that block (this machine, link-local, site-local, unique local, multicast,
+// and every way of writing an IPv4 address inside an IPv6 one) is dropped without a list that
+// could miss one. Stricter than the link pipeline, which has to fetch what people really paste.
+const SET_ASIDE_V6: [number[], number][] = [
+  [[0x20, 0x01, 0x00], 23], // 2001::/23, protocol assignments, Teredo among them
+  [[0x20, 0x01, 0x0d, 0xb8], 32], // 2001:db8::/32, documentation
+  [[0x3f, 0xff, 0x00], 20], // 3fff::/20, documentation
+];
+
 function publicV6(bytes: number[]): boolean {
-  const zeros = (from: number, to: number) => bytes.slice(from, to).every((byte) => byte === 0);
-  // An address that carries an IPv4 address inside is judged by it.
-  if (zeros(0, 10) && bytes[10] === 255 && bytes[11] === 255) return publicV4(bytes.slice(12)); // ::ffff:a.b.c.d
-  if (zeros(0, 12)) return false; // ::, ::1 and ::a.b.c.d
-  if (bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && zeros(4, 12)) return publicV4(bytes.slice(12)); // 64:ff9b::/96
-  if (bytes[0] === 0x20 && bytes[1] === 0x02) return publicV4(bytes.slice(2, 6)); // 2002::/16, 6to4
-  if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0 && bytes[3] === 0) return false; // 2001::/32, Teredo
-  return !BLOCKED_V6.some(([network, prefix]) => within(bytes, network, prefix));
+  if (!within(bytes, [0x20], 3)) return false;
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) return publicV4(bytes.slice(2, 6)); // 2002::/16, 6to4: judged by the IPv4 address inside
+  return !SET_ASIDE_V6.some(([network, prefix]) => within(bytes, network, prefix));
 }
 
-/** Names that mean this machine or a network of one's own, whatever they resolve to. */
-const PRIVATE_NAME = /(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp|home\.arpa)$/;
+/**
+ * Last parts of a name that mean this machine, a network of one's own or a cluster, or that no
+ * public name server answers, whatever they resolve to where the client runs.
+ */
+const PRIVATE_NAME = /(^|\.)(localhost|local|localdomain|internal|intranet|private|lan|home|corp|svc|consul|arpa|test|invalid|example|onion)$/;
+/** A name the public DNS could hold: parts of letters, digits and hyphens, the last one a top-level domain. */
+const PUBLIC_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 
 function publicHost(hostname: string): boolean {
   // The URL parser has already made the host lower case, turned "127.1", "2130706433" and
@@ -98,14 +103,23 @@ function publicHost(hostname: string): boolean {
     const bytes = host.split('.').map(Number);
     return bytes.every((byte) => byte <= 255) && publicV4(bytes);
   }
-  // A name: it needs a dot, a last part that is not a number, and no private ending.
-  if (!host.includes('.') || PRIVATE_NAME.test(host)) return false;
-  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(host);
+  return PUBLIC_NAME.test(host) && !PRIVATE_NAME.test(host);
 }
 
-/** A save's own address as it was stored, when it is an address on the open web. Otherwise null. */
+/**
+ * A backslash, a space, a tab, a line break, a control character or a character nobody sees.
+ * Parsers disagree about an address that holds one: this one reads the host of
+ * "http://public.example.com\\@169.254.169.254/" as public.example.com, and curl and Python read
+ * 169.254.169.254; a tab inside a host is dropped by some and ends the host for others.
+ */
+const READ_DIFFERENTLY = /[\\\s\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+
+/**
+ * A save's own address, when it is an address on the open web: as it was read here, not as it was
+ * stored, so that whoever reads it next reads the same host. Otherwise null.
+ */
 export function publicWebAddress(value: string | null | undefined): string | null {
-  if (typeof value !== 'string' || value === '' || value.length > MAX_CHARS || value !== value.trim()) return null;
+  if (typeof value !== 'string' || value === '' || value.length > MAX_CHARS || READ_DIFFERENTLY.test(value)) return null;
   let url: URL;
   try {
     url = new URL(value);
@@ -114,5 +128,6 @@ export function publicWebAddress(value: string | null | undefined): string | nul
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (url.username !== '' || url.password !== '') return null;
-  return publicHost(url.hostname) ? value : null;
+  if (!publicHost(url.hostname)) return null;
+  return url.href.length > MAX_CHARS ? null : url.href;
 }

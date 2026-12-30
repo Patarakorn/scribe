@@ -91,9 +91,10 @@ export function shown(value: string): string {
       // Every `](` is looked at by itself (the address is read ahead, not consumed), so an
       // unfinished link in front does not cover for the one after it.
       .replace(/\]\((?=([^)]*))/g, (whole, target: string) => (followable(target) ? whole : '] ('))
-      // An address given apart from its words: `[label]: address`, at the start of a line or
-      // inside a quote or a list.
-      .replace(/(\[[^\]\n]+\]):(?=[ \t]*\n?[ \t]*(\S*))/g, (whole, label: string, target: string) => (followable(target) ? whole : `${label} :`))
+      // An address given apart from its words, `[label]: address`. Every `]:` is judged by what
+      // follows it, whatever the label looks like (a bracket written with a backslash, two lines),
+      // wherever the line is (a quote, a list), and also when the address sits in angle brackets.
+      .replace(/\]:(?=[ \t]*\n?[ \t]*(<[^>\n]*>?|\S*))/g, (whole, target: string) => (followable(target) ? whole : '] :'))
   );
 }
 
