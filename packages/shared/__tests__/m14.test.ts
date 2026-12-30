@@ -124,7 +124,7 @@ describe('what a recording is given of what was added to it', () => {
 
 describe('the stand-in model', () => {
   it('writes what was attached into a recording’s page, each with its time', () => {
-    const raw = fakeUnderstandRaw({ type: 'recording', rawText: 'Transcript:\n[0:00] Today, islands.', title: 'Lecture 14', areas: [], goals: [], today: '2026-12-30', attached: [{ label: 'Photo: Whiteboard', at: 42, text: 'S = cA^z', note: null }, { label: 'PDF', at: null, text: 'Estimate z.', note: null }] }) as { blocks: { text?: string }[]; view: string };
+    const raw = fakeUnderstandRaw({ type: 'recording', rawText: 'Transcript:\n[0:00] Today, islands.', title: 'Lecture 14', width: null, height: null, areas: [], goals: [], today: '2026-12-30', attached: [{ label: 'Photo: Whiteboard', at: 42, text: 'S = cA^z', note: null }, { label: 'PDF', at: null, text: 'Estimate z.', note: null }] }) as { blocks: { text?: string }[]; view: string };
     const words = raw.blocks.map((block) => block.text ?? '');
     expect(raw.view).toBe('transcript');
     expect(words).toContain('Attached at 0:42. Photo: Whiteboard: S = cA^z');

@@ -268,7 +268,9 @@ Deno.test('combine into a guide: refused while it is still being written, when n
   // Still queued.
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: GUIDE }), b.deps)).status, 409);
   Object.assign(item(b, GUIDE), { status: 'ready' });
-  assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [TWO], into: GUIDE }), b.deps)).status, 409);
+  // Nothing new: the page is this guide's already. Since M14 that is the answer to a request sent twice, not a refusal; nothing is written or queued.
+  const twice = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [TWO], into: GUIDE }), b.deps);
+  assertEquals([twice.status, (await json(twice)).duplicate], [200, true]);
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: GUIDE }, TOKEN_B), b.deps)).status, 404);
   assertEquals((await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: id(77) }), b.deps)).status, 404);
   assertEquals(sources(b, GUIDE), [ONE, TWO]);

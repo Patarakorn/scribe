@@ -3,6 +3,7 @@
 import type { AreaSummaryInput } from '@scribe/shared/area-summary';
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
+import type { AttachedInput } from '@scribe/shared/mixed';
 import type { KnownPlace } from '@scribe/shared/places';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
@@ -77,6 +78,8 @@ export type UnderstandCall = {
   facts?: readonly string[];
   /** A combined guide: how many saves `rawText` is made of. */
   combined?: number;
+  /** A recording: what the person added to it (M14), each with the second it was attached at. */
+  attached?: readonly AttachedInput[];
   /** AI chats the person linked to this save. */
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. */

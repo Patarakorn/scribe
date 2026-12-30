@@ -4,6 +4,7 @@
 // the tests run them inline.
 import { alert } from './alert';
 import { areaSummaries } from './area-summary';
+import { attachLate, releaseAttached, runAttach } from './attach';
 import { firstCovers } from './cover';
 import { deckFallback, deckFinish, deckNotes, deckRender, notesRounds, renderRounds } from './deck';
 import { relate } from './relate';
@@ -109,17 +110,26 @@ export async function runPipeline(job: Job, getDeps: () => Promise<PipelineDeps>
     } catch (error) {
       if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     }
+    // A recording that was given attachments while it ran (M14): what was still being read when
+    // its own read ended is taken in now. The recording is ready either way.
+    try {
+      if (await stage('attach-late', (deps) => attachLate(job, deps))) await runAttach(job, getDeps, runner, { log: false });
+    } catch (error) {
+      if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
+    }
     return { item_id: job.item_id, status: 'ready' };
   } catch (error) {
     if (error instanceof Stop) {
       if ('skipped' in error.outcome) return { item_id: job.item_id, status: 'skipped' };
       const { failed } = error.outcome;
       await stage('fail', (deps) => fail(job, deps, failed, failed));
+      await stage('fail-attached', (deps) => releaseAttached(job, deps));
       return { item_id: job.item_id, status: 'failed' };
     }
     if (runner.isStageFailure && !runner.isStageFailure(error)) throw error;
     const detail = error instanceof Error ? error.message : 'unknown error';
     await stage('fail', (deps) => fail(job, deps, FAILED, detail));
+    await stage('fail-attached', (deps) => releaseAttached(job, deps));
     return { item_id: job.item_id, status: 'failed' };
   }
 }

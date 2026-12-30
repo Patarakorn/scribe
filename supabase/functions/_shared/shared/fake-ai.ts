@@ -10,6 +10,7 @@ import { FAKE_HARNESS, FAKE_MOBILITY, FAKE_PAGE, FAKE_PUSH_DAY, FAKE_SALMON, FAK
 import { isLinkType, type ItemType } from './items.ts';
 import { clockLabel, linkPreamble, parseLink, parseTimedText } from './links.ts';
 import { samePlace, type KnownPlace } from './places.ts';
+import { attachedWhen, type AttachedInput } from './mixed.ts';
 import { isMarkerLine, lengthLabel } from './recording.ts';
 import { LINKED_CHAT_HEADING, type RelateSave } from './relate.ts';
 import type { AreaRef } from './triage.ts';
@@ -242,6 +243,8 @@ export type FakeUnderstandInput = {
   linkedChats?: readonly { title: string | null; text: string }[];
   /** A combined guide: how many saves the source is made of. */
   combined?: number;
+  /** A recording: what was added to it (M14). The stand-in gives each a paragraph, with its time. */
+  attached?: readonly AttachedInput[];
   /** A PDF whose pages are slides: how many. */
   deckPages?: number | null;
   /** The names of the Areas the person moved the save to: a reminder is kept only if the save belongs there. */
@@ -674,6 +677,7 @@ function recordingAnswer(input: FakeUnderstandInput): unknown {
     view: 'transcript',
     blocks: [
       ...(input.notes ?? []).map((note) => block('p', `You noted at ${clockLabel(note.t)}: ${note.text}`)),
+      ...(input.attached ?? []).map((thing) => block('p', `${attachedWhen(thing.at)}. ${thing.label}${thing.text ? `: ${thing.text.replace(/\s+/g, ' ').slice(0, 400)}` : ''}`)),
       ...heads.map((line) => timed(clockLabel(line.t), firstClause(line.text).slice(0, 48), line.text)),
     ],
     transcript: {

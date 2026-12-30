@@ -100,6 +100,23 @@ export const TranscriptData = z.object({
   summary: z.array(z.string().min(1)),
   key_points: z.array(z.string().min(1)),
   chapters: z.array(z.object({ t_start: z.number().min(0), title: z.string().min(1), summary: z.string().nullable() })),
+  /**
+   * What was added to a recording (M14), in the order it is shown: by the second it was attached
+   * at (`t`), then what was added afterwards (`t` null). Shaped like a guide's page: `path` is
+   * the thing's own picture when it has one, in `bucket`; `item_id` is the save it is.
+   */
+  attached: z
+    .array(
+      z.object({
+        item_id: z.string().min(1),
+        label: z.string().min(1),
+        t: z.number().min(0).nullable(),
+        path: z.string().nullable(),
+        bucket: z.enum(['originals', 'derived']).nullable(),
+        note: z.string().nullable(),
+      }),
+    )
+    .optional(),
 });
 export type TranscriptData = z.infer<typeof TranscriptData>;
 

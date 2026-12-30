@@ -134,8 +134,8 @@ describe('the first cover', () => {
     const names: string[] = [];
     const result = await runPipeline(job, async () => t.deps, { step: (name, run) => (names.push(name), run()), wait: async () => {} });
     expect(result.status).toBe('ready');
-    // M13 adds the Area summary after them: it is a bonus too.
-    expect(names.slice(-3)).toEqual(['cover', 'relate', 'area-summary']);
+    // M13 adds the Area summary after them: it is a bonus too. M14 looks last for attachments that arrived late (a recording's).
+    expect(names.slice(-4)).toEqual(['cover', 'relate', 'area-summary', 'attach-late']);
     expect(t.fun().cover_status).toBe('ready');
 
     const broken = setup({ job_log: [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }] });

@@ -38,7 +38,7 @@ export function createFakeAi(options: FakeAiOptions = {}): Ai {
       }
     },
     async understand(input) {
-      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote, title: input.title, notes: input.notes, goals: input.goals, linkedChats: input.linkedChats, combined: input.combined, deckPages: input.deckPages, filed: input.filed, places: input.places });
+      const raw = fakeUnderstandRaw({ type: input.type, rawText: input.rawText, width: input.width, height: input.height, areas: input.areas, today: input.today, contextNote: input.contextNote, title: input.title, notes: input.notes, goals: input.goals, linkedChats: input.linkedChats, combined: input.combined, attached: input.attached, deckPages: input.deckPages, filed: input.filed, places: input.places });
       return { raw, usage };
     },
     async transcribe(input) {

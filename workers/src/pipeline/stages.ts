@@ -24,7 +24,7 @@ import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@s
 import { readSlides } from './deck';
 import { filedWhere, followReminders } from './follow';
 import { loadKnownPlaces, storePlaces } from './places';
-import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
+import { attachedView, attachedWords, chapterLong, loadAttached, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
 export type Job = { job_id: string; item_id: string; user_id: string };
@@ -302,6 +302,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const notes: Note[] = recording ? await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps) : [];
     const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title) : null;
     if (long) await logStage(job, deps, 'chapter', started, long.usage);
+    // What the person added to the recording (M14): shown to the model beside the transcript, each
+    // thing with the second it was attached at. One still being read joins on the next write.
+    const things = recording ? (await loadAttached({ item_id: job.item_id, user_id: job.user_id }, deps)).filter((thing) => thing.status === 'ready') : [];
 
     // A deck is possible for a PDF of slides. On a first read its pages are counted from the
     // file; when only the article is written again, the deck is the one already drawn (its pages
@@ -329,6 +332,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       goals,
       facts: facts.map((fact) => fact.text),
       ...(guide ? { combined: pages.length } : {}),
+      ...(things.length > 0 ? { attached: attachedWords(things) } : {}),
       ...(linkedChats.length > 0 ? { linkedChats } : {}),
       today: localDate(new Date(deps.now()), timeZone),
       hasTurns: turns.length > 0,
@@ -376,7 +380,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       dek,
       // A recording always opens on its transcript, with chapters.
       view: recording ? 'transcript' : result.view,
-      view_data: recording ? recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek) : viewData,
+      view_data: recording ? { ...recordingView(result.view_data, long?.chapters ?? null, spoken, title, dek), ...(things.length > 0 ? { attached: attachedView(things) } : {}) } : viewData,
       article: result.article ? { ...result.article, ...keptWords, dek, headline: title, source_line: source, pages } : null,
       source_line: source,
       ...(options.original ? { text_edited: false } : {}),
@@ -452,15 +456,15 @@ export function embed(job: Job, deps: PipelineDeps, options: { quiet?: boolean }
     // A transcript is split by its lines and never overlaps, so a search hit points at one moment.
     // A recording is found by its title and its typed notes too, each note where it was typed.
     const recording = item.type === 'recording';
+    const mine = { item_id: job.item_id, user_id: job.user_id };
     const spoken = recording
-      ? searchLines(parseTimedText(item.raw_text ?? ''), await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps))
+      ? searchLines(parseTimedText(item.raw_text ?? ''), await loadNotes(mine, deps), attachedWords((await loadAttached(mine, deps)).filter((thing) => thing.status === 'ready')))
       : isVideoType(item.type)
         ? readLinkRawText(item.raw_text ?? '').segments
         : null;
     const chunks = spoken ? chunkTranscript(spoken, recording ? (item.title ? `Title: ${item.title}` : '') : linkPreamble(item.raw_text ?? '')) : chunkText(text);
     // Words the person edited are not in what was read, so they are chunked beside it (M12).
     if (item.text_edited) chunks.push(...chunkText(articleWords({ dek: item.dek, article: item.article })).map((chunk, index) => ({ ...chunk, ord: (chunks.at(-1)?.ord ?? -1) + 1 + index })));
-    const mine = { item_id: job.item_id, user_id: job.user_id };
     let usage: Usage | null = null;
     let vectors: number[][] = [];
     if (chunks.length > 0) ({ vectors, usage } = await deps.ai.embed(chunks.map((chunk) => chunk.content)));
