@@ -255,7 +255,10 @@ try {
   console.log('A paragraph is edited');
   const blocks = blocksOf(first);
   const at = blocks.findIndex((block) => block?.type === 'p');
-  const edits = at >= 0 ? { blocks: [{ index: at, text: EDITED }] } : { dek: EDITED };
+  // Each part of an edit says what it was typed over (`was`), so the server can tell words that have moved.
+  const was = at >= 0 ? blocks[at].text : (first?.dek ?? '');
+  const part = (text, over) => (at >= 0 ? { blocks: [{ index: at, text, was: over }] } : { dek: { text, was: over } });
+  const edits = part(EDITED, was);
   note(at >= 0 ? `the edit is to paragraph ${at + 1} of ${blocks.length} blocks` : 'the article has no paragraph, so the edit is to the summary line');
   const others = at >= 0 ? JSON.stringify(blocks.filter((_, index) => index !== at)) : null;
   const edited = await capture(owner, { action: 'edit', id, edits });
@@ -265,10 +268,17 @@ try {
   check(at >= 0 ? blocksOf(stored)[at]?.text === EDITED : stored?.dek === EDITED, 'the new words are what the save holds');
   if (others !== null) check(JSON.stringify(blocksOf(stored).filter((_, index) => index !== at)) === others, 'the other blocks are as they were');
   check(stored?.raw_text === first?.raw_text, 'what was captured is not changed');
-  const same = await capture(owner, { action: 'edit', id, edits });
-  check(same.status === 200 && same.body.status === 'unchanged', `the same edit again changes nothing (${same.status}, ${same.body.status ?? 'no status'})`);
-  const tooFar = await capture(owner, { action: 'edit', id, edits: { blocks: [{ index: 400, text: 'Not a block.' }] } });
-  check(tooFar.status === 200 && tooFar.body.status === 'unchanged', `an edit to a block that is not there changes nothing (${tooFar.status})`);
+  const same = await capture(owner, { action: 'edit', id, edits: part(EDITED, EDITED) });
+  check(same.status === 200 && same.body.status === 'unchanged', `the same words again change nothing (${same.status}, ${same.body.status ?? 'no status'})`);
+  // The first edit sent again was typed over words that are no longer there: a second phone that had not caught up.
+  const stale = await capture(owner, { action: 'edit', id, edits: part('Typed on a phone that had not caught up.', was) });
+  check(stale.status === 409 && stale.body.error === 'changed', `an edit typed over words that have since changed is refused (${stale.status}, ${stale.body.error ?? 'no error'})`);
+  const tooFar = await capture(owner, { action: 'edit', id, edits: { blocks: [{ index: 400, text: 'Not a block.', was: 'Not a block either.' }] } });
+  check(tooFar.status === 409 && tooFar.body.error === 'changed', `an edit to a block that is not there is refused (${tooFar.status})`);
+  const bare = await capture(owner, { action: 'edit', id, edits: { blocks: [{ index: Math.max(at, 0), text: 'No word of what it was typed over.' }] } });
+  check(bare.status === 400, `an edit that does not say what it was typed over is refused (${bare.status})`);
+  const afterRefusals = await itemOf(owner, id);
+  check(wordsOf(afterRefusals) === wordsOf(stored) && afterRefusals?.text_edited === true, 'and none of the three changed the save');
 
   const indexed = await until(() => chunksOf(owner, id), (rows) => rows.some((row) => hasOdd(row.content)), READY_MS);
   check(indexed.some((row) => hasOdd(row.content)), `the edited words are chunked for search (${indexed.length} chunks)`);
@@ -281,7 +291,7 @@ try {
 
   // ---------------------------------------------------------------- another person
   console.log('Another person can change none of it');
-  const theirEdit = await capture(other, { action: 'edit', id, edits: { dek: 'Changed by someone else.' } });
+  const theirEdit = await capture(other, { action: 'edit', id, edits: { dek: { text: 'Changed by someone else.', was: stored?.dek ?? '' } } });
   check(theirEdit.status === 404, `their edit is refused as not found (${theirEdit.status})`);
   const theirRewrite = await capture(other, { action: 'rewrite_original', id });
   check(theirRewrite.status === 404, `their "Rewrite from the original" is refused as not found (${theirRewrite.status})`);
@@ -320,13 +330,13 @@ try {
   const context = 'For the committee meeting in March.';
   const asked = await capture(owner, { action: 'rewrite', id, note: context });
   check(asked.status === 200, `capture accepted the rewrite (${asked.status})`);
-  const busy = await capture(owner, { action: 'edit', id, edits: { dek: 'Changed while it is being rewritten.' } });
-  if (busy.status === 409) check(true, 'an edit while the save is being rewritten is refused, so it cannot be lost');
+  const busy = await capture(owner, { action: 'edit', id, edits: { dek: { text: 'Changed while it is being rewritten.', was: stored?.dek ?? '' } } });
+  if (busy.status === 409 && busy.body.error === 'busy') check(true, 'an edit while the save is being rewritten is refused, so it cannot be lost');
   else note(`the rewrite had finished before an edit could meet it (${busy.status})`);
   const kept = await rewritten(owner, id);
   check(kept?.rewriting === false && kept?.status === 'ready', 'the rewrite finished');
   check(kept?.context_note === context, 'the note is kept');
-  if (busy.status === 409) {
+  if (busy.status === 409 && busy.body.error === 'busy') {
     check(kept?.text_edited === true && (at >= 0 ? blocksOf(kept).some((block) => block?.text === EDITED) : kept?.dek === EDITED), 'the edited words are still in the save');
     check(wordsOf(kept) === wordsOf(stored), 'the summary line and the article are the ones the person left');
   } else {
@@ -344,6 +354,10 @@ try {
   check(original.status === 200 && original.body.status === 'rewriting', `capture accepted it (${original.status}, ${original.body.status ?? original.body.error ?? 'no status'})`);
   const twice = await capture(owner, { action: 'rewrite_original', id });
   check(twice.status === 200, `asking twice is harmless (${twice.status})`);
+  // The mark comes off in the write that stores the new article, not before: a run that fails leaves the save as it was.
+  const during = await itemOf(owner, id);
+  if (during?.rewriting === true) check(during.text_edited === true, 'while it is being rewritten the save is still marked as edited');
+  else note('the rewrite had finished before the save could be read');
   const plain = await rewritten(owner, id);
   check(plain?.rewriting === false && plain?.status === 'ready', 'the rewrite finished');
   check(plain?.text_edited === false, 'the save is no longer marked as edited');
