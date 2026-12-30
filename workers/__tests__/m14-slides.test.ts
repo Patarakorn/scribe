@@ -2,10 +2,11 @@
 // up, the model is asked once which slide was up when, and the answer is kept in the recording's
 // view. It is kept as it is while the transcript and the deck stay the same, asked again when
 // either changes, and never stands in the way of the recording being written.
-import { fakeTranscript } from '@scribe/shared/fake-ai';
+import { fakeSlideMatchRaw, fakeTranscript } from '@scribe/shared/fake-ai';
 import { FAKE_TABLE_SLIDES } from '@scribe/shared/fake-deck';
-import { parseTimedText } from '@scribe/shared/links';
+import { clockLabel, parseTimedText } from '@scribe/shared/links';
 import { recordingRawText, stitchSegments } from '@scribe/shared/recording';
+import { SLIDE_WINDOW_CHARS } from '@scribe/shared/slides';
 import { TranscriptData } from '@scribe/shared/understand';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -209,6 +210,43 @@ describe('a lecture with its slides attached', () => {
     const { matchSlides: _none, ...rest } = t.deps.ai;
     expect(await runCombine(job, async () => ({ ...t.deps, ai: rest }))).toEqual({ item_id: LECTURE, status: 'ready' });
     expect(t.slides()).toEqual({ item_id: DECK, key: '', spans: [] });
+  });
+});
+
+describe('a long lecture with its slides attached (after M14\'s first review)', () => {
+  // Six hundred lines, one every ten seconds: about seventy thousand characters, so three parts.
+  const filler = 'and so we carry on with the argument, one step after another, until the whole of it is on the board for everyone to see';
+  const SAID: Record<number, number> = { 0: 0, 250: 1, 598: 3 };
+  const long = `Transcript:\n${Array.from({ length: 600 }, (_, index) => `[${clockLabel(index * 10)}] ${index in SAID ? `Now, ${TITLES[SAID[index]].toLowerCase()}.` : filler}`).join('\n')}`;
+  const chars = (lines: readonly { text: string }[]) => lines.reduce((sum, line) => sum + line.text.length, 0);
+
+  it('is asked about in parts, each told which slide the speaker was on, and the slide that came up at the very end is found', async () => {
+    const t = setup(withDeck({ raw_text: long, duration_seconds: 6000 }));
+    expect(await runCombine(job, async () => t.deps)).toEqual({ item_id: LECTURE, status: 'ready' });
+    const calls = t.matchSlides.mock.calls.map(([input]) => input);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const call of calls) expect(chars(call.lines)).toBeLessThanOrEqual(SLIDE_WINDOW_CHARS);
+    expect(calls.flatMap((call) => call.lines)).toHaveLength(600);
+    expect(calls.map((call) => [call.part, call.parts])).toEqual(calls.map((_, index) => [index + 1, calls.length]));
+    // Every part is shown the whole deck; the last is told the speaker was on slide 2.
+    for (const call of calls) expect(call.slides).toHaveLength(TITLES.length);
+    expect([calls[0].on, calls.at(-1)!.on]).toEqual([null, 2]);
+    expect(t.slides()!.spans).toEqual([{ n: 1, t: 0 }, { n: 2, t: 2500 }, { n: 4, t: 5980 }]);
+  });
+
+  it('logs what all the parts cost together', async () => {
+    const t = setup(withDeck({ raw_text: long, duration_seconds: 6000 }), { matchSlides: async (input) => ({ raw: fakeSlideMatchRaw(input), usage: { model: 'stand-in', input_tokens: 100, output_tokens: 10 } }) });
+    await runCombine(job, async () => t.deps);
+    const parts = t.matchSlides.mock.calls.length;
+    expect(t.store.table('job_log').filter((entry) => entry.stage === 'slides')).toMatchObject([{ input_tokens: 100 * parts, output_tokens: 10 * parts }]);
+  });
+
+  it('takes from a part only what it says about its own lines', async () => {
+    // Every part answers that slide 5 came up at 0:10, and slide 3 at its own first line.
+    const t = setup(withDeck({ raw_text: long, duration_seconds: 6000 }), { matchSlides: async (input) => ({ raw: { slides: [{ n: 5, at: '0:10' }, { n: 3, at: clockLabel(input.lines[0].t) }] }, usage: { model: 'stand-in', input_tokens: 0, output_tokens: 0 } }) });
+    await runCombine(job, async () => t.deps);
+    // The first part's own answers are kept (slide 3 at 0:00; slide 5 would be on a later line); the later parts' "0:10" is not theirs to give.
+    expect(t.slides()!.spans).toEqual([{ n: 3, t: 0 }, { n: 5, t: 10 }]);
   });
 });
 

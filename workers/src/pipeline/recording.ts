@@ -7,7 +7,7 @@ import { clockLabel, clockSeconds, formatTimedText, type Segment } from '@scribe
 import { attachedInputs, attachedLine, type AttachedInput, MAX_GUIDE_PAGES, pagePicture } from '@scribe/shared/mixed';
 import { pageLabel } from '@scribe/shared/relate';
 import { BUCKET_AUDIO, isMarkerLine, lastSentence, NO_SPEECH, NOTHING_RECORDED, recordingRawText, stitchSegments, transcriptWindows } from '@scribe/shared/recording';
-import { normalizeSlideSpans, slideInputs, slideLines, type SlidesData, slidesKey } from '@scribe/shared/slides';
+import { normalizeSlideSpans, SLIDE_SPANS_MAX, slideInputs, slideLines, type SlidesData, slidesKey, slideTime, slideWindows } from '@scribe/shared/slides';
 import { DeckData, TranscriptData } from '@scribe/shared/understand';
 
 import { type LinkPending, type PipelineDeps, PermanentError, type Usage } from './types';
@@ -241,10 +241,28 @@ export async function matchSlides(deps: PipelineDeps, input: { things: readonly 
   if (kept && kept.item_id === found.id && kept.key === key) return { slides: kept, usage: null };
   const untimed: SlidesData = { item_id: found.id, key: '', spans: [] };
   if (!deps.ai.matchSlides || lines.length === 0 || slides.length === 0) return { slides: untimed, usage: null };
+  const count = Math.max(...slides.map((slide) => slide.n));
+  // A long lecture is asked about in parts, so its end is read with the same care as its start.
+  const parts = slideWindows(lines);
   try {
-    const answer = await deps.ai.matchSlides({ title: input.title, slides, lines });
-    const spans = normalizeSlideSpans(answer.raw, { lines, slides: Math.max(...slides.map((slide) => slide.n)) });
-    return { slides: { item_id: found.id, key, spans }, usage: answer.usage };
+    const answered: { n: unknown; at: number }[] = [];
+    let usage: Usage | null = null;
+    for (const [index, part] of parts.entries()) {
+      // The slide the speaker was on when this part began: the last one matched in what came before.
+      const on = parts.length > 1 ? (normalizeSlideSpans({ slides: answered }, { lines, slides: count }).at(-1)?.n ?? null) : null;
+      const answer = await deps.ai.matchSlides({ title: input.title, slides, lines: part, ...(parts.length > 1 ? { part: index + 1, parts: parts.length, on } : {}) });
+      const given = (answer.raw as { slides?: unknown } | null)?.slides;
+      const until = parts[index + 1]?.[0].t ?? Infinity;
+      for (const entry of Array.isArray(given) ? given.slice(0, SLIDE_SPANS_MAX * 2) : []) {
+        const at = slideTime((entry as { at?: unknown } | null)?.at);
+        // A part answers for its own lines only. (In a recording asked about whole, a time before the first line is that line.)
+        if (at === null || at >= until || (index > 0 && at < part[0].t)) continue;
+        answered.push({ n: (entry as { n?: unknown }).n, at });
+      }
+      usage = usage ? { model: answer.usage.model, input_tokens: (usage.input_tokens ?? 0) + (answer.usage.input_tokens ?? 0), output_tokens: (usage.output_tokens ?? 0) + (answer.usage.output_tokens ?? 0) } : answer.usage;
+    }
+    const spans = normalizeSlideSpans({ slides: answered }, { lines, slides: count });
+    return { slides: { item_id: found.id, key, spans }, usage };
   } catch (error) {
     console.warn('could not match the slides to the recording', { deck: found.id, error: error instanceof Error ? error.message : 'unknown error' });
     return { slides: untimed, usage: null };

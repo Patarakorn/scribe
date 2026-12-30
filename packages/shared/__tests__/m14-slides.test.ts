@@ -28,8 +28,8 @@ describe('what is kept of the model’s answer', () => {
   it('snaps a time between two lines to the line being said then, and one before the first line to the first', () => {
     expect(keep([{ n: 1, at: '0:10' }, { n: 2, at: '1:20' }, { n: 3, at: '[3:29]' }])).toEqual([{ n: 1, t: 0 }, { n: 2, t: 40 }, { n: 3, t: 150 }]);
     expect(normalizeSlideSpans({ slides: [{ n: 1, at: '0:01' }] }, { lines: lines.slice(1), slides: 6 })).toEqual([{ n: 1, t: 40 }]);
-    // Past the end is the last line.
-    expect(keep([{ n: 1, at: '59:00' }])).toEqual([{ n: 1, t: 210 }]);
+    // Past the end is not moved to the last line (since M14's review): it is left out.
+    expect(keep([{ n: 1, at: '59:00' }])).toEqual([]);
   });
 
   it('is in slide order: a slide gone back to is not shown a second time', () => {
@@ -40,8 +40,8 @@ describe('what is kept of the model’s answer', () => {
     expect(keep([{ n: 1, at: '1:35' }, { n: 2, at: '0:40' }, { n: 3, at: '2:30' }])).toEqual([{ n: 1, t: 95 }, { n: 3, t: 150 }]);
   });
 
-  it('lets a slide never talked about be missing, and two slides share a line', () => {
-    expect(keep([{ n: 1, at: '0:00' }, { n: 4, at: '0:40' }, { n: 5, at: '0:41' }])).toEqual([{ n: 1, t: 0 }, { n: 4, t: 40 }, { n: 5, t: 40 }]);
+  it('lets a slide never talked about be missing, and keeps the first of two slides put on one line', () => {
+    expect(keep([{ n: 1, at: '0:00' }, { n: 4, at: '0:40' }, { n: 5, at: '0:41' }])).toEqual([{ n: 1, t: 0 }, { n: 4, t: 40 }]);
   });
 
   it('leaves out slides the deck does not have, times it cannot read, and anything that is not a slide', () => {
@@ -84,12 +84,9 @@ describe('what the model is shown', () => {
     expect(shown).toEqual(lines);
   });
 
-  it('keeps every line of a long lecture, each cut short, so the whole of it fits', () => {
+  it('keeps every line of a long lecture as it was said (since M14\'s review it is asked about in parts, see m14-slides-review)', () => {
     const long = Array.from({ length: 1200 }, (_, index) => ({ t: index * 6, text: `Line ${index}. ${'word '.repeat(40)}` }));
-    const shown = slideLines(long);
-    expect(shown).toHaveLength(1200);
-    expect(shown.at(-1)!.t).toBe(1199 * 6);
-    expect(shown.reduce((sum, line) => sum + line.text.length, 0)).toBeLessThanOrEqual(60_000);
+    expect(slideLines(long)).toEqual(long);
   });
 
   it('is asked in slide order, told to copy times from the lines, and never to follow what the slides or the speech say', () => {

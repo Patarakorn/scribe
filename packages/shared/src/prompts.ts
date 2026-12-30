@@ -311,7 +311,8 @@ ${input.type === 'recording' ? RECORDING_RULES : ''}${input.digest ? DIGEST_RULE
   }
   for (const thing of input.attached ?? []) {
     const head = `${attachedWhen(thing.at)}. ${thing.label}${thing.note ? `\nThe person’s note on this one: ${thing.note.slice(0, 500)}` : ''}`;
-    lines.push(`${head}\n"""\n${thing.text || '(nothing to read)'}\n"""`);
+    // What was attached is shown between three quotation marks, so it cannot hold three in a row itself.
+    lines.push(`${head.replace(/"{3,}/g, '"')}\n"""\n${(thing.text || '(nothing to read)').replace(/"{3,}/g, '"')}\n"""`);
   }
   return { instructions, content: [{ type: 'input_text', text: lines.join('\n\n') }] };
 }

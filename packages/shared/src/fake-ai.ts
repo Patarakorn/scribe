@@ -657,12 +657,14 @@ export function fakeTranscript(ord: number, overlapSeconds = 0): string {
  * its title. The fixture deck's titles are phrases of the stand-in lecture, so a local run has
  * slides that match and one that does not.
  */
-export function fakeSlideMatchRaw(input: { slides: readonly { n: number; title: string; text?: string }[]; lines: readonly { t: number; text: string }[] }): unknown {
+export function fakeSlideMatchRaw(input: { slides: readonly { n: number; title: string; text?: string }[]; lines: readonly { t: number; text: string }[]; on?: number | null }): unknown {
   const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const spoken = input.lines.filter((line) => !isMarkerLine(line.text));
   const found: { n: number; at: string }[] = [];
   let from = 0;
   for (const slide of input.slides) {
+    // In a part of a long recording: only the slides after the one the speaker was on.
+    if (input.on && slide.n <= input.on) continue;
     const title = plain(slide.title);
     if (!title) continue;
     const at = spoken.findIndex((line, index) => index >= from && plain(line.text).includes(title));
