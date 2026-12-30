@@ -235,9 +235,13 @@ export async function runCombine(job: Job, getDeps: () => Promise<PipelineDeps>,
     if ('failed' in embedded) return await failed(embedded.failed);
 
     await stage('combine-done', async (deps) => {
-      // Ready first, hidden second: there is no moment when neither the guide nor its sources are listed.
+      const pages = await sourceIds(job, deps);
+      // A new guide: ready first, hidden second, so there is no moment when neither the guide nor
+      // its sources are listed. One that was added to is listed already: its new page leaves the
+      // Area first, so that "no longer being written" means all of it is done (M14).
+      if (again) await deps.db.update('items', { id: pages, ...owner }, { hidden_in_areas: true });
       await deps.db.update('items', { id: job.item_id, ...owner }, { status: 'ready', error: null, ...(again ? { rewriting: false } : {}) });
-      await deps.db.update('items', { id: await sourceIds(job, deps), ...owner }, { hidden_in_areas: true });
+      if (!again) await deps.db.update('items', { id: pages, ...owner }, { hidden_in_areas: true });
       await deps.db.update('job_log', { id: job.job_id }, { status: 'done', finished_at: deps.now() });
     });
 

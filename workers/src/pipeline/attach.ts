@@ -115,9 +115,10 @@ export async function runAttach(job: Job, getDeps: () => Promise<PipelineDeps>, 
     if ('failed' in embedded) return await failed(embedded.failed);
 
     await stage('attach-done', async (deps) => {
-      await deps.db.update('items', { id: job.item_id, ...owner }, { rewriting: false });
+      // Out of their Areas first: when the recording is no longer being written, all of it is done.
       const pages = (await attachedRows(job, deps)).map((entry) => entry.child_item_id);
       if (pages.length > 0) await deps.db.update('items', { id: pages, ...owner }, { hidden_in_areas: true });
+      await deps.db.update('items', { id: job.item_id, ...owner }, { rewriting: false });
       await log(deps, { status: 'done', finished_at: deps.now() });
     });
     return { item_id: job.item_id, status: 'ready' };
