@@ -1,8 +1,10 @@
 # "Added · Undo" (M14): Undo takes the note out again. The save is as it was, and the note is
 # kept as a save of its own. Never run where it was written (docs/verify/m14.md, V2).
 #
-# Filed in Travel by its note: no other flow leaves a grocery list there (113 leaves the Area's
-# own line, which a save never changes). It leaves a grocery list and a note in Travel.
+# Filed in Travel by its note. Flow 113 leaves a grocery list there too, so this flow opens the
+# first row with that title, which is the newest and so its own, and passes with or without 113
+# before it. No flow leaves a save "… in one place" in Travel. It leaves a grocery list in Travel
+# and a note.
 appId: com.percemato.scribe
 name: 121-add-to-save-undo
 tags:
@@ -40,7 +42,9 @@ tags:
 - extendedWaitUntil:
     visible: 'Hot pot night groceries.*'
     timeout: 30000
-- tapOn: 'Hot pot night groceries.*'
+- tapOn:
+    text: 'Hot pot night groceries.*'
+    index: 0
 
 - tapOn:
     id: more-button
