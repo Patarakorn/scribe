@@ -20,6 +20,12 @@ tags:
     visible: 'Write a note'
     timeout: 20000
 - assertNotVisible: 'Scribe is invitation only.'
+# The keyboard is the note's: Ask, starting under the sheet, does not take it (found on the Mac).
+- inputText: 'Milk'
+- assertVisible:
+    id: note-input
+    text: 'Milk'
+- eraseText: 4
 - tapOn:
     id: sheet-back
 - assertVisible: 'AI chat'

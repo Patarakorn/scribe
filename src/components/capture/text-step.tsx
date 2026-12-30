@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ComponentRef } from 'react';
 import { TextInput, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/primary-button';
@@ -17,11 +18,21 @@ export function TextStep({ type, text, onChangeText, onSave, saveLabel = 'Save' 
   const { setStep } = useCapture();
   const copy = COPY[type];
   const ready = canSaveText(text);
+  // Opened by a link while Scribe starts (M15), Ask mounts under the sheet and its field can take the
+  // keyboard after this one did. A note typed then went to Ask, so the field asks again once the sheet is up.
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    const again = setTimeout(() => {
+      if (!field.current?.isFocused()) field.current?.focus();
+    }, 450);
+    return () => clearTimeout(again);
+  }, []);
 
   return (
     <View>
       <SheetTitle>{copy.title}</SheetTitle>
       <TextInput
+        ref={field}
         value={text}
         onChangeText={onChangeText}
         multiline

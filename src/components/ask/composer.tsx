@@ -14,6 +14,7 @@ import { dismissKeyboard } from '@/lib/keyboard';
 import { loop } from '@/lib/motion';
 import { layout, motion } from '@/lib/tokens';
 import { useAsk } from '@/providers/ask';
+import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
@@ -65,6 +66,8 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
   const { colors } = useTheme();
   const toast = useToast();
   const { store, state, busy } = useAsk();
+  // Under an open capture sheet the keyboard belongs to the sheet (a link can open one as Scribe starts).
+  const { sheetOpen } = useCapture();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [listening, setListening] = useState(false);
   const [askingMic, setAskingMic] = useState(false);
@@ -190,7 +193,7 @@ export function Composer({ onSend, onAddContext, onHeight }: ComposerProps) {
               onSubmitEditing={(event) => onRound(event.nativeEvent.text)}
               onLayout={(event: LayoutChangeEvent) => setRows((now) => composerRows(now, event.nativeEvent.layout.height, store.getState().draft))}
               editable={!listening}
-              autoFocus
+              autoFocus={!sheetOpen}
               maxLength={4000}
               placeholder={listening ? '' : placeholderFor(state.chips)}
               placeholderTextColor={colors.t3}
