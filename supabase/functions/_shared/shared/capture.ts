@@ -2,6 +2,7 @@
 // The contract between the app and the `capture` Edge Function.
 import { z } from 'zod';
 
+import { TextEdits } from './edits.ts';
 import { CAPTURE_TYPES, isLinkType } from './items.ts';
 import { LINK_TYPES, MAX_URL_CHARS, parseLink } from './links.ts';
 import { FACT_MAX, type FactOffer } from './memory.ts';
@@ -82,6 +83,10 @@ const Warm = z.object({ action: z.literal('warm') });
 
 /** Saves the context note of a save that has been read and writes its article again. An empty note clears it. */
 const Rewrite = z.object({ action: z.literal('rewrite'), id: z.uuid(), note: z.string().max(MAX_CONTEXT_NOTE_CHARS) });
+/** The words of a ready save, changed by the person (M12). Only the parts that changed are sent. */
+const Edit = z.object({ action: z.literal('edit'), id: z.uuid(), edits: TextEdits });
+/** "Rewrite from the original": drops the person's edits to the words and writes the save again. */
+const RewriteOriginal = z.object({ action: z.literal('rewrite_original'), id: z.uuid() });
 /** Regenerate cover: paints new pictures for one Area. */
 const Cover = z.object({ action: z.literal('cover'), area_id: z.uuid() });
 /** After Delete Area: files the saves it left with no Area. `item_ids` are the saves that were in it. */
@@ -234,7 +239,7 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
@@ -268,6 +273,8 @@ export type RecordSegmentResponse = { id: string; ord: number; status: 'queued' 
 export type RetranscribeResponse = { id: string; status: 'transcribing' };
 export type ShareSettleResponse = { id: string; area_ids: string[] };
 export type RewriteResponse = { id: string; status: 'rewriting' | 'saved' };
+/** `saved`: the words are stored and being chunked again. `unchanged`: the edit changed nothing. */
+export type EditResponse = { id: string; status: 'saved' | 'unchanged' };
 export type CoverResponse = { area_id: string; status: 'painting' };
 export type RelationResponse =
   | { kind: 'combined'; status: 'combining'; guide_id: string }

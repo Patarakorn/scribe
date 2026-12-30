@@ -10,11 +10,11 @@ tags:
     id: area-travel
 - tapOn:
     id: save-${ID_ITEM_TOKYO1}
-# It opens on its map (flow 52); the article is one tap away.
+# It opens on its map (flow 52); the article is its tab on the bar.
 - assertVisible:
     id: map-view
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
     id: kicker
 - assertVisible: 'Six counters worth the wait in Tokyo'
@@ -62,11 +62,11 @@ tags:
     id: area-sports
 - tapOn:
     id: save-${ID_ITEM_WORKOUT}
-# Since M8 the routine opens on its steps; its article is one tap away.
+# Since M8 the routine opens on its steps; its article is its tab on the bar.
 - assertVisible:
     id: steps-view
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - scrollUntilVisible:
     element: 'Watch at .*'
     direction: DOWN
@@ -91,11 +91,11 @@ tags:
     speed: 40
 - tapOn:
     id: save-${ID_ITEM_HARNESS}
-# It opens on its transcript (flow 51); the article is one tap away.
+# It opens on its transcript (flow 51); the article is its tab on the bar.
 - assertVisible:
     id: transcript-view
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
     id: headline
 - scrollUntilVisible:

@@ -20,7 +20,10 @@ tags:
 - assertVisible:
     id: places-sheet-header
     text: 'Places, 6 places'
-- assertVisible: '1\. Sushi Nami, Yurakucho, under the tracks'
+# Rows are read by their name: they carry the Area's emoji and no number (M11).
+- assertVisible:
+    id: place-row-1
+    text: 'Sushi Nami, Yurakucho, under the tracks'
 
 # A row opens the place's card: what was said about it, when, and what to do next.
 - tapOn:
@@ -55,13 +58,13 @@ tags:
 - assertVisible: 'A standing soba stall.*'
 - assertVisible: 'Find .* in Maps'
 
-# The article is one tap away, and the map one tap back.
+# The article is its tab on the bar, and the map the tab beside it.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
-    id: headline
+    id: article-view
 - assertVisible: 'Six counters worth the wait in Tokyo'
 - tapOn:
-    id: other-view
+    id: view-tab-map
 - assertVisible:
     id: map-view

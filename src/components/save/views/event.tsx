@@ -10,12 +10,12 @@ import { Icon } from '@/components/icon';
 import { Portal } from '@/components/portal';
 import { Press } from '@/components/press';
 import { PrimaryButton } from '@/components/primary-button';
+import { Headline } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { Label } from '@/components/save/parts';
 import { PermissionSheet } from '@/components/save/permission-sheet';
 import { addToCalendar, calendarAccess, requestCalendar } from '@/lib/calendar';
 import { calendarDetails, mapsUrl } from '@/lib/event-logic';
-import { serif } from '@/lib/fonts';
 import { haptic } from '@/lib/haptics';
 import { markCalendarAdded, saveEventPlace, setEventReminder, setSuggestion } from '@/lib/save';
 import { eventReminder, type SaveDetail } from '@/lib/save-logic';
@@ -88,7 +88,10 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
   const itemId = item.id;
 
   const dateLine = eventDateLine(event.starts_at, event.timezone);
-  const entry = calendarDetails(event, zone());
+  // The card is headed by the save's own title (M12), which the person can change; what goes to
+  // the calendar and into the reminder is the title they see.
+  const named = item.title?.trim() ? { ...event, title: item.title.trim() } : event;
+  const entry = calendarDetails(named, zone());
   const inCalendar = Boolean(item.calendar_added_at);
   const reminder = eventReminder(detail);
   const maps = mapsUrl(event);
@@ -143,7 +146,7 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
       if (set) void setSuggestion(itemId, set.id, false);
       return;
     }
-    const result = await setEventReminder(itemId, event);
+    const result = await setEventReminder(itemId, named);
     if (!result.ok) {
       toast.show({ text: 'Couldn’t set the reminder. Try again.' });
       return;
@@ -160,9 +163,7 @@ export function EventView({ detail, event, onOpenOriginal }: EventViewProps) {
         <View style={{ paddingTop: 20, paddingHorizontal: 18, paddingBottom: 16, gap: 12 }}>
           <View>
             {event.organizer ? <Label style={{ marginBottom: 8 }}>{event.organizer}</Label> : null}
-            <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 33, lineHeight: 35.6, letterSpacing: -0.4, color: colors.t1 }} testID="event-title">
-              {event.title}
-            </Text>
+            <Headline title={named.title} textStyle={{ fontSize: 33, lineHeight: 35.6, letterSpacing: -0.4 }} testID="event-title" />
           </View>
           {dateLine ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

@@ -161,3 +161,27 @@ export function toPayload(sheet: SheetState, parsed: ParsedReminder | null, toda
     source_item_id: sheet.sourceItemId,
   };
 }
+
+// ------------------------------------------------------------------ a suggestion, before Add (M12)
+
+/**
+ * A suggested reminder opened to be changed before it is added: the sheet filled in with what
+ * Scribe suggested. It starts in the Areas of the save it came from, which is where Add files it,
+ * unless the suggestion already has its own.
+ */
+export function suggestionSheet(suggestion: SheetReminder, saveAreaIds: readonly string[]): SheetState {
+  const sheet = editSheet(suggestion, 'review');
+  return sheet.areaIds.length > 0 || !suggestion.source_item_id ? sheet : { ...sheet, areaIds: [...saveAreaIds] };
+}
+
+/** The columns of a reminder the sheet decides. Its Areas are rows of their own. */
+export const reminderFields = (payload: ReminderPayload) => ({
+  title: payload.title,
+  due_date: payload.due_date,
+  due_time: payload.due_time,
+  repeat_rule: payload.repeat_rule,
+  flagged: payload.flagged,
+});
+
+/** What Add writes onto the suggestion: the sheet's fields, and the status that makes it a reminder. */
+export const suggestionWrite = (payload: ReminderPayload) => ({ ...reminderFields(payload), status: 'open' as const, snoozed_until: null });

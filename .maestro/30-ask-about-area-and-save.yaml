@@ -21,7 +21,7 @@ tags:
       QUESTION: 'what was on my grocery list?'
 - assertVisible: 'I couldn’t find that in your saves yet.*'
 
-# "Ask about this" on a save opens Ask with that save as context.
+# "Ask about this" on a save (the chat icon on its bar since M12) opens Ask with that save as context.
 - tapOn:
     id: tab-areas
 - tapOn:

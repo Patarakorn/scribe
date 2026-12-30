@@ -221,7 +221,7 @@ export function backend(options: { env?: Record<string, string>; steps?: FakeCha
     if (name === 'nearby_places') {
       const here = { lat: args.lat as number, lng: args.lng as number };
       const rows = tables.places
-        .filter((place) => place.user_id === caller.id && place.lat !== null && mine.some((item) => item.id === place.item_id))
+        .filter((place) => place.user_id === caller.id && place.lat !== null && !place.removed_at && mine.some((item) => item.id === place.item_id))
         .map((place) => ({ place_id: place.id, item_id: place.item_id, name: place.name, neighborhood: place.neighborhood, note: place.note, place_lat: place.lat, place_lng: place.lng, distance_m: metres(here, { lat: place.lat as number, lng: place.lng as number }) }))
         .filter((place) => place.distance_m <= ((args.radius_m as number | undefined) ?? 50000))
         .sort((a, b) => a.distance_m - b.distance_m);

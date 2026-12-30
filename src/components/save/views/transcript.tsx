@@ -10,14 +10,15 @@ import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Kicker } from '@/components/save/article';
+import { Headline, useEditing, Words } from '@/components/save/editing';
 import { SaveFooter } from '@/components/save/footer';
 import { savePicture } from '@/components/save/original';
 import { Label, Picture, tabular } from '@/components/save/parts';
 import { Player, usePlayback } from '@/components/save/playback';
 import { ProposalCard } from '@/components/save/proposal-card';
-import { serif } from '@/lib/fonts';
 import { useFootBar } from '@/lib/foot-bar';
 import { useFrame } from '@/lib/frame';
+import { canStartRewrite, draftKey } from '@/lib/edit-logic';
 import { dismissKeyboard } from '@/lib/keyboard';
 import type { AreaRow } from '@/lib/library-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
@@ -52,17 +53,20 @@ function LineRow({ line, index, hits, current, spoken, onTime, onPlace }: LineRo
   return (
     <View onLayout={(event) => onPlace(index, event.nativeEvent.layout.y)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
       <TimeButton t={line.t} spoken={spoken} onTime={onTime} />
-      <Text selectable style={{ flex: 1, minWidth: 0, fontSize: 17, lineHeight: 25.5, color: colors.t1 }} testID={`line-${index}`}>
-        {parts.map((part, at) =>
-          part.hit ? (
-            <Text key={at} style={{ backgroundColor: part.current ? colors.accent : MARK, color: part.current ? colors.ink : colors.t1 }}>
-              {part.text}
-            </Text>
-          ) : (
-            part.text
-          ),
-        )}
-      </Text>
+      {/* In edit mode ("…" › Edit) the line is a field; otherwise it is the words, with what the search found marked. */}
+      <Words part={draftKey('line', index)} text={line.text} name={`Line at ${clockLabel(line.t)}`} style={{ fontSize: 17, lineHeight: 25.5, color: colors.t1 }} boxStyle={{ flex: 1, minWidth: 0 }}>
+        <Text selectable style={{ flex: 1, minWidth: 0, fontSize: 17, lineHeight: 25.5, color: colors.t1 }} testID={`line-${index}`}>
+          {parts.map((part, at) =>
+            part.hit ? (
+              <Text key={at} style={{ backgroundColor: part.current ? colors.accent : MARK, color: part.current ? colors.ink : colors.t1 }}>
+                {part.text}
+              </Text>
+            ) : (
+              part.text
+            ),
+          )}
+        </Text>
+      </Words>
     </View>
   );
 }
@@ -125,6 +129,7 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
   const playback = usePlayback();
   const { item } = detail;
   const toast = useToast();
+  const editing = useEditing().on;
   const lines = useMemo(() => transcriptLines(item.raw_text), [item.raw_text]);
   const rowsShown = useMemo(() => transcriptRows(lines, detail.notes), [lines, detail.notes]);
 
@@ -226,6 +231,8 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        // A line being edited stays above the keyboard.
+        automaticallyAdjustKeyboardInsets={editing}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP) + covered, paddingHorizontal: TRANSCRIPT_SIDE, paddingBottom: frame.bottom(replay ? 226 : playback.media || audio === 'gone' ? 190 : 150) }}>
         <View onLayout={(event) => (page.current = event.nativeEvent.layout.y)}>
@@ -239,9 +246,7 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
           ) : null}
           <ProposalCard itemId={detail.item.id} />
           <Kicker detail={detail} areas={areas} />
-          <Text accessibilityRole="header" style={{ fontFamily: serif.medium, fontSize: 31, lineHeight: 34.1, letterSpacing: -0.37, color: colors.t1, marginTop: 10, marginBottom: 16 }} testID="transcript-headline">
-            {item.title}
-          </Text>
+          <Headline title={item.title} style={{ marginTop: 10, marginBottom: 16 }} testID="transcript-headline" />
 
           {data.summary.length > 0 || data.key_points.length > 0 ? (
             <View style={{ backgroundColor: colors.s1, borderRadius: 20, borderCurve: 'continuous', paddingTop: 16, paddingHorizontal: 16, paddingBottom: 14 }} testID="transcript-summary">
@@ -394,8 +399,9 @@ export function TranscriptView({ detail, data, areas, onScroll }: TranscriptView
                   <Text style={{ fontSize: 12.5, fontWeight: '500', color: colors.t3 }}>Delete audio</Text>
                 </Press>
               )}
-              <Press onPress={again} disabled={item.rewriting} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: item.rewriting, busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: item.rewriting ? colors.t3 : colors.t1 }}>{RETRANSCRIBE}</Text>
+              {/* Not while the lines are being edited: transcribing again replaces them. */}
+              <Press onPress={again} disabled={!canStartRewrite(detail, { on: editing })} hitSlop={{ top: 7, bottom: 7, left: 8, right: 8 }} accessibilityRole="button" accessibilityState={{ disabled: !canStartRewrite(detail, { on: editing }), busy: item.rewriting }} testID="retranscribe" style={{ minHeight: 30, paddingHorizontal: 4, justifyContent: 'center' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: canStartRewrite(detail, { on: editing }) ? colors.t1 : colors.t3 }}>{RETRANSCRIBE}</Text>
               </Press>
             </View>
           </Glass>

@@ -24,7 +24,9 @@ tags:
       id: places-sheet-header
     direction: UP
 - assertVisible: 'Six counters worth the wait in Tokyo'
-- assertVisible: '1\. Sushi Nami, Yurakucho, under the tracks'
+- assertVisible:
+    id: place-row-1
+    text: 'Sushi Nami, Yurakucho, under the tracks'
 - scrollUntilVisible:
     element: 'A Kyoto ryokan shortlist'
     direction: DOWN

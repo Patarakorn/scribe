@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
-import { addLine, cleanLine, editLine, putLine, removeLine, type MemoryLine } from '@/lib/goals-logic';
+import { addLine, cleanLine, editLine, moveLine, putLine, removeLine, setLineEmoji, sortWrites, type MemoryLine } from '@/lib/goals-logic';
 import { queryClient } from '@/lib/query';
 import { supabase } from '@/lib/supabase';
 
@@ -18,10 +18,13 @@ const PLAIN: Record<MemoryKind, string> = { fact: DEFAULT_FACT_EMOJI, goal: DEFA
 export const memoryKey = (kind: MemoryKind, userId: string | undefined) => ['memory', kind, userId] as const;
 
 async function fetchLines(kind: MemoryKind): Promise<MemoryLine[]> {
-  const rows = supabase.from(TABLES[kind]).select('id,emoji,text').eq('active', true);
-  const { data, error } = await (kind === 'goal' ? rows.order('sort').order('created_at') : rows.order('created_at'));
+  // A goal has a place in the person's own order (`sort`); facts are in the order they were added.
+  const { data, error } =
+    kind === 'goal'
+      ? await supabase.from('goals').select('id,emoji,text,sort').eq('active', true).order('sort').order('created_at')
+      : await supabase.from('memory_facts').select('id,emoji,text').eq('active', true).order('created_at');
   if (error) throw error;
-  return (data as { id: string; emoji: string | null; text: string }[]).map((row) => ({ id: row.id, emoji: row.emoji ?? PLAIN[kind], text: row.text }));
+  return (data as { id: string; emoji: string | null; text: string; sort?: number }[]).map((row) => ({ id: row.id, emoji: row.emoji ?? PLAIN[kind], text: row.text, ...(typeof row.sort === 'number' ? { sort: row.sort } : {}) }));
 }
 
 export function useFacts(userId: string | undefined) {
@@ -69,6 +72,38 @@ export async function editMemory(userId: string, kind: MemoryKind, id: string, t
   const { error } = await supabase.from(TABLES[kind]).update({ text }).eq('id', id);
   if (error) change(kind, userId, (lines) => editLine(lines, id, before.text));
   return !error;
+}
+
+/** Changes the emoji beside a fact or a goal (M12). */
+export async function setMemoryEmoji(userId: string, kind: MemoryKind, id: string, emoji: string): Promise<boolean> {
+  const before = read(kind, userId).find((line) => line.id === id);
+  if (!before || !emoji || emoji === before.emoji) return true;
+  await queryClient.cancelQueries({ queryKey: memoryKey(kind, userId) });
+  change(kind, userId, (lines) => setLineEmoji(lines, id, emoji));
+  const { error } = await supabase.from(TABLES[kind]).update({ emoji }).eq('id', id);
+  if (error) change(kind, userId, (lines) => setLineEmoji(lines, id, before.emoji));
+  return !error;
+}
+
+/**
+ * Moves a goal to another place in the list (M12). The order is kept in `goals.sort`; only the
+ * goals whose number changes are written. If any write is refused the list is read again, so
+ * what shows is what is stored.
+ */
+export async function moveGoal(userId: string, id: string, toIndex: number): Promise<boolean> {
+  const before = read('goal', userId);
+  const after = moveLine(before, id, toIndex);
+  const writes = sortWrites(before, after);
+  if (writes.length === 0) return true;
+  await queryClient.cancelQueries({ queryKey: memoryKey('goal', userId) });
+  change('goal', userId, () => after);
+  const sent = await Promise.all(writes.map((row) => supabase.from('goals').update({ sort: row.sort }).eq('id', row.id)));
+  const ok = sent.every((answer) => !answer.error);
+  if (!ok) {
+    change('goal', userId, () => [...before]);
+    void reread('goal', userId);
+  }
+  return ok;
 }
 
 /** Removes a line: Scribe stops using it on the next request. `undo` puts it back where it was. */
