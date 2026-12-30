@@ -15,7 +15,11 @@
 //     the same picture is sent six times at once, and whatever time zone the request names;
 //   * what the first review found (section 5): a token does not reach a save the app made, another
 //     phone's save or a deleted one; a settle teaches triage one thing per save; a thumbnail must
-//     be a small JPEG; a date in another year is not kept; a file that is not a JPEG is not read.
+//     be a small JPEG; a date in another year is not kept; a file that is not a JPEG is not read;
+//   * since the merge with M14: the token reaches none of M14's actions or its `joins` (section 3),
+//     and (local only, section 8) one pass of the daily sweeper removes a card's picture that
+//     never arrived, also one that is a page, and shows again one that arrived and is hidden
+//     behind nothing.
 //
 //   node scripts/acceptance-m15.mjs --local     the local stack, the stand-in model
 //   node scripts/acceptance-m15.mjs             the hosted project, once `capture` is deployed
@@ -26,6 +30,7 @@
 // also in the function tests. No token and nothing that is read is printed.
 // What only a phone can show (the card over another app, the Shortcut, Back Tap) is in
 // docs/verify/m15.md.
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -340,6 +345,15 @@ try {
     ['add a fact to the profile', { action: 'memory', kind: 'fact', id: randomUUID(), text: 'I live in Tokyo' }],
     ['paint a cover', { action: 'cover', area_id: areas[0].id }],
     ['wake the function', { action: 'warm' }],
+    // M14, which met this branch after it was written: nothing the card saves joins a save, and nothing is added by the token.
+    ['save a picture that joins a save', pictureBody(randomUUID(), { joins: appNote })],
+    ['save a link that joins a save', { action: 'create', id: randomUUID(), captured_at: new Date().toISOString(), timezone, type: 'article', url: `https://example.com/m15-joins/${randomUUID()}`, joins: appNote }],
+    ['add its picture to a save', { action: 'combine', id: randomUUID(), item_ids: [shared], into: appNote }],
+    ['add to its own picture', { action: 'combine', id: randomUUID(), item_ids: [appNote], into: shared }],
+    ['attach its picture to a recording at a second', { action: 'combine', id: randomUUID(), item_ids: [shared], into: appNote, at_seconds: [3] }],
+    ['take a page out of a save', { action: 'relation', op: 'undo', kind: 'combined', item_id: appNote, other_ids: [shared] }],
+    ['record a voice note to add to a save', { action: 'record_start', id: randomUUID(), captured_at: new Date().toISOString(), timezone, title: 'Voice note', joins: appNote }],
+    ['transcribe a recording again', { action: 'retranscribe', id: appNote }],
   ];
   for (const [label, body] of refused) {
     const answer = await capture(asCard(mine.token), body);
@@ -351,6 +365,8 @@ try {
   check(settleNote.status === 409 && settleNote.body.error === 'not_a_link', `settle a save that is neither a link nor a picture (${settleNote.status})`);
   const noteAfter = await itemOf(appNote);
   check(noteAfter?.context_note === null, 'that save is as it was');
+  const pages = await rest(`item_relations?select=id&or=(parent_item_id.in.(${shared},${appNote}),child_item_id.in.(${shared},${appNote}))`);
+  check(pages.length === 0 && (await itemOf(shared))?.hidden_in_areas === false, 'and neither the card’s picture nor the app’s note is a page of anything');
 
   const viaRest = await call({ apikey: key, Authorization: `Bearer ${mine.token}` }, 'items?select=id&limit=1');
   check(!viaRest.ok || (Array.isArray(viaRest.body) && viaRest.body.length === 0), `read anything from the database (${viaRest.status})`);
@@ -616,6 +632,69 @@ try {
   check(revoked.status === 401, `the token no longer saves a picture (${revoked.status})`);
   const revokedSaid = await capture(asCard(mine.token), { action: 'uploaded', id: shared });
   check(revokedSaid.status === 401, `or says anything about one (${revokedSaid.status})`);
+
+  // ---------------------------------------------------------------- 8. the daily sweeper (M15 with M14)
+  if (serverHeaders) {
+    console.log('\n8. The daily sweeper: a card’s picture that never arrived, and one hidden behind nothing');
+    // One pass of scripts/worker-local.mjs --sweep, after rows are made to look hours old with the
+    // local stack's own server key (as acceptance-m14.mjs does). The pass sweeps everything on this
+    // stack; only this script's own saves are checked.
+    const phone = newToken();
+    const sweepDevice = await call(me.headers, 'devices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ capture_token_hash: phone.hash }) });
+    const sweepDeviceId = sweepDevice.body?.[0]?.id ?? null;
+    if (!sweepDeviceId) throw new Error(`could not register a capture token (${sweepDevice.status})`);
+    made.devices.push(sweepDeviceId);
+    const service = { ...serverHeaders, 'Content-Type': 'application/json', ...quietly };
+    const patch = async (id, body) => {
+      const response = await fetch(`${url}/rest/v1/items?id=eq.${id}&user_id=eq.${me.userId}`, { method: 'PATCH', headers: service, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`could not age a save (${response.status})`);
+    };
+    const hoursAgo = (hours) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
+
+    // a. Saved by the card, and the picture never came.
+    const never = randomUUID();
+    made.items.push(never);
+    // b. The same, and a page of the app's note (the person added to it in the app, as M14 lets them).
+    const neverPage = randomUUID();
+    made.items.push(neverPage);
+    // c. Saved by the card, put there and read, then out of its Area behind nothing (the save it was a page of is gone).
+    const arrived = randomUUID();
+    made.items.push(arrived);
+    for (const id of [never, neverPage, arrived]) {
+      const answer = await capture(asCard(phone.token), pictureBody(id));
+      if (answer.status !== 200) throw new Error(`could not save a picture to sweep (${answer.status})`);
+      if (id === arrived) {
+        const sentHere = await put(answer.body.upload_path ?? '');
+        const saidHere = await capture(asCard(phone.token), { action: 'uploaded', id });
+        if (!sentHere.ok || saidHere.status !== 200) throw new Error(`could not put a picture to sweep (${sentHere.status}, ${saidHere.status})`);
+      }
+    }
+    const arrivedRead = await settled(arrived);
+    check(arrivedRead?.status === 'ready', `three pictures saved by the card; the one that was put there is read (${arrivedRead?.status ?? 'missing'})`);
+    const listedAsPage = await fetch(`${url}/rest/v1/item_relations`, { method: 'POST', headers: service, body: JSON.stringify({ user_id: me.userId, parent_item_id: appNote, child_item_id: neverPage, kind: 'combined', status: 'accepted', in_guide: true }) });
+    if (!listedAsPage.ok) throw new Error(`could not make a page (${listedAsPage.status})`);
+    await patch(never, { created_at: hoursAgo(4) });
+    await patch(neverPage, { created_at: hoursAgo(4), hidden_in_areas: true });
+    await patch(arrived, { created_at: hoursAgo(2), hidden_in_areas: true });
+    await fetch(`${url}/rest/v1/item_areas?item_id=eq.${arrived}`, { method: 'DELETE', headers: service });
+    const appNoteAreas = (await itemOf(appNote))?.item_areas.length ?? 0;
+
+    const ran = spawnSync(process.execPath, [root + 'scripts/worker-local.mjs', '--sweep'], { encoding: 'utf8' });
+    note((ran.stdout.trim().split('\n').pop() ?? '').slice(0, 170) || 'the local sweeper printed nothing');
+    check(ran.status === 0, `one pass of the sweeper runs (${ran.status})`);
+    check((await itemOf(never)) === null && (await download(me.headers, 'derived', `${me.userId}/${never}/thumb.jpg`)) === null, 'a card’s picture that never arrived is removed after three hours, with its thumbnail');
+    const pageRows = await fetch(`${url}/rest/v1/item_relations?select=id&child_item_id=eq.${neverPage}`, { headers: serverHeaders }).then((response) => response.json());
+    check((await itemOf(neverPage)) === null && Array.isArray(pageRows) && pageRows.length === 0, 'one that is a page is removed too, never shown first, and the row that listed it goes with it');
+    const noteNow = await itemOf(appNote);
+    check(noteNow !== null && noteNow.hidden_in_areas === false && noteNow.item_areas.length === appNoteAreas, 'the save it was a page of is as it was');
+    const arrivedNow = await itemOf(arrived);
+    check(arrivedNow?.hidden_in_areas === false && arrivedNow.item_areas.length > 0 && (await download(me.headers, 'originals', `${me.userId}/${arrived}/original.jpg`)) !== null, `a card’s picture that arrived and was hidden behind nothing is shown again, in an Area, with its file (${arrivedNow?.item_areas.length ?? 'missing'})`);
+    const again = spawnSync(process.execPath, [root + 'scripts/worker-local.mjs', '--sweep'], { encoding: 'utf8' });
+    const arrivedAfter = await itemOf(arrived);
+    check(again.status === 0 && arrivedAfter?.hidden_in_areas === false && arrivedAfter.item_areas.length === arrivedNow?.item_areas.length, 'a second pass changes nothing of it');
+  } else {
+    note('the sweeper runs once a day on the hosted project; it is checked locally (docs/verify/m15.md)');
+  }
   console.log('');
 } finally {
   // Leave both accounts as they were found.
