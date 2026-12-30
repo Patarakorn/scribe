@@ -14,6 +14,11 @@
 //   * the app's token changes nothing through the Data API, reads there the rows the tools show
 //     and no others (no deleted save, no profile), sees no table the tools do not read, reaches
 //     no file, and is refused by `chat`, `capture`, `account` and Auth's own routes;
+//   * what M11, M12 and M13 added: a save made of several is read as one, with its pages by name
+//     and note and never a page by itself; an edited save is read and found by the words the
+//     person left; a place merged over several saves is read only through a save the app may
+//     read, and not at all once the person took it off the map; `capture` refuses the app the
+//     actions those milestones added;
 //   * the day's 300 calls: the 300th is answered, the next is refused, and the app cannot move
 //     the counter;
 //   * removing the app on the page stops it at the next request, its refresh token is dead, and
@@ -643,9 +648,171 @@ try {
   counted += 1;
   check(!stillServed.isError && stillServed.data.areas?.length === 2, 'and the new token is served');
 
+  // ---------------------------------------------------------------- 4b. what M11, M12 and M13 added
+  console.log('\n4b. What the other milestones added: saves made of several, edited words, merged places');
+  const appNow = { headers: { apikey: key, Authorization: `Bearer ${appToken}` } };
+  /** The saves an app reads from here on. */
+  const appReads = new Set([mine]);
+
+  // M13: two saves the person puts together are one save, and the two are its pages.
+  const pageOne = randomUUID();
+  const pageTwo = randomUUID();
+  const guideId = randomUUID();
+  const SHARED = 'The island trip in June';
+  const PAGE_NOTE = 'the timetable by the door';
+  const sentOne = await captureNote(me, pageOne, 'The ferry to the island leaves at seven from pier four.');
+  const readyOne = await settled(me, pageOne);
+  const sentTwo = await captureNote(me, pageTwo, 'The island bakery sells cardamom buns until noon.');
+  const readyTwo = await settled(me, pageTwo);
+  check(sentOne.status === 200 && sentTwo.status === 200 && readyOne?.status === 'ready' && readyTwo?.status === 'ready', `two more saves are read (${readyOne?.status}, ${readyTwo?.status})`);
+  // What the person wrote about the first of them.
+  await must(`/rest/v1/items?id=eq.${pageOne}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ context_note: PAGE_NOTE }) });
+  const asOne = await fn(me, 'capture', { action: 'combine', id: guideId, item_ids: [pageOne, pageTwo], note: SHARED });
+  const guideReady = await settled(me, guideId);
+  const tucked = await until(() => rest(me, `items?select=id,hidden_in_areas&id=in.(${pageOne},${pageTwo})`), (found) => found.length === 2 && found.every((row) => row.hidden_in_areas === true), READY_MS);
+  check(asOne.status === 200 && guideReady?.status === 'ready' && tucked.every((row) => row.hidden_in_areas === true), `the person saves them as one, and the two step out of the Areas (${asOne.status}, ${guideReady?.status})`);
+  appReads.add(guideId);
+  const readGuide = await tool(appToken, 'get_item', { ids: [guideId, pageOne, pageTwo] });
+  counted += 1;
+  const guideItem = readGuide.data.items?.[0];
+  check(!readGuide.isError && readGuide.data.items?.length === 1 && guideItem?.id === guideId && guideItem.their_note === SHARED && String(guideItem.text ?? '').length > 0, 'get_item reads the one save, with the context the person gave it, and neither page as a save of its own');
+  check(
+    guideItem?.pages?.length === 2 && guideItem.pages.every((page) => Object.keys(page).sort().join() === 'label,note') && guideItem.pages[0].note === PAGE_NOTE && guideItem.pages[1].note === null,
+    `its pages are told by name, with what the person wrote about each (${guideItem?.pages?.length})`,
+  );
+  check(!readGuide.text.includes(pageOne) && !readGuide.text.includes(pageTwo), 'and not by the id of the save behind a page');
+  const foundPage = await tool(appToken, 'search_saves', { query: 'cardamom buns island bakery' });
+  counted += 1;
+  check(!foundPage.isError && foundPage.data.hits?.some((hit) => hit.item_id === guideId) && !foundPage.data.hits.some((hit) => [pageOne, pageTwo].includes(hit.item_id)), 'a search for words on a page finds the one save, never the page');
+  const [appPages, appPageChunks, appRelations, myPages] = await Promise.all([
+    ask(appNow, `/rest/v1/items?select=id&id=in.(${guideId},${pageOne},${pageTwo})`),
+    ask(appNow, `/rest/v1/item_chunks?select=item_id&item_id=in.(${pageOne},${pageTwo})`),
+    ask(appNow, '/rest/v1/item_relations?select=*'),
+    rest(me, `items?select=id&id=in.(${guideId},${pageOne},${pageTwo})`),
+  ]);
+  check(rows(appPages)?.map((row) => row.id).join() === guideId && rows(appPageChunks)?.length === 0 && (rows(appRelations)?.length ?? 0) === 0 && myPages.length === 3, 'at the Data API the app reads the one save, no page, no text of a page and not which save is a page of which; the person reads all three');
+
+  // M12: the person changes the words of a save. An app reads the words they left.
+  const unedited = (await rest(me, `items?select=dek,article&id=eq.${mine}`))[0];
+  const blocks = Array.isArray(unedited?.article?.blocks) ? unedited.article.blocks : [];
+  const at = blocks.findIndex((block) => block?.type === 'p' && typeof block.text === 'string');
+  const EDITED_LINE = 'Where the spare key lives, in my own words: ask for the quokka.';
+  const EDITED_PARAGRAPH = 'The spare key moved to the flowerpot by the green door, next to the zeppelin poster.';
+  const edits = { dek: { text: EDITED_LINE, was: unedited?.dek ?? '' }, ...(at >= 0 ? { blocks: [{ index: at, text: EDITED_PARAGRAPH, was: blocks[at].text }] } : {}) };
+  const edited = await fn(me, 'capture', { action: 'edit', id: mine, edits });
+  check(edited.status === 200 && edited.body.status === 'saved', `the person edits the summary line${at >= 0 ? ' and a paragraph' : ''} (${edited.status}, ${edited.body.status ?? edited.body.error ?? 'no status'})`);
+  const readEdited = await tool(appToken, 'get_item', { ids: [mine] });
+  counted += 1;
+  const editedItem = readEdited.data.items?.[0];
+  check(
+    !readEdited.isError && editedItem?.dek === EDITED_LINE && (at < 0 || (String(editedItem.text).includes(EDITED_PARAGRAPH) && !String(editedItem.text).includes(blocks[at].text))),
+    'get_item gives the words as the person left them, and not the paragraph they wrote over',
+  );
+  // The edit is chunked again by the worker (M12's reindex). Waited for with the person's own token, so the app's day is not spent on waiting.
+  const word = at >= 0 ? 'zeppelin' : 'quokka';
+  const chunked = await until(() => rest(me, `item_chunks?select=ord&item_id=eq.${mine}&content=ilike.*${word}*`), (found) => found.length > 0, READY_MS);
+  const foundEdit = await tool(appToken, 'search_saves', { query: at >= 0 ? 'flowerpot green door zeppelin poster' : 'spare key quokka' });
+  counted += 1;
+  check(chunked.length > 0 && !foundEdit.isError && foundEdit.data.hits?.some((hit) => hit.item_id === mine), `and search_saves finds the save by the new words (${chunked.length} chunk${chunked.length === 1 ? '' : 's'} with them)`);
+
+  // M13: an Area's line about what it holds. Here the person writes their own, as the Area menu does.
+  const LINE = 'Things to do on a free evening, and who to do them with.';
+  await rest(me, `areas?id=eq.${fun.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ summary: LINE, summary_edited: true }) });
+  const withLine = await tool(appToken, 'list_areas', {});
+  counted += 1;
+  check(!withLine.isError && withLine.data.areas?.find((area) => area.id === fun.id)?.about === LINE && withLine.data.areas.every((area) => 'about' in area), 'list_areas gives an Area’s line about what it holds');
+
+  // M11: the same restaurant in two saves is one real place, with a row for each save.
+  const steakOne = randomUUID();
+  const steakTwo = randomUUID();
+  const STEAK = /ember/i;
+  const AT = { lat: LAT + 0.01, lng: LNG + 0.01, geocode_status: 'found' };
+  /** The restaurant's row on a save. On the hosted project a real model decides; where it stored none, the run writes one itself and says so. */
+  const steakRow = async (itemId, mergeId) => {
+    const found = (await rest(me, `places?select=id,name,merge_id,lat,lng&item_id=eq.${itemId}&removed_at=is.null&order=ord.asc`)).find((place) => STEAK.test(place.name));
+    if (found) return { ...found, written: false };
+    const [made] = await must('/rest/v1/places', { method: 'POST', headers: back, body: JSON.stringify({ item_id: itemId, user_id: reader.id, ord: 0, name: 'Ember & Oak Steakhouse', neighborhood: 'Thonglor', ...AT, ...(mergeId ? { merge_id: mergeId } : {}) }) });
+    return { ...made, written: true };
+  };
+  await captureNote(me, steakOne, 'Dinner at Ember & Oak Steakhouse in Thonglor, Bangkok: the dry-aged ribeye for two, booked a week ahead.');
+  const steakOneReady = await settled(me, steakOne);
+  const lead = await steakRow(steakOne, null);
+  // The phone finds where the place is and writes it back, as the save's own map does.
+  await rest(me, `places?id=eq.${lead.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify(AT) });
+  await captureNote(me, steakTwo, 'Back at Ember & Oak Steakhouse in Thonglor, Bangkok, this time for the creamed spinach.');
+  const steakTwoReady = await settled(me, steakTwo);
+  const twin = await steakRow(steakTwo, lead.merge_id);
+  const joined = !lead.written && !twin.written && twin.merge_id === lead.merge_id;
+  if (local) check(steakOneReady?.status === 'ready' && steakTwoReady?.status === 'ready' && joined, `the pipeline stores the restaurant of two saves as one real place (${steakOneReady?.status}, ${steakTwoReady?.status})`);
+  else if (!joined) {
+    note('the model did not store the restaurant as one place in both saves this time; the run joined the two rows itself, with the server key, to go on');
+    await must(`/rest/v1/places?id=eq.${twin.id}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ merge_id: lead.merge_id, ...AT }) });
+  }
+  const merged = lead.merge_id;
+  appReads.add(steakOne);
+  const appBoth = await ask(appNow, `/rest/v1/places?select=item_id&merge_id=eq.${merged}`);
+  check(rows(appBoth)?.length === 2 && new Set(appBoth.body.map((row) => row.item_id)).size === 2, `while it may read both saves, the app reads a row of the place for each (${rows(appBoth)?.length})`);
+  // One of the two saves goes in the bin, and a page (which the app may not read) names the place as well, in the row the person edited.
+  await rest(me, `items?id=eq.${steakTwo}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
+  await must('/rest/v1/places', { method: 'POST', headers: quietly, body: JSON.stringify({ item_id: pageOne, user_id: reader.id, ord: 0, name: lead.name, ...AT, merge_id: merged, user_edited: true }) });
+  const nearby = (who) => ask(who, '/rest/v1/rpc/nearby_places', { method: 'POST', body: JSON.stringify({ lat: AT.lat, lng: AT.lng, radius_m: 500, match_count: 10 }) });
+  const [appOne, appNear, myNear, readSteak] = await Promise.all([ask(appNow, `/rest/v1/places?select=item_id,name&merge_id=eq.${merged}`), nearby(appNow), nearby(me), tool(appToken, 'get_item', { ids: [steakOne, steakTwo] })]);
+  counted += 1;
+  check(rows(appOne)?.length === 1 && appOne.body[0].item_id === steakOne, `of a place merged over three saves, the app reads only the row of the save it may read (${rows(appOne)?.length})`);
+  const steakIn = (answer) => (rows(answer) ?? []).filter((row) => STEAK.test(row.name));
+  check(steakIn(myNear).length === 1 && steakIn(myNear)[0].item_id === pageOne, `the database’s own function names the place under the page for the person (${steakIn(myNear).length})`);
+  check(steakIn(appNear).length === 1 && steakIn(appNear)[0].item_id === steakOne && rows(appNear).every((row) => appReads.has(row.item_id) && row.total_count === appNear.body.length), `and under the save the app may read for the app, counting no place it may not read (${steakIn(appNear).length})`);
+  check(!readSteak.isError && readSteak.data.items?.length === 1 && readSteak.data.items[0].id === steakOne && readSteak.data.items[0].places?.some((place) => STEAK.test(place.name)) && !/merge_id|removed_at/.test(readSteak.text), 'get_item gives the place with the save, and nothing of the save in the bin');
+  // The person takes the place off the map. For an app it is gone, and it cannot put it back.
+  const offAt = new Date().toISOString();
+  await rest(me, `places?merge_id=eq.${merged}&removed_at=is.null`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ removed_at: offAt }) });
+  const [appGone, appNearGone, readGone, appUndo, appMerge, appRename] = await Promise.all([
+    ask(appNow, `/rest/v1/places?select=item_id&merge_id=eq.${merged}`),
+    nearby(appNow),
+    tool(appToken, 'get_item', { ids: [steakOne] }),
+    ask(appNow, `/rest/v1/places?merge_id=eq.${merged}`, { method: 'PATCH', headers: back, body: JSON.stringify({ removed_at: null }) }),
+    ask(appNow, `/rest/v1/places?item_id=eq.${mine}`, { method: 'PATCH', headers: back, body: JSON.stringify({ merge_id: merged }) }),
+    ask(appNow, `/rest/v1/places?item_id=eq.${mine}`, { method: 'PATCH', headers: back, body: JSON.stringify({ name: 'Renamed by an app', user_edited: true }) }),
+  ]);
+  counted += 1;
+  check(rows(appGone)?.length === 0 && steakIn(appNearGone).length === 0 && !readGone.isError && readGone.data.items?.length === 1 && !readGone.data.items[0].places.some((place) => STEAK.test(place.name)), 'a place the person took off the map is not read by the app: not at the Data API, not nearby, not with its save');
+  const stillOff = await rest(me, `places?select=id,removed_at&merge_id=eq.${merged}`);
+  const harbour = await rest(me, `places?select=name,merge_id,user_edited&item_id=eq.${mine}`);
+  check(![appUndo, appMerge, appRename].some(changed) && stillOff.length >= 2 && stillOff.every((row) => row.removed_at !== null) && harbour.length === 1 && harbour[0].name === 'Harbour Diner' && harbour[0].merge_id !== merged && harbour[0].user_edited === false, `and the app cannot put it back, join two places or rename one (${appUndo.status}, ${appMerge.status}, ${appRename.status})`);
+  await rest(me, `places?merge_id=eq.${merged}&removed_at=eq.${encodeURIComponent(offAt)}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ removed_at: null }) });
+  const appBack = await ask(appNow, `/rest/v1/places?select=item_id&merge_id=eq.${merged}`);
+  check(rows(appBack)?.length === 1 && appBack.body[0].item_id === steakOne, 'after the person’s Undo the app reads it again, through the same one save');
+
+  // The actions M12 and M13 added to `capture`, with the app's token: refused, and nothing moved.
+  const guideCount = (await rest(me, 'items?select=id&type=eq.document')).length;
+  const newActions = await Promise.all([
+    fn(appNow, 'capture', { action: 'edit', id: mine, edits: { dek: { text: 'An app’s words', was: EDITED_LINE } } }),
+    fn(appNow, 'capture', { action: 'rewrite_original', id: mine }),
+    fn(appNow, 'capture', { action: 'rewrite', id: mine, note: 'An app’s note' }),
+    fn(appNow, 'capture', { action: 'combine', id: randomUUID(), item_ids: [mine, steakOne], note: 'An app’s guide' }),
+    fn(appNow, 'capture', { action: 'apart', item_ids: [pageOne, pageTwo] }),
+    fn(appNow, 'capture', { action: 'moved', id: mine, was_area_ids: [fun.id] }),
+  ]);
+  const [mineAfter, pagesAfter, guidesAfter, appMarks, appLine] = await Promise.all([
+    rest(me, `items?select=dek,text_edited,context_note,rewriting,hidden_in_areas&id=eq.${mine}`),
+    rest(me, `items?select=hidden_in_areas&id=in.(${pageOne},${pageTwo})`),
+    rest(me, 'items?select=id&type=eq.document'),
+    ask(appNow, `/rest/v1/items?id=eq.${mine}`, { method: 'PATCH', headers: back, body: JSON.stringify({ text_edited: false, note_changed: true, rewriting: true }) }),
+    ask(appNow, `/rest/v1/areas?id=eq.${fun.id}`, { method: 'PATCH', headers: back, body: JSON.stringify({ summary: 'An app’s line', summary_edited: false }) }),
+  ]);
+  check(newActions.every((answer) => answer.status === 403), `capture refuses the app edit, rewrite, combine, apart and moved (${newActions.map((answer) => answer.status).join(', ')})`);
+  const lineNow = (await rest(me, `areas?select=summary,summary_edited&id=eq.${fun.id}`))[0];
+  check(
+    mineAfter[0]?.dek === EDITED_LINE && mineAfter[0].text_edited === true && mineAfter[0].context_note === null && mineAfter[0].rewriting === false && pagesAfter.every((row) => row.hidden_in_areas === true) && guidesAfter.length === guideCount && !changed(appMarks) && !changed(appLine) && lineNow?.summary === LINE && lineNow.summary_edited === true,
+    'the edited save, the pages, the Area’s line and the marks on them are as the person left them',
+  );
+  const appSaves = await ask(appNow, '/rest/v1/items?select=id');
+  check(rows(appSaves)?.length === appReads.size && appSaves.body.every((row) => appReads.has(row.id)), `in all, the app reads ${appReads.size} saves: the first note, the save made of two, and the restaurant’s save that is not in the bin (${rows(appSaves)?.length})`);
+
   // ---------------------------------------------------------------- 5. the day's limit
   console.log(`\n5. The day's ${CALLS_PER_DAY} calls`);
   const day = (await usageOf(reader.id))[0]?.day;
+  const capturesBefore = (await usageOf(reader.id))[0]?.captures;
   await must(`/rest/v1/usage_daily?user_id=eq.${reader.id}&day=eq.${day}`, { method: 'PATCH', headers: quietly, body: JSON.stringify({ mcp_calls: CALLS_PER_DAY - 1 }) });
   const last = await tool(appToken, 'list_areas', {});
   check(!last.isError && last.data.areas?.length === 2, `call ${CALLS_PER_DAY} of the day is answered`);
@@ -655,7 +822,7 @@ try {
   check(again.isError && !again.text.includes('lighthouse'), 'and so is the one after');
   const atLimit = await usageOf(reader.id);
   check(atLimit.length === 1 && atLimit[0].mcp_calls === CALLS_PER_DAY, `the day stands at ${CALLS_PER_DAY} (${atLimit[0]?.mcp_calls})`);
-  check(atLimit[0].captures === 1, `and the day’s captures were not touched (${atLimit[0]?.captures})`);
+  check(atLimit[0].captures === capturesBefore && capturesBefore >= 1, `and the day’s captures were not touched (${atLimit[0]?.captures})`);
   const otherDay = await usageOf(other.id);
   check(otherDay.every((row) => row.mcp_calls === 0), 'the other person’s day is their own');
   const listedAtLimit = await mcp(appToken, 'tools/list', {});
@@ -744,7 +911,7 @@ try {
       await bareFile.body?.cancel();
       check(bareKind.body === 'app', `Auth takes a token of the app’s session that has no client_id as the person; the database knows it for an app (${JSON.stringify(bareKind.body)})`);
       check(bareChat.status === 403 && bareCapture.status === 403 && bareLeave.status === 403, `chat, capture and account refuse it (${bareChat.status}, ${bareCapture.status}, ${bareLeave.status})`);
-      check(!changed(bareWrite) && !changed(bareInsert) && rows(bareFacts)?.length === 0 && !bareFile.ok && rows(bareItems)?.length === 1 && bareMcp.status === 401, `it changes nothing, reads no memory and no file, reads only what an app reads, and mcp does not serve it (${bareWrite.status}, ${bareInsert.status}, ${bareFile.status}, ${bareMcp.status})`);
+      check(!changed(bareWrite) && !changed(bareInsert) && rows(bareFacts)?.length === 0 && !bareFile.ok && rows(bareItems)?.length === appReads.size && bareMcp.status === 401, `it changes nothing, reads no memory and no file, reads only what an app reads, and mcp does not serve it (${bareWrite.status}, ${bareInsert.status}, ${bareFile.status}, ${bareMcp.status})`);
       const stampAfter = (await must(`/rest/v1/profiles?select=delete_requested_at&id=eq.${reader.id}`))[0]?.delete_requested_at ?? null;
       const areasAfter = await rest(me, 'areas?select=name&deleted_at=is.null&order=sort.asc');
       check((await itemOf(me, plantedId)) === null && stampAfter === null && areasAfter.map((area) => area.name).join() === 'Fun,School', 'nothing was saved, renamed or asked to be deleted');
