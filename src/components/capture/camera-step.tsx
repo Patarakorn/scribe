@@ -14,8 +14,12 @@ import { useToast } from '@/providers/toast';
 
 const FLASH = { from: { opacity: 0.9 }, to: { opacity: 0 } } as const;
 
-/** The camera step of the capture sheet: a viewfinder, Cancel back to the sources, and the shutter. */
-export function CameraStep() {
+/**
+ * The camera step of the capture sheet: a viewfinder, Cancel back to the sources, and the shutter.
+ * While recording (M14) it is also how a photo is attached: `onPhoto` then takes the picture
+ * instead of the compose sheet, and `onCancel` goes back to the recorder.
+ */
+export function CameraStep({ onPhoto, onCancel }: { onPhoto?: (uri: string) => void; onCancel?: () => void } = {}) {
   const { colors, reduceMotion } = useTheme();
   const { openCompose, setStep } = useCapture();
   const toast = useToast();
@@ -33,7 +37,8 @@ export function CameraStep() {
       const uri = E2E ? (await fixtureFiles('frame'))[0]?.uri : ready ? (await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false }))?.uri : undefined;
       if (!uri) throw new Error('no picture');
       // The photo goes to the compose sheet, where it can be given context before it is saved (M13).
-      openCompose([{ uri, type: 'photo' }]);
+      if (onPhoto) onPhoto(uri);
+      else openCompose([{ uri, type: 'photo' }]);
     } catch {
       setBusy(false);
       toast.show({ text: 'Couldn’t take the photo. Try again.' });
@@ -57,7 +62,7 @@ export function CameraStep() {
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 16, paddingHorizontal: 12 }}>
         <Press
-          onPress={() => setStep('home')}
+          onPress={onCancel ?? (() => setStep('home'))}
           accessibilityRole="button"
           accessibilityLabel="Cancel"
           testID="camera-cancel"

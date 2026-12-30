@@ -7,7 +7,8 @@ import { haptic } from '@/lib/haptics';
 import { recorder, type RecorderView } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { recordingFile } from '@/lib/recorder/mic';
-import { catchingUp, liveLines, recover, shouldDiscard, startRefusal, stopToast, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
+import type { ComposeInput } from '@/lib/compose-logic';
+import { ATTACH_FULL, attachRoom, catchingUp, liveLines, recover, shouldDiscard, startRefusal, stopToast, type Heard, type LiveLine } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth';
@@ -28,6 +29,15 @@ type RecorderApi = {
   setTitle: (title: string) => void;
   addNote: (text: string) => void;
   dismissNotice: () => void;
+  /**
+   * Whether things can be attached to the recording being made (M14). Not to a voice note that
+   * is itself being added to a save: that save is the one it all belongs to.
+   */
+  canAttach: boolean;
+  /** Seconds recorded so far: read when Attach is tapped, so a slow choice in a picker still lands at that moment. */
+  clockNow: () => number;
+  /** Attaches photos or a PDF at `t` seconds. What does not fit in a recording's twenty is left out, and said. */
+  attach: (attachments: readonly ComposeInput[], t: number) => void;
 };
 
 const RecorderContext = createContext<RecorderApi | null>(null);
@@ -152,7 +162,7 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
   }, [online]);
 
   const heard = useHeard(view?.id ?? null, told);
-  const lines = view ? liveLines(heard, view.notes) : [];
+  const lines = view ? liveLines(heard, view.notes, view.attachments) : [];
 
   const api: RecorderApi = {
     view,
@@ -169,6 +179,18 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
     setTitle: (title) => recorder.setTitle(title),
     addNote: (text) => recorder.addNote(text),
     dismissNotice: () => recorder.dismissNotice(),
+    canAttach: view !== null && journals.get(view.id)?.joins === undefined,
+    clockNow: () => recorder.clock(),
+    attach: (attachments, t) => {
+      if (!view || attachments.length === 0) return;
+      const room = attachRoom({ attachments: [...view.attachments] });
+      const taken = attachments.slice(0, room);
+      if (taken.length > 0) {
+        recorder.addAttachments(capture.attachToRecording(view.id, taken, t), t);
+        haptic('saved');
+      }
+      if (taken.length < attachments.length) toast.show(ATTACH_FULL);
+    },
   };
 
   return <RecorderContext value={api}>{children}</RecorderContext>;

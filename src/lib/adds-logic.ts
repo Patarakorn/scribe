@@ -44,6 +44,22 @@ export function addDue(add: Add, entries: readonly Sent[]): boolean {
   return !entries.some((entry) => add.itemIds.includes(entry.id) && !(entry.created && entry.uploaded && entry.confirmed));
 }
 
+/**
+ * True while the request has to wait for a recording the phone still keeps a journal of. A voice
+ * note that is being added is on its way for as long as its journal is kept. And a recording
+ * that is attached to while it is being made has to be known to the server first, or the
+ * request would find no save to add to; once it is known, the request goes at once and does not
+ * wait for Stop.
+ */
+export function addHeld(add: Pick<Add, 'into' | 'itemIds'>, journals: readonly { id: string; sync: { started: boolean } }[]): boolean {
+  return journals.some((journal) => (journal.id === add.into && !journal.sync.started) || add.itemIds.includes(journal.id));
+}
+
+/** Things attached to a recording while it is being made: they join it at that second, and nothing is said when they land. */
+export function attachAdd(input: { id: string; recordingId: string; itemIds: string[]; t: number; capturedAt: string }): Add {
+  return { id: input.id, into: input.recordingId, itemIds: input.itemIds, capturedAt: input.capturedAt, at: input.itemIds.map(() => input.t), quiet: true };
+}
+
 export function addRequest(add: Add): Extract<CaptureRequest, { action: 'combine' }> {
   return { action: 'combine', id: add.id, item_ids: add.itemIds, into: add.into, ...(add.at ? { at_seconds: add.at } : {}) };
 }
@@ -142,6 +158,15 @@ export function refusedAddMessage(code: string | undefined, released: number): A
   if (code === 'full') return withSub('This save is full', own ? `A save holds ${MAX_GUIDE_PAGES} pages. ${own}` : `A save holds ${MAX_GUIDE_PAGES} pages`);
   if (code === 'not found') return withSub('That save was deleted');
   return withSub(released > 1 ? 'Couldn’t add those' : 'Couldn’t add that');
+}
+
+/**
+ * What was attached while recording and not taken (the recording was not kept, or is full).
+ * Null when nothing of it reached Scribe: there is then nothing that became a save.
+ */
+export function refusedAttachMessage(released: number): AddMessage | null {
+  if (released <= 0) return null;
+  return released > 1 ? { text: 'Couldn’t attach those', sub: 'Each is its own save' } : { text: 'Couldn’t attach that', sub: 'It is its own save' };
 }
 
 /** The writing of the new save failed: what was added and the save added to are both as they were. */

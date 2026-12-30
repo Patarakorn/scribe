@@ -8,11 +8,12 @@ import { Chip } from '@/components/chip';
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
+import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { loop } from '@/lib/motion';
 import { recorder } from '@/lib/recorder/engine';
-import { statusLabel, type NoticeKind } from '@/lib/recorder/recorder-logic';
+import { attachChoices, statusLabel, type AttachChoice, type NoticeKind } from '@/lib/recorder/recorder-logic';
 import { layout, motion, typography } from '@/lib/tokens';
 import { useCapture } from '@/providers/capture';
 import { useRecorder } from '@/providers/recorder';
@@ -34,9 +35,14 @@ function RoundButton({ icon, label, onPress, testID }: { icon: IconName; label: 
   );
 }
 
-/** Test builds only: stand-ins for losing the connection and for a phone call. */
+/** Test builds only: stand-ins for losing the connection, for a phone call and for the pickers. */
 function TestStrip() {
   const { colors } = useTheme();
+  const { attach, clockNow } = useRecorder();
+  const attachFixture = async (set: 'grocery' | 'pdf') => {
+    const [file] = await fixtureFiles(set);
+    if (file) attach([set === 'pdf' ? { uri: file.uri, fileName: file.name, type: 'document' } : { uri: file.uri, fileName: file.name, mimeType: 'image/png' }], clockNow());
+  };
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
     <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={id} style={{ flex: 1, minHeight: layout.minTouch, alignItems: 'center', justifyContent: 'center' }}>
@@ -52,6 +58,8 @@ function TestStrip() {
         setOffline(!offline);
       })}
       {button('e2e-interrupt', 'Test: call', () => recorder.interruptForTest())}
+      {button('e2e-attach-photo', 'Test: photo', () => void attachFixture('grocery'))}
+      {button('e2e-attach-pdf', 'Test: PDF', () => void attachFixture('pdf'))}
     </View>
   );
 }
@@ -61,11 +69,14 @@ function TestStrip() {
  * the transcript so far with typed notes in place, a field for the next note, and Pause, Stop
  * and save, Minimize. Minimizing, or closing the sheet any other way, leaves the recording running.
  */
-export function RecorderStep() {
+export function RecorderStep({ onAttach }: { /** One of the ways to attach was chosen (M14): the sheet opens the camera or a picker. */ onAttach?: (key: AttachChoice['key']) => void } = {}) {
   const { colors, reduceMotion } = useTheme();
   const { closeSheet } = useCapture();
-  const { view, lines, catching, pause, resume, stop, setTitle, addNote, dismissNotice } = useRecorder();
+  const { view, lines, catching, pause, resume, stop, setTitle, addNote, dismissNotice, canAttach } = useRecorder();
   const [draft, setDraft] = useState('');
+  /** The ways to attach are shown in place of the note field while this is on. */
+  const [attaching, setAttaching] = useState(false);
+  const offerAttach = canAttach && onAttach !== undefined;
   // Add reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
   const typed = useRef('');
   const [typing, setTyping] = useState(false);
@@ -149,7 +160,14 @@ export function RecorderStep() {
             <Text style={{ width: 42, fontSize: 12, fontVariant: ['tabular-nums'], color: colors.t3, paddingTop: 3 }}>{clockLabel(line.t)}</Text>
             <View style={{ flex: 1, minWidth: 0 }}>
               {line.note ? <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>Your note</Text> : null}
-              <Text style={{ fontSize: 15, lineHeight: 21, color: line.note ? colors.accent : colors.t1 }}>{line.text}</Text>
+              {line.attached ? (
+                <View testID={`recorder-attached-${line.key}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Icon name="plus" small color={colors.t2} />
+                  <Text style={{ fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'], color: colors.t2 }}>{line.text}</Text>
+                </View>
+              ) : (
+                <Text style={{ fontSize: 15, lineHeight: 21, color: line.note ? colors.accent : colors.t1 }}>{line.text}</Text>
+              )}
             </View>
           </View>
         ))}
@@ -158,30 +176,70 @@ export function RecorderStep() {
         ) : null}
       </ScrollView>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 50, borderRadius: 16, borderCurve: 'continuous', backgroundColor: colors.field, paddingLeft: 14, paddingRight: 6, marginTop: 10 }}>
-        <TextInput
-          value={draft}
-          onChangeText={(text) => {
-            typed.current = text;
-            setDraft(text);
-          }}
-          onFocus={() => setTyping(true)}
-          onBlur={() => setTyping(false)}
-          // Return reads the field itself: its text can be ahead of the last change the keyboard reported.
-          onSubmitEditing={(event) => (event.nativeEvent.text.trim() ? add(event.nativeEvent.text) : dismissKeyboard())}
-          submitBehavior="submit"
-          returnKeyType="done"
-          placeholder="Type a note"
-          placeholderTextColor={colors.t3}
-          selectionColor={colors.accent}
-          keyboardAppearance="dark"
-          maxLength={2000}
-          accessibilityLabel="Type a note"
-          testID="recorder-note-input"
-          style={{ flex: 1, height: 44, padding: 0, fontSize: 16, color: colors.t1 }}
-        />
-        {draft.trim() ? <Chip label="Add" on onPress={() => add()} testID="recorder-note-add" /> : null}
-      </View>
+      {attaching && offerAttach ? (
+        // The ways to attach take the note field's place, so the sheet keeps its height.
+        <View testID="recorder-attach-choices" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 50, marginTop: 10 }}>
+          {attachChoices().map((choice) => (
+            <Press
+              key={choice.key}
+              onPress={() => {
+                setAttaching(false);
+                onAttach?.(choice.key);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={choice.label}
+              testID={`attach-${choice.key}`}
+              style={{ flex: 1, minWidth: 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 14, borderCurve: 'continuous', backgroundColor: colors.field }}>
+              <Icon name={choice.icon} small color={colors.t1} />
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flexShrink: 1, fontSize: 13.5, fontWeight: '500', color: colors.t1 }}>
+                {choice.label}
+              </Text>
+            </Press>
+          ))}
+          <Press onPress={() => setAttaching(false)} accessibilityRole="button" accessibilityLabel="Cancel" testID="recorder-attach-cancel" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="x" small color={colors.t2} />
+          </Press>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 50, borderRadius: 16, borderCurve: 'continuous', backgroundColor: colors.field, paddingLeft: offerAttach ? 4 : 14, paddingRight: 6, marginTop: 10 }}>
+          {offerAttach ? (
+            <Press
+              onPress={() => {
+                dismissKeyboard();
+                setAttaching(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Attach"
+              accessibilityHint="Adds a photo or a PDF to this recording"
+              testID="recorder-attach"
+              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="plus" color={colors.t1} />
+            </Press>
+          ) : null}
+          <TextInput
+            value={draft}
+            onChangeText={(text) => {
+              typed.current = text;
+              setDraft(text);
+            }}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            // Return reads the field itself: its text can be ahead of the last change the keyboard reported.
+            onSubmitEditing={(event) => (event.nativeEvent.text.trim() ? add(event.nativeEvent.text) : dismissKeyboard())}
+            submitBehavior="submit"
+            returnKeyType="done"
+            placeholder="Type a note"
+            placeholderTextColor={colors.t3}
+            selectionColor={colors.accent}
+            keyboardAppearance="dark"
+            maxLength={2000}
+            accessibilityLabel="Type a note"
+            testID="recorder-note-input"
+            style={{ flex: 1, height: 44, padding: 0, fontSize: 16, color: colors.t1 }}
+          />
+          {draft.trim() ? <Chip label="Add" on onPress={() => add()} testID="recorder-note-add" /> : null}
+        </View>
+      )}
 
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 14, paddingHorizontal: 14 }}>
         <RoundButton icon={view.paused ? 'rec' : 'pause'} label={view.paused ? 'Resume' : 'Pause'} onPress={view.paused ? resume : pause} testID="recorder-pause" />

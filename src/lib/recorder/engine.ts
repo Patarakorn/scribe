@@ -23,6 +23,9 @@ import {
   openPart,
   reachedLimit,
   shouldRotate,
+  withAttachments,
+  type Attachment,
+  type AttachmentKind,
   type Journal,
   type Notice,
   type NoticeEvent,
@@ -63,6 +66,8 @@ export type RecorderView = {
   levels: readonly number[];
   parts: Timeline;
   notes: readonly TypedNote[];
+  /** What was attached so far (M14), in the order it was attached. */
+  attachments: readonly Attachment[];
   notice: Notice | null;
 };
 
@@ -310,7 +315,7 @@ export const recorder = {
     shown = {};
     lastCheck = 0;
     lastResumeTry = 0;
-    current = { id: journal.id, kind, title: journal.title, titleEdited: false, paused: false, interrupted: false, clock: 0, levels: Array.from({ length: WAVE_BARS }, () => 0), parts: [], notes: [], notice: null };
+    current = { id: journal.id, kind, title: journal.title, titleEdited: false, paused: false, interrupted: false, clock: 0, levels: Array.from({ length: WAVE_BARS }, () => 0), parts: [], notes: [], attachments: [], notice: null };
     mic = E2E ? createStandInMic(async () => (await fixtureFiles('segment'))[0].uri) : createMic();
     emit();
     // The server learns of the recording at once, so its row can appear while it runs.
@@ -406,6 +411,20 @@ export const recorder = {
     if (!journal) return;
     set({ notes: journal.notes });
     uploader.kick(current.id);
+  },
+
+  /** Seconds recorded so far: the moment something attached now belongs at. */
+  clock: (): number => current?.clock ?? 0,
+
+  /**
+   * Things attached to the recording being made (M14), at `clock` seconds. They are written in
+   * the journal so the recorder can show them; each is sent as a capture of its own by the
+   * capture provider, never with the audio, so Stop is not held back by them.
+   */
+  addAttachments(things: readonly { id: string; kind: AttachmentKind }[], clock: number) {
+    if (!current || things.length === 0) return;
+    const journal = journals.change(current.id, (entry) => withAttachments(entry, things, clock));
+    if (journal) set({ attachments: journal.attachments ?? [] });
   },
 
   dismissNotice() {

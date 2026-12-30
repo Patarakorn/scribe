@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, 
 import { AppState } from 'react-native';
 
 import { adds } from '@/lib/adds';
-import { addedMessage, addingMessage, failedAddMessage, refusedAddMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addedMessage, addingMessage, attachAdd, failedAddMessage, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
@@ -42,7 +42,7 @@ import { outbox } from '@/lib/outbox';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { journals } from '@/lib/recorder/journal';
-import { shouldDiscard } from '@/lib/recorder/recorder-logic';
+import { shouldDiscard, type AttachmentKind } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
 import { drainShareOutbox, ensureShareAccess } from '@/lib/share';
 import { entryFromShare, shareAreas, type ShareArea } from '@/lib/share-logic';
@@ -132,6 +132,12 @@ type CaptureApi = {
   openAdd: (target: AddTarget) => void;
   /** A voice note recorded to be added was stopped: it joins its save once Scribe has it. */
   recordingAdded: (itemId: string, into: string, capturedAt: string) => void;
+  /**
+   * Things attached to a recording while it is being made (M14), at `t` seconds of it. Each is
+   * sent at once as a capture of its own that joins the recording: no sheet, no card, and Stop is
+   * never held back by them. Returns what was taken, for the recorder to show.
+   */
+  attachToRecording: (recordingId: string, attachments: readonly ComposeInput[], t: number) => { id: string; kind: AttachmentKind }[];
   /** Saves written from a save that was added to, by the save they take the place of. */
   becoming: readonly Becoming[];
   /** The opened save has followed (or the writing failed): the note of it is dropped. */
@@ -304,6 +310,12 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         reread(add);
         // Nothing reached Scribe (the recording was too short, the day's limit said no): that was already said.
         if (released === 0 && code === 'nothing_to_combine') return;
+        if (add.quiet) {
+          // Attached while recording: only what became a save of its own is worth saying.
+          const message = refusedAttachMessage(released);
+          if (message) toastRef.current.show(message);
+          return;
+        }
         toastRef.current.show(refusedAddMessage(code, released));
       },
       onUndoWaiting: () => toastRef.current.show(undoWaitingMessage()),
@@ -713,6 +725,20 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     saveFiles(files, undefined, undefined, target.id);
   };
 
+  const attachToRecording: CaptureApi['attachToRecording'] = (recordingId, attachments, t) => {
+    if (!userId || attachments.length === 0) return [];
+    const now = Date.now();
+    const zone = timeZone();
+    const files = startCompose(attachments).attachments.map((attachment, index) => {
+      const capturedAt = new Date(now + index).toISOString();
+      return { id: Crypto.randomUUID(), type: attachment.type, uri: attachment.uri, name: captureName(attachment.type, attachment.name, capturedAt, zone), capturedAt };
+    });
+    const itemIds = files.map((file) => file.id);
+    adds.add(attachAdd({ id: Crypto.randomUUID(), recordingId, itemIds, t, capturedAt: new Date(now).toISOString() }), itemIds);
+    saveFiles(files, undefined, undefined, recordingId);
+    return files.map((file) => ({ id: file.id, kind: file.type }));
+  };
+
   /**
    * Save on the compose sheet (M13). One thing is one save, and what was written is its note,
    * sent with it. Several photos with a shared context are sent as before and then made into one
@@ -901,6 +927,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       registerAdd({ id: into, edited: false }, [itemId], capturedAt, connected);
       adds.flush();
     },
+    attachToRecording,
     becoming,
     settleBecoming: (from) => setBecoming((current) => current.filter((entry) => entry.from !== from)),
 

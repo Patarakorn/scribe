@@ -27,7 +27,7 @@ import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
-import { MIC_OFF, MIC_REASON } from '@/lib/recorder/recorder-logic';
+import { MIC_OFF, MIC_REASON, type AttachChoice } from '@/lib/recorder/recorder-logic';
 import { keepSharedLinkForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
@@ -251,6 +251,30 @@ export function CaptureSheet() {
     }
   };
 
+  // Attaching while recording (M14). The second is read when the choice is made, so a slow pick
+  // still lands where the person was in the recording. `attachAt` is set while the camera step
+  // is open for an attachment, and says so to that step.
+  const [attachAt, setAttachAt] = useState<number | null>(null);
+  const attachFrom = async (key: AttachChoice['key']) => {
+    const t = recorder.clockNow();
+    if (key === 'camera') {
+      setAttachAt(t);
+      openCamera();
+      return;
+    }
+    try {
+      if (key === 'photos') {
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: PICK_LIMIT, orderedSelection: true, quality: 1 });
+        if (!result.canceled) recorder.attach(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })), t);
+      } else {
+        const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
+        if (!result.canceled && result.assets[0]) recorder.attach([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }], t);
+      }
+    } catch {
+      toast.show({ text: key === 'photos' ? 'Couldn’t open Photos. Try again.' : 'Couldn’t open Files. Try again.' });
+    }
+  };
+
   const micOff = () => toast.show({ text: MIC_OFF.title, actions: [{ label: 'Settings', onPress: () => void Linking.openSettings() }] });
 
   // One recording at a time: while one runs, both tiles open it.
@@ -283,7 +307,11 @@ export function CaptureSheet() {
     // One recording at a time: a voice note cannot be added while another recording runs.
     if (adding && source.key === 'voice' && recordingId) toast.show({ text: 'A recording is running', sub: 'Stop it to add a voice note' });
     else if (source.key === 'voice' || source.key === 'record') void openRecorder(source.key);
-    else if (source.key === 'camera') openCamera();
+    else if (source.key === 'camera') {
+      // From a tile the camera makes a save of its own, also while a recording runs.
+      setAttachAt(null);
+      openCamera();
+    }
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
     else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
@@ -330,7 +358,19 @@ export function CaptureSheet() {
                   {E2E ? <TestStrip onClipboard={() => setClipboard(true)} /> : null}
                 </View>
               ) : step === 'record' ? (
-                <RecorderStep />
+                <RecorderStep onAttach={(key) => void attachFrom(key)} />
+              ) : step === 'camera' && attachAt !== null && recordingId ? (
+                <CameraStep
+                  onPhoto={(uri) => {
+                    recorder.attach([{ uri, type: 'photo' }], attachAt);
+                    setAttachAt(null);
+                    setStep('record');
+                  }}
+                  onCancel={() => {
+                    setAttachAt(null);
+                    setStep('record');
+                  }}
+                />
               ) : step === 'camera' ? (
                 <CameraStep />
               ) : step === 'link' ? (

@@ -1,6 +1,6 @@
 import type { ApartResponse, CombineResponse, RelationResponse } from '@scribe/shared/capture';
 
-import { addDue, addOutcome, addRequest, addsFor, apartOfAdd, asUndo, parseAdds, refuseAdd, withoutItem, type Add } from '@/lib/adds-logic';
+import { addDue, addHeld, addOutcome, addRequest, addsFor, apartOfAdd, asUndo, parseAdds, refuseAdd, withoutItem, type Add } from '@/lib/adds-logic';
 import { callCapture } from '@/lib/capture-api';
 import { isOnline } from '@/lib/connectivity';
 import { outbox } from '@/lib/outbox';
@@ -105,16 +105,6 @@ async function ask(add: Add) {
   }
 }
 
-/**
- * A voice note is not in the outbox: it is on its way for as long as the phone still keeps its
- * journal. And a recording that is added to while it is being made has to be known to the server
- * first, or the request would find no save to add to.
- */
-function recording(add: Add): boolean {
-  const target = journals.get(add.into);
-  return (target !== undefined && !target.sync.started) || add.itemIds.some((id) => journals.get(id) !== undefined);
-}
-
 export const adds = {
   /** Opens the signed-in person's requests. Call it before the outbox is opened: the outbox sends at once. */
   open(forUser: string, listener: AddEvents) {
@@ -173,7 +163,7 @@ export const adds = {
     const entries = outbox.entries();
     for (const add of list) {
       // One the server refused has only its things to give back; any other waits for them to be sent in full.
-      if (!add.undo && !add.refused && (add.itemIds.some((id) => preparing.has(id)) || recording(add) || !addDue(add, entries))) continue;
+      if (!add.undo && !add.refused && (add.itemIds.some((id) => preparing.has(id)) || addHeld(add, journals.all()) || !addDue(add, entries))) continue;
       void ask(add);
     }
   },
