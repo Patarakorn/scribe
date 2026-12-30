@@ -1,21 +1,24 @@
-import type { CombineResponse } from '@scribe/shared/capture';
+import type { ApartResponse, CombineResponse } from '@scribe/shared/capture';
 
 import { callCapture } from '@/lib/capture-api';
 import { isOnline } from '@/lib/connectivity';
 import { outbox } from '@/lib/outbox';
 import { retryDelay } from '@/lib/outbox-logic';
 import { storage, storageKeys } from '@/lib/storage';
-import { combineOutcome, combineRequest, groupOf, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
+import { apartRequest, combineOutcome, combineRequest, groupOf, parseTogether, refuseGroup, togetherDue, type Together } from '@/lib/together-logic';
 
 // Photos saved together (M13): the groups still to be made into one save. Each is kept on the
 // phone until the server has answered, so it survives the app being closed and photos taken with
-// no connection. Like the outbox it does no drawing: the capture provider listens to it.
+// no connection. A group the server refuses is kept until its photos are saves of their own again. Like the outbox it does no drawing: the capture provider listens to it.
 
 export type TogetherEvents = {
   /** The server answered: the photos are one save, or the one photo that arrived is a save of its own. */
   onCombined: (group: Together, response: CombineResponse) => void;
-  /** The server will not combine these: none of the photos arrived, or it refused. */
-  onRefused: (group: Together) => void;
+  /**
+   * The server will not combine these: none of the photos arrived, or it refused. They are saves
+   * of their own again, each with the context; `released` is how many of them that was.
+   */
+  onRefused: (group: Together, released: number) => void;
   /** A group that was undone was combined after all: the one save has to be removed. */
   onOrphan: (group: Together) => void;
 };
@@ -41,29 +44,45 @@ function drop(guideId: string) {
   persist();
 }
 
+/** The server was busy or there was no connection: the same question is asked again later. */
+function askLater(guideId: string) {
+  const tried = (attempts.get(guideId) ?? 0) + 1;
+  attempts.set(guideId, tried);
+  clearTimeout(timers.get(guideId));
+  timers.set(guideId, setTimeout(() => together.flush(), retryDelay(tried)));
+}
+
 async function ask(group: Together) {
   if (inFlight.has(group.guideId) || !userId) return;
   const owner = userId;
+  const known = () => groups.some((entry) => entry.guideId === group.guideId);
   inFlight.add(group.guideId);
   try {
-    const sent = await callCapture<CombineResponse>(combineRequest(group));
-    if (userId !== owner) return;
-    const outcome = combineOutcome(sent);
-    if (!groups.some((known) => known.guideId === group.guideId)) {
-      // Undone while the request was on its way.
-      if (sent.ok && sent.data.guide_id) events?.onOrphan(group);
-      return;
+    if (!group.refused) {
+      const sent = await callCapture<CombineResponse>(combineRequest(group));
+      if (userId !== owner) return;
+      if (!known()) {
+        // Undone while the request was on its way.
+        if (sent.ok && sent.data.guide_id) events?.onOrphan(group);
+        return;
+      }
+      const outcome = combineOutcome(sent);
+      if (outcome === 'keep') return askLater(group.guideId);
+      if (sent.ok) {
+        drop(group.guideId);
+        events?.onCombined(group, sent.data);
+        return;
+      }
+      // Refused. The photos were made hidden, as pages of a save that will not come: the group is
+      // kept, marked, until the server has made them saves of their own again.
+      groups = refuseGroup(groups, group.guideId);
+      persist();
     }
-    if (outcome === 'keep') {
-      const tried = (attempts.get(group.guideId) ?? 0) + 1;
-      attempts.set(group.guideId, tried);
-      clearTimeout(timers.get(group.guideId));
-      timers.set(group.guideId, setTimeout(() => together.flush(), retryDelay(tried)));
-      return;
-    }
+    const sent = await callCapture<ApartResponse>(apartRequest(group));
+    if (userId !== owner || !known()) return;
+    if (combineOutcome(sent) === 'keep') return askLater(group.guideId);
     drop(group.guideId);
-    if (sent.ok) events?.onCombined(group, sent.data);
-    else events?.onRefused(group);
+    events?.onRefused(group, sent.ok ? sent.data.released.length : 0);
   } finally {
     inFlight.delete(group.guideId);
   }
@@ -112,7 +131,8 @@ export const together = {
     if (!isOnline()) return;
     const entries = outbox.entries();
     for (const group of groups) {
-      if (group.itemIds.some((id) => preparing.has(id)) || !togetherDue(group, entries)) continue;
+      // One the server refused has only its photos to give back; any other waits for its photos to be sent in full.
+      if (!group.refused && (group.itemIds.some((id) => preparing.has(id)) || !togetherDue(group, entries))) continue;
       void ask(group);
     }
   },

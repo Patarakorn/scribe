@@ -8,7 +8,7 @@ import { buildCreate, noteAfterCreate } from '@/lib/capture-logic';
 import { movedRequest } from '@/lib/moved-logic';
 import { newEntry } from '@/lib/outbox-logic';
 import { addReminder, applyCapture, asksContext, reviewSubtitle, startReview, suggestionGone, suggestionMoved } from '@/lib/review-logic';
-import { combineOutcome, combineRequest, groupOf, parseTogether, togetherDue, type Together } from '@/lib/together-logic';
+import { apartRequest, combineOutcome, combineRequest, groupOf, parseTogether, refusedMessage, refuseGroup, togetherDue, type Together } from '@/lib/together-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
 const AT = '2026-12-29T15:00:00.000Z';
@@ -65,14 +65,38 @@ describe('the note travels with the capture', () => {
 describe('photos saved together', () => {
   const group: Together = { guideId: id(9), itemIds: [id(1), id(2)], context: 'friction log for my app Scribe', capturedAt: AT };
 
-  it('are combined once the server has every one of them', () => {
-    expect(togetherDue(group, [{ id: id(1), created: false }, { id: id(2), created: true }])).toBe(false);
-    expect(togetherDue(group, [{ id: id(1), created: true }, { id: id(2), created: true }])).toBe(true);
-    // One that has left the outbox was sent, or refused: either way there is nothing left to wait for.
-    expect(togetherDue(group, [{ id: id(2), created: true }])).toBe(true);
+  it('are combined once every one of them is uploaded and the server has been told', () => {
+    const sent = { created: true, uploaded: true, confirmed: true };
+    // Created is not enough: the server has the row but not the picture yet.
+    expect(togetherDue(group, [{ id: id(1), ...sent, confirmed: false }, { id: id(2), ...sent }])).toBe(false);
+    expect(togetherDue(group, [{ id: id(1), ...sent, uploaded: false, confirmed: false }, { id: id(2), ...sent }])).toBe(false);
+    expect(togetherDue(group, [{ id: id(1), created: false, uploaded: false, confirmed: false }, { id: id(2), ...sent }])).toBe(false);
+    expect(togetherDue(group, [{ id: id(1), ...sent }, { id: id(2), ...sent }])).toBe(true);
+    // One that has left the outbox was sent in full, or refused: either way there is nothing left to wait for.
+    expect(togetherDue(group, [{ id: id(2), ...sent }])).toBe(true);
+    expect(togetherDue(group, [{ id: id(2), ...sent, confirmed: false }])).toBe(false);
     expect(togetherDue(group, [])).toBe(true);
     // Captures of other saves do not hold it up.
-    expect(togetherDue(group, [{ id: id(5), created: false }])).toBe(true);
+    expect(togetherDue(group, [{ id: id(5), created: false, uploaded: false, confirmed: false }])).toBe(true);
+  });
+
+  it('a group the server will not combine is kept until its photos are saves of their own again', () => {
+    const other: Together = { ...group, guideId: id(8), itemIds: [id(6), id(7)] };
+    const groups = refuseGroup([group, other], id(9));
+    expect(groups).toEqual([{ ...group, refused: true }, other]);
+    // What is sent for it from then on: the photos and the context, to be given back to each of them.
+    const request = apartRequest(groups[0]);
+    expect(request).toEqual({ action: 'apart', item_ids: [id(1), id(2)], note: 'friction log for my app Scribe' });
+    expect(CaptureRequest.safeParse(request).success).toBe(true);
+    // It survives the app being closed before the answer came.
+    expect(parseTogether(JSON.stringify(groups))).toEqual(groups);
+    expect(parseTogether(JSON.stringify([{ ...group, refused: 'yes' }]))).toEqual([]);
+  });
+
+  it('the person is told, and told what became of the photos', () => {
+    expect(refusedMessage(2)).toEqual({ text: 'Couldn’t save those as one', sub: 'Each photo is its own save, with your context' });
+    expect(refusedMessage(1)).toEqual({ text: 'Couldn’t save those as one', sub: 'The photo that arrived is its own save, with your context' });
+    expect(refusedMessage(0)).toEqual({ text: 'Couldn’t save those as one' });
   });
 
   it('the request names the guide, its photos and the shared context', () => {

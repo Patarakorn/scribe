@@ -63,6 +63,7 @@ import {
 } from '@/lib/review-logic';
 import { savePath } from '@/lib/routes';
 import { together } from '@/lib/together';
+import { refusedMessage } from '@/lib/together-logic';
 import { useAuth } from '@/providers/auth';
 import { useToast } from '@/providers/toast';
 
@@ -207,7 +208,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         setReview((current) => (current?.itemId === group.guideId ? applyCapture({ ...current, itemId: response.id, ...(response.guide_id ? {} : { label: undefined }) }, response) : current));
         void refetchLibrary(userId);
       },
-      onRefused: (group) => setReview((current) => (current?.itemId === group.guideId ? null : current)),
+      onRefused: (group, released) => {
+        // The card was for a save that will not come. The photos are saves of their own again, and the person is told.
+        setReview((current) => (current?.itemId === group.guideId ? null : current));
+        savedAsOne.current.delete(group.guideId);
+        toastRef.current.show(refusedMessage(released));
+        void refetchLibrary(userId);
+      },
       onOrphan: (group) => void removeSaves(userId, [group.guideId, ...group.itemIds]),
     });
     outbox.open(userId, {
