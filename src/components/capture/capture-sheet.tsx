@@ -69,8 +69,11 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
 /** Test builds only: stand-ins for the system pickers, the clipboard and for losing the connection. */
 /** What the test builds find in the share card's outbox: a video no other flow saves, so its row can be told apart. */
 const E2E_SHARED_LINK = 'https://www.tiktok.com/@hips.daily/video/7301234567890123456';
-/** What the stand-in for "Save to Scribe" passes along with its picture, as a Shortcut would (M15). */
-const E2E_HANDOVER_CONTEXT = 'Friction log for my app';
+/**
+ * What the stand-in for "Save to Scribe" passes along with its picture, as a Shortcut would (M15).
+ * It names an Area no other flow files this picture in, so flow 133 can tell its row apart.
+ */
+const E2E_HANDOVER_CONTEXT = 'Friction log for the building group';
 /** The note typed on the share card before it kept the picture (M15). */
 const E2E_SHARED_PICTURE_NOTE = 'Flyer from the gym wall';
 

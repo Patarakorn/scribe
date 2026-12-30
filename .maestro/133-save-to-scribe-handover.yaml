@@ -1,0 +1,112 @@
+# "Save to Scribe" from a Shortcut (M15). Maestro cannot run a Shortcut, so a test build leaves a
+# picture and its context in the shared folder exactly as the action does (the stand-in of flow 56,
+# for a picture); the action itself is checked on a phone (docs/verify/m15.md). From there on
+# everything is the real thing.
+# Counts on: no earlier flow leaving a grocery list in `owner`'s Building (09, 45 and 115 leave one
+# in Fun, 112 in Career, 113 in Travel). Leaves: one grocery list in Building with the context
+# "Friction log for the building group".
+appId: com.percemato.scribe
+name: 133-save-to-scribe-handover
+tags:
+  - capture
+  - saves
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# The action leaves a picture. Nothing happens until Scribe next comes forward.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-handover
+- assertNotVisible:
+    id: compose-sheet
+
+# Scribe comes forward, as the action brings it: the compose sheet opens on the picture, with the
+# words the Shortcut passed already written.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: compose-sheet
+    timeout: 15000
+- assertVisible:
+    id: compose-preview
+- assertVisible: 'Friction log for the building group'
+
+# Cancel throws the picture away: it does not come back the next time Scribe comes forward.
+- tapOn:
+    id: compose-cancel
+- assertNotVisible:
+    id: compose-sheet
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: capture-button
+- assertNotVisible:
+    id: compose-sheet
+- assertNotVisible:
+    id: review-card
+
+# With Scribe already in front, the Shortcut's last step is a capture link. A link that finds a
+# picture waiting opens the compose sheet, whatever mode it names.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-handover
+# (The stand-in closes the sheet and writes its two files; the link comes after both.)
+- assertNotVisible:
+    id: capture-sheet
+- assertVisible:
+    id: capture-button
+- openLink: 'scribe://capture?mode=note'
+- extendedWaitUntil:
+    visible:
+      id: compose-sheet
+    timeout: 15000
+- assertNotVisible: 'Write a note'
+- assertVisible: 'Friction log for the building group'
+
+# Saved: filed by the context, and the context is on the save.
+- tapOn:
+    id: compose-save
+- assertNotVisible:
+    id: compose-sheet
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-building
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 20000
+- tapOn: 'Hot pot night groceries.*'
+- assertVisible:
+    id: save-back
+- tapOn:
+    id: more-button
+- assertVisible: 'Edit context'
+- tapOn:
+    id: save-menu-context
+- assertVisible:
+    id: context-note-sheet
+- assertVisible: 'Friction log for the building group'
+- tapOn:
+    id: context-note-cancel
+
+# The picture was taken once: coming forward again opens nothing.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: save-back
+- assertNotVisible:
+    id: compose-sheet
