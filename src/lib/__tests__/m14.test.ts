@@ -11,6 +11,7 @@ import { newEntry } from '@/lib/outbox-logic';
 import { menuEntries, MENU } from '@/lib/save-bar-logic';
 import type { SaveDetail } from '@/lib/save-logic';
 import { withPages } from '@/lib/save-logic';
+import { addedLater, attachedTitle, transcriptRows } from '@/lib/transcript-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66ae${String(n).padStart(2, '0')}`;
 const AT = '2026-12-30T15:00:00.000Z';
@@ -44,9 +45,12 @@ describe('the menu', () => {
     expect(ids(menuEntries(detail({ status: 'recording', type: 'recording' }), 'transcript'))).not.toContain('add');
   });
 
-  it('does not offer it on a save that is itself a page of another', () => {
+  it('does not offer it on a save that is itself a page of another, nor anything else that would change the save it is in', () => {
     expect(ids(menuEntries(detail(), 'article', { page: true }))).not.toContain('add');
     expect(ids(menuEntries(detail(), 'article', { page: false }))).toContain('add');
+    const page = menuEntries(detail({ type: 'recording', view: 'transcript', text_edited: true, context_note: 'Week 3' }), 'transcript', { page: true });
+    for (const gone of ['add', 'context', 'rewrite', 'delete'] as const) expect(ids(page)).not.toContain(gone);
+    expect(ids(page)).toContain('original');
   });
 });
 
@@ -177,5 +181,40 @@ describe('Delete', () => {
     expect(withPages(id(3), [{ child_item_id: id(1) }, { child_item_id: id(2) }, { child_item_id: id(1) }])).toEqual([id(3), id(1), id(2)]);
     expect(withPages(id(3), [])).toEqual([id(3)]);
     expect(withPages(id(3), [{ child_item_id: id(3) }])).toEqual([id(3)]);
+  });
+});
+
+describe('a recording’s transcript with what was added to it', () => {
+  const lines = [
+    { t: 0, text: 'Welcome back.' },
+    { t: 40, text: 'This is the curve.' },
+    { t: 90, text: 'Any questions?' },
+  ];
+  const thing = (n: number, t: number | null, label: string) => ({ item_id: id(n), label, t, path: null, bucket: null, note: null });
+
+  it('shows each thing attached while recording after what was being said then, named with its time', () => {
+    const rows = transcriptRows(lines, [], [thing(1, 42, 'Photo: Whiteboard'), thing(2, null, 'PDF: Problem set 4')]);
+    expect(rows.map((row) => row.kind)).toEqual(['said', 'said', 'attached', 'said']);
+    expect(rows[2]).toMatchObject({ key: `attached-${id(1)}`, t: 42, text: 'Photo · 0:42', line: -1, attached: { item_id: id(1) } });
+    // The spoken lines keep their own count: search and the player go by it.
+    expect(rows.filter((row) => row.kind === 'said').map((row) => row.line)).toEqual([0, 1, 2]);
+  });
+
+  it('keeps a typed note and a photo of the same moment both, the note first', () => {
+    const rows = transcriptRows(lines, [{ id: 'n1', t_seconds: 42, text: 'Ask about this' }], [thing(1, 42, 'Photo: Whiteboard')]);
+    expect(rows.map((row) => row.kind)).toEqual(['said', 'said', 'note', 'attached', 'said']);
+  });
+
+  it('lists what was added afterwards under the transcript, and everything there when nothing was said', () => {
+    const attached = [thing(1, 42, 'Photo: Whiteboard'), thing(2, null, 'PDF: Problem set 4')];
+    expect(addedLater(attached, lines.length).map((row) => row.text)).toEqual(['PDF']);
+    expect(addedLater(attached, 0).map((row) => row.text)).toEqual(['Photo · 0:42', 'PDF']);
+    expect(addedLater(undefined, 3)).toEqual([]);
+  });
+
+  it('names the thing by its own title, without the kind said twice', () => {
+    expect(attachedTitle('Photo: Whiteboard')).toBe('Whiteboard');
+    expect(attachedTitle('PDF: Week 3: the curve')).toBe('Week 3: the curve');
+    expect(attachedTitle('Photo')).toBe('');
   });
 });
