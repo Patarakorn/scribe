@@ -5,7 +5,9 @@
 //
 // A summary the person wrote ("What goes here") is never touched: such an Area is not even asked
 // about, and the update names summary_edited = false, so words typed while the model was
-// answering are not written over either. Like every stage, each statement names the owner.
+// answering are not written over either. It also names the line the model was given, so the line
+// of another save that finished at the same moment is not written over (see keepUp). Like every
+// stage, each statement names the owner.
 // Nothing here can fail the save: the caller treats this stage as a bonus.
 import { normalizeAreaSummary } from '@scribe/shared/area-summary';
 
@@ -32,14 +34,30 @@ export async function areaSummaries(job: Job, deps: PipelineDeps): Promise<{ are
   if (ids.length === 0) return { areas: 0 };
   const areas = await deps.db.select<AreaRow>('areas', { id: ids, user_id: job.user_id, deleted_at: null, summary_edited: false }, { columns: 'id,name,emoji,summary' });
 
+  const save = { title, dek: item.dek?.trim() || null };
   let written = 0;
-  for (const area of areas) {
-    const started = Date.parse(deps.now());
-    const answer = await deps.ai.summarizeArea({ area: { name: area.name, emoji: area.emoji }, summary: area.summary ?? null, save: { title, dek: item.dek?.trim() || null } });
-    const summary = normalizeAreaSummary(answer.raw);
-    if (summary && summary !== area.summary) written += await deps.db.update('areas', { id: area.id, user_id: job.user_id, summary_edited: false }, { summary });
-    else if (summary) written += 1;
-    await logStage(job, deps, 'area-summary', started, answer.usage);
-  }
+  for (const area of areas) written += await keepUp(job, deps, area, save, true);
   return { areas: written };
+}
+
+/**
+ * Writes one Area's line again, from the line as it was read. The update names that line, so a
+ * line another save wrote while the model was answering is never written over: two saves that
+ * finish in one Area at the same moment would otherwise lose one of the two. When that happens
+ * the Area is read again and the model asked once more, from the newer line. A second miss gives
+ * way: the other save's words stand, and the next save here catches up.
+ */
+async function keepUp(job: Job, deps: PipelineDeps, area: AreaRow, save: { title: string; dek: string | null }, again: boolean): Promise<number> {
+  const started = Date.parse(deps.now());
+  const answer = await deps.ai.summarizeArea({ area: { name: area.name, emoji: area.emoji }, summary: area.summary ?? null, save });
+  await logStage(job, deps, 'area-summary', started, answer.usage);
+  const summary = normalizeAreaSummary(answer.raw);
+  if (!summary) return 0;
+  const mine = { id: area.id, user_id: job.user_id, deleted_at: null, summary_edited: false };
+  if (summary === area.summary) return 1;
+  if ((await deps.db.update('areas', { ...mine, summary: area.summary ?? null }, { summary })) > 0) return 1;
+  if (!again) return 0;
+  // Not written: the person wrote their own (then no row comes back), or another save got there first.
+  const [now] = await deps.db.select<AreaRow>('areas', mine, { columns: 'id,name,emoji,summary', limit: 1 });
+  return now ? keepUp(job, deps, now, save, false) : 0;
 }

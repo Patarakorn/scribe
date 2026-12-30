@@ -660,6 +660,48 @@ describe('what an Area holds', () => {
     expect(t.summary(FUN.id)).toBe('Mine');
   });
 
+  // Review round 1: two saves that finish in one Area at the same moment must both be in its line.
+  it('is not written over another save’s line that landed while the model was thinking: it asks once more, from that line', async () => {
+    const t = setup({ areas: [SCHOOL, { ...FUN, summary: 'Holds: Trivia night at The Sinclair' }, APP], items: [fresh()], ...ingest });
+    const ai = createFakeAi();
+    const seen: (string | null)[] = [];
+    t.deps.ai.summarizeArea = async (input) => {
+      seen.push(input.summary);
+      // The other save's worker writes its line first.
+      if (seen.length === 1) Object.assign(t.store.table('areas').find((entry) => entry.id === FUN.id)!, { summary: 'Holds: Trivia night at The Sinclair; Karaoke on Friday' });
+      return ai.summarizeArea(input);
+    };
+    await runPipeline(job(), async () => t.deps, runner());
+    expect(seen).toEqual(['Holds: Trivia night at The Sinclair', 'Holds: Trivia night at The Sinclair; Karaoke on Friday']);
+    expect(t.summary(FUN.id)).toBe('Holds: Trivia night at The Sinclair; Karaoke on Friday; Hot pot night groceries');
+  });
+
+  it('gives way when the line changes a second time: the other save’s words stand, and the next save here catches up', async () => {
+    const t = setup({ areas: [SCHOOL, { ...FUN, summary: null }, APP], items: [fresh()], ...ingest });
+    const ai = createFakeAi();
+    let asked = 0;
+    t.deps.ai.summarizeArea = async (input) => {
+      asked += 1;
+      Object.assign(t.store.table('areas').find((entry) => entry.id === FUN.id)!, { summary: `Holds: Other save ${asked}` });
+      return ai.summarizeArea(input);
+    };
+    expect(await runPipeline(job(), async () => t.deps, runner())).toEqual({ item_id: ITEM, status: 'ready' });
+    expect(asked).toBe(2);
+    expect(t.summary(FUN.id)).toBe('Holds: Other save 2');
+  });
+
+  it('a first line is written only where there is still none', async () => {
+    const t = setup({ items: [fresh()], ...ingest });
+    const ai = createFakeAi();
+    let asked = 0;
+    t.deps.ai.summarizeArea = async (input) => {
+      if (asked++ === 0) Object.assign(t.store.table('areas').find((entry) => entry.id === FUN.id)!, { summary: 'Holds: Karaoke on Friday' });
+      return ai.summarizeArea(input);
+    };
+    await runPipeline(job(), async () => t.deps, runner());
+    expect(t.summary(FUN.id)).toBe('Holds: Karaoke on Friday; Hot pot night groceries');
+  });
+
   it('a summary that cannot be written does not fail the save', async () => {
     const t = setup({ items: [fresh()], ...ingest }, { summarizeArea: async () => Promise.reject(new Error('model unavailable')) });
     expect(await runPipeline(job(), async () => t.deps, runner())).toEqual({ item_id: ITEM, status: 'ready' });
