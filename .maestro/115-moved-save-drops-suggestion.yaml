@@ -93,3 +93,11 @@ tags:
     speed: 40
 - assertNotVisible:
     id: remind-suggestion
+
+# Deleted, so the save this flow moved to School is not there for a later flow on this account
+# (flow 122 checks School lists no "Hot pot night groceries").
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-delete
+- assertVisible: 'Deleted'

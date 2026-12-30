@@ -61,7 +61,19 @@ tags:
 - assertVisible:
     id: list-view
 
-# Area chips: add an Area, then take it away again.
+# Area chips: add an Area, then take it away again. On a save with no suggested reminder: since M13
+# a move asks Scribe again for the suggestion, and the stand-in model does not suggest the one the
+# films save was seeded with, so moving that save would drop it from under flow 81.
+- tapOn:
+    id: save-back
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_SALMON}
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: save-${ID_ITEM_SALMON}
 - scrollUntilVisible:
     element:
       id: add-area
