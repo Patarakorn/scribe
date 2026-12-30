@@ -5,7 +5,7 @@
 import { assert, assertEquals } from '@std/assert';
 
 import { handleCapture } from '../../capture/handler.ts';
-import { backend, note, post, SCHOOL, shot, TOKEN_B, USER_A, USER_B, withConsole } from './backend.ts';
+import { backend, FUN, note, post, SCHOOL, shot, TOKEN_B, USER_A, USER_B, withConsole } from './backend.ts';
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66ae${String(n).padStart(2, '0')}`;
@@ -197,6 +197,29 @@ Deno.test('combine into a guide ignores seconds: a guide has no clock', async ()
   const response = await handleCapture(post({ action: 'combine', id: ASKED, item_ids: [OLD], into: GUIDE, at_seconds: [44] }), b.deps);
   assertEquals(response.status, 200);
   assertEquals(rows(b, GUIDE).find((row) => row.child_item_id === OLD)?.t_seconds ?? null, null);
+});
+
+// ------------------------------------------------------------------ where the new save is filed
+
+Deno.test('combine into a photo: the new save is filed where the photo was, not where what was added happened to land', async () => {
+  const b = backend();
+  b.tables.items.push(saved(OLD), saved(PHOTO, { type: 'document', hidden_in_areas: true }));
+  // The person filed the photo. Triage filed the PDF somewhere else before it was known to be a page.
+  b.tables.item_areas.push(filed(OLD, SCHOOL, 'user'), filed(PHOTO, FUN));
+  const response = await handleCapture(post({ action: 'combine', id: ASKED, item_ids: [PHOTO], into: OLD }), b.deps);
+  assertEquals(response.status, 200);
+  const body = await json(response);
+  assertEquals(body.combined, 'combining');
+  assertEquals(body.area_ids, [SCHOOL]);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === ASKED).map((row) => [row.area_id, row.assigned_by]), [[SCHOOL, 'user']]);
+});
+
+Deno.test('combine into a photo that is in no Area: the new save goes where what was added is', async () => {
+  const b = backend();
+  b.tables.items.push(saved(OLD), saved(PHOTO, { hidden_in_areas: true }));
+  b.tables.item_areas.push(filed(PHOTO, FUN));
+  const response = await handleCapture(post({ action: 'combine', id: ASKED, item_ids: [PHOTO], into: OLD }), b.deps);
+  assertEquals((await json(response)).area_ids, [FUN]);
 });
 
 // ------------------------------------------------------------------ twenty pages
