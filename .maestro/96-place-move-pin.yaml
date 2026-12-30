@@ -4,6 +4,11 @@ tags:
   - areas
 ---
 # Move pin asks Apple Maps for the place, so this flow needs the simulator to reach the network.
+# The lane's library is shared with the flows before and after this one (docs/verify/m11.md).
+# Reads: the two places of Fun (as flow 77 does) and Sanders Theatre by name.
+# Leaves: Sanders Theatre's pin where Apple Maps has the theatre (a few metres from the seeded
+# spot), marked as found and as placed by the person. Its name, its save and the counts are as
+# they were. A flow after this one must not depend on that pin's exact coordinates.
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: places-button

@@ -3,6 +3,11 @@ name: 94-place-remove-undo
 tags:
   - areas
 ---
+# The lane's library is shared with the flows before and after this one (docs/verify/m11.md).
+# Reads: every place of the demo library, in the order the Places list has them (sixteen, Tsukemen
+# Roku second), as flow 77 does. A flow before this one that adds or removes a place changes both.
+# Leaves: nothing when it passes, because both removals end with Undo. If it stops between
+# "Remove" and "Undo", Tsukemen Roku stays removed for the flows after it in the lane.
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: places-button

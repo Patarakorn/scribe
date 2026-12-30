@@ -4,6 +4,11 @@ tags:
   - areas
   - saves
 ---
+# The lane's library is shared with the flows before and after this one (docs/verify/m11.md).
+# Reads: the places of Travel in the order the list has them (fourteen, as flow 76 counts them),
+# and the two reels that name Yakitori Sumi. A flow before this one that adds, removes or
+# rewrites a save with places in Travel changes the count and the rows.
+# Leaves: nothing. It only looks.
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-travel
