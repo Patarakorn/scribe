@@ -6,6 +6,13 @@ tags:
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-travel
+# Below the cover and the chips, it can be out of sight.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_TOKYO2}
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - tapOn:
     id: save-${ID_ITEM_TOKYO2}
 
@@ -36,4 +43,9 @@ tags:
 - assertVisible: 'Tsukemen, explained in ninety seconds, again'
 - tapOn:
     id: save-back
-- assertVisible: 'Tsukemen, explained in ninety seconds, again.*'
+# The row is below the cover and the chips, out of sight on a 402 pt phone.
+- scrollUntilVisible:
+    element: 'Tsukemen, explained in ninety seconds, again.*'
+    direction: DOWN
+    centerElement: true
+    speed: 40

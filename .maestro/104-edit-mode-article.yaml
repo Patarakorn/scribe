@@ -9,6 +9,13 @@ tags:
 - runFlow: common/sign-in-demo.yaml
 - tapOn:
     id: area-travel
+# Below the cover and the chips, it can be out of sight.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_TOKYO2}
+    direction: DOWN
+    centerElement: true
+    speed: 40
 - tapOn:
     id: save-${ID_ITEM_TOKYO2}
 - assertVisible:

@@ -55,7 +55,8 @@ tags:
 - assertVisible: 'Add to this save'
 - tapOn:
     id: compose-save
-- assertVisible: 'Adding to this save'
+# "Adding to this save" shows until the server answers, which on the local stack can be under a second.
+- assertVisible: '(Adding to this save|Added)'
 - extendedWaitUntil:
     visible: 'Added'
     timeout: 60000

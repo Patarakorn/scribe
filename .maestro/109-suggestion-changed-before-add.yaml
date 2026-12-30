@@ -26,14 +26,12 @@ tags:
     text: 'Add reminder'
 
 # The title is changed, and Add from the sheet makes the suggestion itself the reminder.
-# A tap puts the caret where it lands, which on iOS is the nearest word end, not the end of the
-# title. So the title is read, cleared and typed again with the words added.
-- copyTextFrom:
-    id: reminder-title
+# A tap puts the caret at the nearest word end, so the words land after some word of the title.
+# Return then puts the keyboard away: it covers Add.
 - tapOn:
     id: reminder-title
-- eraseText: 120
-- inputText: ${maestro.copiedText + ' with Ana'}
+- inputText: ' with Ana'
+- pressKey: Enter
 - tapOn:
     id: reminder-save
 - assertVisible: 'Added.*'
