@@ -12,7 +12,8 @@
 // pages are not, is filed now.
 //
 // Only saves that are hidden and inside no guide are touched: a page of a guide belongs to its
-// guide, and a save that was never hidden has nothing to undo. Everything is read and written as
+// guide, and a save that was never hidden has nothing to undo. A guide or a recording that was
+// removed holds no pages (M14): what it listed can be given back like any other hidden save. Everything is read and written as
 // the caller, so row-level security keeps it to their own saves.
 import { rewriteJob } from '../_shared/job-message.ts';
 import { findSimilarArea } from '../_shared/shared/areas.ts';
@@ -27,13 +28,41 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const list = (ids: readonly string[]) => `in.(${ids.join(',')})`;
 
 /**
+ * The rows that call the saves among `ids` a page of something, sorted by whether that something
+ * is still there. A save that was removed (deleted, or gone) holds no pages: a row that still
+ * lists one under it is `stale`.
+ */
+async function pageRows(context: Context, ids: readonly string[]): Promise<{ inside: Set<string>; stale: { parent: string; child: string }[] }> {
+  if (ids.length === 0) return { inside: new Set(), stale: [] };
+  const rows = await context.user.select(`item_relations?select=parent_item_id,child_item_id&kind=eq.combined&status=eq.accepted&child_item_id=${list(ids)}`);
+  if (rows.rows.length === 0) return { inside: new Set(), stale: [] };
+  const parents = [...new Set(rows.rows.map((row) => String(row.parent_item_id)))];
+  const live = new Set((await context.user.select(`items?select=id&id=${list(parents)}&deleted_at=is.null`)).rows.map((row) => String(row.id)));
+  const there = rows.rows.filter((row) => live.has(String(row.parent_item_id)));
+  return { inside: new Set(there.map((row) => String(row.child_item_id))), stale: rows.rows.filter((row) => !live.has(String(row.parent_item_id))).map((row) => ({ parent: String(row.parent_item_id), child: String(row.child_item_id) })) };
+}
+
+/**
  * The ids among `ids` that are already a page of some guide. (An accepted offer's own rows name
- * the same saves as its guide does, so any accepted row to a save means it is in a guide.)
+ * the same saves as its guide does, so any accepted row to a save means it is in a guide.) A page
+ * of a save that was removed is a page of nothing.
  */
 export async function insideGuide(context: Context, ids: readonly string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
-  const rows = await context.user.select(`item_relations?select=child_item_id&kind=eq.combined&status=eq.accepted&child_item_id=${list(ids)}`);
-  return new Set(rows.rows.map((row) => String(row.child_item_id)));
+  return (await pageRows(context, ids)).inside;
+}
+
+/**
+ * Unlists the saves among `ids` from saves that were removed. The rows are the server's to write,
+ * and one save is a page of one save at most (a unique index), so a row left under a removed save
+ * would refuse the next save that takes the page.
+ */
+export async function unlistFromGone(context: Context, ids: readonly string[]): Promise<void> {
+  const { stale } = await pageRows(context, ids);
+  for (const parent of new Set(stale.map((row) => row.parent))) {
+    const children = stale.filter((row) => row.parent === parent).map((row) => row.child);
+    const removed = await context.server.remove(`item_relations?parent_item_id=eq.${parent}&child_item_id=${list(children)}&kind=eq.combined&user_id=eq.${context.userId}`);
+    if (!removed.ok) console.error('could not unlist pages of a save that was removed', { item_id: parent, status: removed.status });
+  }
 }
 
 /** A save's note with the context it shared above it. Asking twice gives the same note. */
@@ -99,6 +128,8 @@ export async function release(context: Context, ids: readonly string[], shared: 
   const [found, taken] = await Promise.all([user.select(`items?select=id,status,context_note&id=${list(ids)}&deleted_at=is.null&hidden_in_areas=is.true`), insideGuide(context, ids)]);
   const rows = found.rows.filter((row) => !taken.has(String(row.id)));
   const released: string[] = [];
+  // One that was a page of a save that has since been removed is listed on nothing any more.
+  await unlistFromGone(context, rows.map((row) => String(row.id)));
   for (const row of rows) {
     const id = String(row.id);
     const own = typeof row.context_note === 'string' ? row.context_note.trim() || null : null;

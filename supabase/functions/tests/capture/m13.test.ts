@@ -330,7 +330,9 @@ Deno.test('combine: the one photo that arrived keeps one copy of the context how
   const first = await json(await send());
   const again = await json(await send());
   await send();
-  assertEquals(again, first);
+  // The answer names what was given back (M14): the photo the first time, nothing the second.
+  assertEquals([first.released_ids, again.released_ids], [[ONE], []]);
+  assertEquals({ ...again, released_ids: null }, { ...first, released_ids: null });
   assertEquals(item(b, ONE).context_note, `${NOTE}\n\nThe composer should wrap`);
 });
 
@@ -421,17 +423,20 @@ Deno.test('combine into a save that is a page of a guide: what is added joins th
   assertEquals(b.tables.items.some((row) => row.id === id(10)), false, 'no second guide is made');
 });
 
-Deno.test('combine into a page of a guide that was removed is refused, and so is a save that could not be read', async () => {
+Deno.test('combine into a save that could not be read is refused; a page of a guide that was removed is a page of nothing and can be added to', async () => {
   const b = batch();
   await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
   Object.assign(item(b, GUIDE), { status: 'ready', deleted_at: NOW.toISOString() });
   b.tables.items.push(saved(OLD, { type: 'photo' }), saved(THIRD, { type: 'photo' }), saved(id(5), { status: 'failed' }));
-  const inside = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: ONE }), b.deps);
-  assertEquals([inside.status, (await json(inside)).error], [409, 'inside_a_guide']);
   const failed = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: id(5) }), b.deps);
   assertEquals([failed.status, (await json(failed)).error], [409, 'not_readable']);
   assertEquals(b.tables.items.some((row) => row.id === id(10)), false);
   assertEquals(guideRows(b, OLD).length + guideRows(b, THIRD).length, 0);
+  // Until M14's review this answered `inside_a_guide`: the page stayed tied to a guide nobody could reach.
+  const inside = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: ONE }), b.deps);
+  assertEquals([inside.status, (await json(inside)).combined], [200, 'combining']);
+  assertEquals(sources(b, id(10)), [ONE, OLD, THIRD].sort());
+  assertEquals(guideRows(b, ONE).map((row) => row.parent_item_id), [id(10)]);
 });
 
 Deno.test('combine: a guide is never a source of another guide', async () => {

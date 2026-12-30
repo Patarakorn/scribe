@@ -314,7 +314,14 @@ export type RelationResponse =
  * is there, so it stays a save of its own, and `id` is that save. `added`: the saves joined the
  * guide named in `into`. Shaped like a capture's answer, so the review card can show it.
  */
-export type CombineResponse = CaptureResponse & { combined: 'combining' | 'single' | 'added'; guide_id: string | null };
+export type CombineResponse = CaptureResponse & {
+  combined: 'combining' | 'single' | 'added';
+  guide_id: string | null;
+  /** Which of the saves named are pages now (M14). The save that was added to is not among them. */
+  added_ids?: string[];
+  /** Which of the saves named were given back as saves of their own: one that could not be read. A refusal carries this too. */
+  released_ids?: string[];
+};
 /** The photos that are saves of their own again. One that was combined after all, or was never hidden, is not among them. */
 export type ApartResponse = { released: string[] };
 /** `suggestion`: what became of a reminder that was still only suggested. `followed`: how many added reminders took the save's new Areas. */
