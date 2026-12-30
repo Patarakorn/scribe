@@ -84,11 +84,17 @@ function followable(target: string): boolean {
  * its words and its address, which leaves both readable and nothing to tap.
  */
 export function shown(value: string): string {
-  return value
-    .replace(/!+\[/g, '[')
-    .replace(/<(?=[A-Za-z/!?])/g, '‹')
-    .replace(/\]\(([^)]*)/g, (whole, target: string) => (followable(target) ? whole : `] (${target}`))
-    .replace(/^( {0,3}\[[^\]\n]+\]):([ \t]*\n?[ \t]*)(\S*)/gm, (whole, label: string, gap: string, target: string) => (followable(target) ? whole : `${label} :${gap}${target}`));
+  return (
+    value
+      .replace(/!+\[/g, '[')
+      .replace(/<(?=[A-Za-z/!?])/g, '‹')
+      // Every `](` is looked at by itself (the address is read ahead, not consumed), so an
+      // unfinished link in front does not cover for the one after it.
+      .replace(/\]\((?=([^)]*))/g, (whole, target: string) => (followable(target) ? whole : '] ('))
+      // An address given apart from its words: `[label]: address`, at the start of a line or
+      // inside a quote or a list.
+      .replace(/(\[[^\]\n]+\]):(?=[ \t]*\n?[ \t]*(\S*))/g, (whole, label: string, target: string) => (followable(target) ? whole : `${label} :`))
+  );
 }
 
 function shownDeep<T>(value: T): T {
