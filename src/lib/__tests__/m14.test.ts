@@ -4,9 +4,9 @@
 import { CaptureRequest } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
-import { addDue, addedMessage, addOutcome, addRequest, addsFor, addUndo, apartOfAdd, parseAdds, refuseAdd, refusedAddMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addDue, addedMessage, addOutcome, addRequest, addsFor, addUndo, apartOfAdd, failedAddMessage, parseAdds, refuseAdd, refusedAddMessage, waitingAddMessage, withoutItem, type Add } from '@/lib/adds-logic';
 import { buildCreate } from '@/lib/capture-logic';
-import { addCopy, ADD_SOURCES } from '@/lib/compose-logic';
+import { addCopy, addPlan, ADD_SOURCES, startCompose, withContext } from '@/lib/compose-logic';
 import { newEntry } from '@/lib/outbox-logic';
 import { menuEntries, MENU } from '@/lib/save-bar-logic';
 import type { SaveDetail } from '@/lib/save-logic';
@@ -43,6 +43,11 @@ describe('the menu', () => {
     expect(ids(menuEntries(detail({ status: 'failed' }), 'article'))).not.toContain('add');
     expect(ids(menuEntries(detail({ status: 'recording', type: 'recording' }), 'transcript'))).not.toContain('add');
   });
+
+  it('does not offer it on a save that is itself a page of another', () => {
+    expect(ids(menuEntries(detail(), 'article', { page: true }))).not.toContain('add');
+    expect(ids(menuEntries(detail(), 'article', { page: false }))).toContain('add');
+  });
 });
 
 describe('what can be added, and the words on the sheet', () => {
@@ -53,6 +58,12 @@ describe('what can be added, and the words on the sheet', () => {
   it('the sheet says what is being added to, and its button says Add', () => {
     expect(addCopy(1)).toEqual({ title: 'Add to this save', placeholder: 'What is this, or what is it for?', hint: 'Optional. It goes with what you add.', save: 'Add' });
     expect(addCopy(3)).toMatchObject({ title: 'Add to this save', placeholder: 'What are these, or what are they for?', save: 'Add 3' });
+  });
+
+  it('what is written goes with every thing added, and nothing written is no note', () => {
+    const picked = startCompose([{ uri: 'file:///a.jpg' }, { uri: 'file:///b.pdf', type: 'document' }]);
+    expect(addPlan(picked)).toEqual([{ key: 'p1', note: null }, { key: 'p2', note: null }]);
+    expect(addPlan(withContext(picked, '  Week 3  '))).toEqual([{ key: 'p1', note: 'Week 3' }, { key: 'p2', note: 'Week 3' }]);
   });
 });
 
@@ -104,6 +115,12 @@ describe('the request that adds', () => {
     expect(apartOfAdd(add())).toEqual({ action: 'apart', item_ids: [id(1), id(2)] });
   });
 
+  it('forgets a thing that will never reach the server, with its second, and the request when nothing is left', () => {
+    expect(withoutItem([add({ at: [42, null] })], id(1))).toEqual([add({ itemIds: [id(2)], at: [null] })]);
+    expect(withoutItem([add({ itemIds: [id(1)] }), add({ id: id(8), itemIds: [id(6)] })], id(1))).toEqual([add({ id: id(8), itemIds: [id(6)] })]);
+    expect(withoutItem([add()], id(5))).toEqual([add()]);
+  });
+
   it('finds the requests still waiting for a save, by that save or by a thing added', () => {
     const list = [add(), add({ id: id(8), into: id(7), itemIds: [id(6)] })];
     expect(addsFor(list, id(3)).map((entry) => entry.id)).toEqual([id(9)]);
@@ -139,6 +156,11 @@ describe('what the person is told', () => {
     expect(refusedAddMessage(undefined, 2)).toEqual({ text: 'Couldn’t add those', sub: 'Each is its own save' });
     expect(refusedAddMessage('not found', 1)).toEqual({ text: 'That save was deleted', sub: 'What you added is its own save' });
     expect(refusedAddMessage('not_readable', 0)).toEqual({ text: 'Couldn’t add that' });
+  });
+
+  it('that the new save could not be written, and what was added is its own save', () => {
+    expect(failedAddMessage(1)).toEqual({ text: 'Couldn’t add that', sub: 'What you added is its own save' });
+    expect(failedAddMessage(2)).toEqual({ text: 'Couldn’t add those', sub: 'Each is its own save' });
   });
 
   it('what Undo sends: the new save undone whole, or the pages taken out of the save that was there', () => {

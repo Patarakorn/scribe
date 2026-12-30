@@ -137,12 +137,12 @@ describe('the edges of the tab row', () => {
 
 describe('the "…" menu', () => {
   it('is built from one list, in the order it is shown', () => {
-    expect(MENU.map((entry) => entry.id)).toEqual(['original', 'context', 'edit', 'default', 'rewrite', 'delete']);
+    expect(MENU.map((entry) => entry.id)).toEqual(['original', 'context', 'add', 'edit', 'default', 'rewrite', 'delete']);
   });
 
   it('offers a read screenshot its original, a context note, Edit and Delete', () => {
     const entries = menuEntries(detail(), 'article');
-    expect(ids(entries)).toEqual(['original', 'context', 'edit', 'delete']);
+    expect(ids(entries)).toEqual(['original', 'context', 'add', 'edit', 'delete']);
     expect(entries.map((entry) => entry.label)).toEqual(['Open original', 'Add context', 'Edit', 'Delete']);
     expect(entries.find((entry) => entry.id === 'delete')?.destructive).toBe(true);
     expect(entries.filter((entry) => entry.destructive).length).toBe(1);
@@ -195,7 +195,7 @@ describe('the "…" menu', () => {
   it('offers "Rewrite from the original" only for a save whose words were edited', () => {
     expect(ids(menuEntries(detail(), 'article'))).not.toContain('rewrite');
     const entries = menuEntries(detail({ text_edited: true }), 'article');
-    expect(ids(entries)).toEqual(['original', 'context', 'edit', 'rewrite', 'delete']);
+    expect(ids(entries)).toEqual(['original', 'context', 'add', 'edit', 'rewrite', 'delete']);
     expect(entries.find((entry) => entry.id === 'rewrite')?.label).toBe('Rewrite from the original');
   });
 
@@ -204,7 +204,7 @@ describe('the "…" menu', () => {
   });
 
   it('offers a plain photo its original, a context note and Delete', () => {
-    expect(ids(menuEntries(detail({ type: 'photo', article: null, dek: null, view: 'media_only' }), 'media_only'))).toEqual(['original', 'context', 'delete']);
+    expect(ids(menuEntries(detail({ type: 'photo', article: null, dek: null, view: 'media_only' }), 'media_only'))).toEqual(['original', 'context', 'add', 'delete']);
   });
 });
 
