@@ -1,5 +1,5 @@
 # Response headers for the page, in the format Cloudflare Pages and Netlify read. On another
-# host, set the same headers its own way (docs/verify/m16.md, V1). The page also checks, in its
+# host, set the same headers its own way (docs/verify/m16.md, V2). The page also checks, in its
 # script, that it is not inside a frame, for a host that cannot set headers.
 /*
   X-Frame-Options: DENY

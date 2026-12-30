@@ -5,7 +5,7 @@
 // every browser that opens the page. The page refuses to start with one.
 //
 // `publishableKey` is left empty in the repository. Fill it in where the page is hosted
-// (docs/verify/m16.md, V1). `node scripts/connect-local.mjs` serves this folder against the
+// (docs/verify/m16.md, V2). `node scripts/connect-local.mjs` serves this folder against the
 // local stack with the local values in place of this file.
 export const CONFIG = {
   supabaseUrl: 'https://thasvikhncxkztmxtqgd.supabase.co',
