@@ -448,8 +448,8 @@
 
     // OAuth server configuration
     // On for the `mcp` function (M16): another app signs a person in through Auth's OAuth server
-    // and gets a token that carries `client_id`. The database lets such a token read eight tables
-    // and change nothing (migration m16_mcp).
+    // and gets a token that carries `client_id`. The database lets such a token read the rows the
+    // tools show, in seven tables, and change nothing (migrations m16_mcp and m16_mcp_review).
     "oauth_server": {
       // Enable OAuth server functionality
       "enabled": true,
