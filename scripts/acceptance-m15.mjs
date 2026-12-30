@@ -148,9 +148,14 @@ const pictureBody = (id, over = {}) => ({
   ...over,
 });
 
-/** The card's upload: the address the server signed, the bytes, and the type. No key and no session. */
-async function put(uploadPath, bytes = PICTURE, type = 'image/jpeg') {
-  const response = await fetch(`${url}${uploadPath}`, { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
+/**
+ * The card's upload: the address the server signed, the bytes, and the type. `headers` are the
+ * project's public key, which the card sends as it does on every request (targets/share/ShareAPI.swift);
+ * left out, the address is tried with nothing but itself.
+ */
+const PUBLIC_KEY = { apikey: key, Authorization: `Bearer ${key}` };
+async function put(uploadPath, bytes = PICTURE, type = 'image/jpeg', headers = {}) {
+  const response = await fetch(`${url}${uploadPath}`, { method: 'PUT', headers: { 'Content-Type': type, ...headers }, body: bytes });
   await response.arrayBuffer().catch(() => null);
   return response;
 }
@@ -221,8 +226,8 @@ try {
   const early = await capture(asCard(mine.token), { action: 'uploaded', id: shared });
   check(early.status === 409 && early.body.error === 'original_missing', `“the file is there” before it is: refused (${early.status}, ${early.body.error ?? 'no reason'})`);
 
-  const sent = address ? await put(address) : null;
-  check(sent?.ok === true, `the picture is put at the signed address with no key and no session (${sent?.status ?? 'no address'})`);
+  const sent = address ? await put(address, PICTURE, 'image/jpeg', PUBLIC_KEY) : null;
+  check(sent?.ok === true, `the picture is put at the signed address as the card does it: the public key, no token and no session (${sent?.status ?? 'no address'})`);
   const inStorage = await download(me.headers, 'originals', original);
   check(inStorage !== null && inStorage.equals(PICTURE), 'it is in storage as it was sent, where the pipeline looks for it');
 
@@ -269,7 +274,7 @@ try {
   const lostAnswer = await capture(asCard(mine.token), pictureBody(second, { type: 'screenshot' }));
   check(lostAnswer.status === 200 && lostAnswer.body.duplicate === true && typeof lostAnswer.body.upload_path === 'string' && !('uploaded' in lostAnswer.body), 'asked again before the file is there, the card gets an address again');
   const twoSent = await put(lostAnswer.body.upload_path ?? twoAddress);
-  check(twoSent.ok, `and the picture goes up (${twoSent.status})`);
+  check(twoSent.ok, `and the picture goes up, this time with nothing but the address (${twoSent.status})`);
   const twoSaid = await capture(asCard(mine.token), { action: 'uploaded', id: second });
   const twoRead = twoSaid.status === 200 ? await settled(second) : null;
   check(twoRead?.status === 'ready', `and is read (${twoRead?.status ?? twoSaid.status})`);
