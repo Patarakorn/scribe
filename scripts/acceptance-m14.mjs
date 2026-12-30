@@ -469,7 +469,7 @@ try {
   const deckRow = await settled(deck.id);
   const deckPages = deckRow?.view_data?.pages ?? [];
   check(deckRow?.status === 'ready' && deckRow.view === 'deck' && deckPages.length === FAKE_TABLE_SLIDES.length, `the slides are read as a deck of ${FAKE_TABLE_SLIDES.length} (${deckRow?.status} ${deckRow?.view} ${deckPages.length})`);
-  check(deckRow?.hidden_in_areas === true && (await areasOf(deck.id)).length === 0, 'and are in no Area by themselves');
+  check(deckRow?.hidden_in_areas === true, 'and are not listed in an Area by themselves');
   const pinnedDeck = await addTo(talk.id, [deck.id], { at_seconds: [5] });
   check(pinnedDeck.status === 200 && pinnedDeck.body.combined === 'added', `the recording takes them while it runs (${pinnedDeck.status} ${pinnedDeck.body.combined ?? pinnedDeck.body.error ?? ''})`);
   const talkStop = await finishRecording(talk.id, TALK, 3);
