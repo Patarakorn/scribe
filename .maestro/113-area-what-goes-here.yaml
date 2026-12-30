@@ -9,6 +9,8 @@ tags:
     id: tab-areas
 
 # The Area menu has a line for what the Area holds (M13). What the person writes there is kept.
+# (Travel is used because no other flow on this account files a save there: the line is still
+# empty when this flow types into it, and the grocery list below is the only one in the Area.)
 - longPressOn:
     id: area-travel
 - assertVisible:

@@ -27,6 +27,12 @@ tags:
     id: tab-areas
 - tapOn:
     id: area-fun
+# Flows 09 and 45 leave a grocery list in Fun too, each with its reminder already added. The new
+# one is the first row (newest first), and it is this flow's only once it has been read: until
+# then its row says "Reading…" and the first row with the title would be an older save.
+- extendedWaitUntil:
+    notVisible: 'Reading…'
+    timeout: 30000
 - extendedWaitUntil:
     visible: 'Hot pot night groceries.*'
     timeout: 20000

@@ -6,46 +6,49 @@ tags:
 ---
 - runFlow: common/sign-in.yaml
 
-# A PDF saved with a note that says nothing about where it goes: Scribe files it in School, as it would alone.
+# A PDF saved with a note that says where it goes: Scribe files it in Building.
+# (Building and Sports are used because no other flow leaves this PDF there: flow 09 leaves one in
+# School and flow 110 one in Career, and a row with the same title could be opened by mistake.)
 - tapOn:
     id: capture-button
 - tapOn:
     id: e2e-pdf
 - tapOn:
     id: compose-context
-- inputText: 'Slides from the lecture.'
+- inputText: 'For the building group.'
 - tapOn:
     id: compose-save
 - extendedWaitUntil:
     visible:
       id: review-title
-      text: 'Saved to .*School'
+      text: 'Saved to .*Building'
     timeout: 10000
 - tapOn:
     id: review-done
 - tapOn:
     id: tab-areas
 - tapOn:
-    id: area-school
+    id: area-building
 - extendedWaitUntil:
     visible: 'Lecture 14: Agent harnesses.*'
     timeout: 20000
 - tapOn: 'Lecture 14: Agent harnesses.*'
 - extendedWaitUntil:
-    visible: 'Your context: Slides from the lecture.'
+    visible: 'Your context: For the building group.'
     timeout: 20000
 
 # The note is changed on the save's page (M13): the save is written again around it, and because
-# Scribe filed it and the note now says where it belongs, it moves there.
+# Scribe filed it and the note now says it belongs somewhere else, it moves there.
+# (The stand-in model goes by the first Area, in the order of the grid, that the note names.)
 - tapOn:
     id: context-card
 - tapOn:
     id: context-input
-- inputText: ' Keep with the building notes.'
+- inputText: ' Move it to my sports folder.'
 - tapOn:
     id: context-save
 - extendedWaitUntil:
-    visible: 'With your note in mind: Slides from the lecture. Keep with the building notes.'
+    visible: 'With your note in mind: For the building group. Move it to my sports folder.'
     timeout: 30000
 - scrollUntilVisible:
     element:
@@ -55,14 +58,14 @@ tags:
     speed: 80
 - extendedWaitUntil:
     visible:
-      id: member-building
+      id: member-sports
     timeout: 15000
 - assertNotVisible:
-    id: member-school
+    id: member-building
 - tapOn:
     id: save-back
 - tapOn:
     id: area-back
 - tapOn:
-    id: area-building
+    id: area-sports
 - assertVisible: 'Lecture 14: Agent harnesses.*'

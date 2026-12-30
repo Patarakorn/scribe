@@ -40,6 +40,7 @@ tags:
     id: review-done
 
 # The save is in Career, written with the note in hand, and the note is on its page.
+# (No other flow that runs before this one leaves this PDF in Career, so the row is this flow's.)
 - tapOn:
     id: tab-areas
 - tapOn:
