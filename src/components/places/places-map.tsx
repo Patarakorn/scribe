@@ -15,7 +15,7 @@ import { haptic } from '@/lib/haptics';
 import type { AreaRow, ItemRow } from '@/lib/library-logic';
 import { focusCamera, type Camera } from '@/lib/map-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
-import { NO_AREA_EMOJI, pinEmojis, tappedPin } from '@/lib/pin-logic';
+import { NO_AREA_EMOJI, onChosenBalloon, pinEmojis, tappedPin } from '@/lib/pin-logic';
 import { toggleSavedPlaceReminder, usePlaceReminder } from '@/lib/places';
 import { canZoomOut, clusterCamera, clusterPins, nearCamera, placesCamera, saveHeading, spanAt, zoomOutCamera, type At, type PlacePin, type PlacesSheet as SheetModel } from '@/lib/places-logic';
 import { useOpenSave } from '@/lib/routes';
@@ -220,7 +220,10 @@ export function PlacesMap({ testID, sheet, saves, areas, links, areaId = null, l
           onAnnotationClick={(event) => {
             if (event.id) tapped(event.id);
           }}
-          onMapClick={() => choose(null)}
+          // A tap on the chosen place's balloon, above its small marker, is reported as a tap on the map.
+          onMapClick={(event) => {
+            if (!onChosenBalloon(event.coordinates, chosen, { longitudeDelta: span, width: size.width })) choose(null);
+          }}
           onCameraMove={(event) => {
             const { latitude, longitude } = event.coordinates;
             if (typeof latitude === 'number' && typeof longitude === 'number') view.current = { coordinates: { latitude, longitude }, zoom: event.zoom };

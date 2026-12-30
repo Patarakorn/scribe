@@ -103,6 +103,25 @@ export function tappedPin(event: MarkerReport, chosen: { id: string; lat: number
   return sameSpot ? null : event.id;
 }
 
+/** Maps' balloon for a chosen marker, in points: how far it reaches each side of the place's point, and how high above it. */
+const BALLOON = { halfWidth: 34, height: 86, below: 6 };
+
+/**
+ * Whether a tap the map reports as a tap on the map landed on the chosen place's balloon. Maps
+ * counts only the small marker under the balloon as the marker (seen on the Mac, M11 V18): a tap
+ * on the rest of the balloon arrives as a tap on the map, and would close the card of the place
+ * the person has just chosen. `span` is what the map shows across its width.
+ */
+export function onChosenBalloon(at: MarkerReport['coordinates'], chosen: { lat: number; lng: number } | null, span: { longitudeDelta: number; width: number }): boolean {
+  if (!chosen || typeof at?.latitude !== 'number' || typeof at.longitude !== 'number') return false;
+  const perDegree = span.width / span.longitudeDelta;
+  if (!Number.isFinite(perDegree) || perDegree <= 0) return false;
+  const right = (at.longitude - chosen.lng) * perDegree;
+  // A degree of latitude is taller on the map than a degree of longitude is wide, by 1 / cos(latitude).
+  const up = ((at.latitude - chosen.lat) * perDegree) / Math.max(0.01, Math.cos((chosen.lat * Math.PI) / 180));
+  return Math.abs(right) <= BALLOON.halfWidth && up >= -BALLOON.below && up <= BALLOON.height;
+}
+
 export type MapSelects = {
   selectMarker: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
   selectAnnotation: (id?: string, options?: { zoom?: number; moveCamera?: boolean }) => void;
