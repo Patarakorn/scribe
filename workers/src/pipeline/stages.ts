@@ -22,6 +22,7 @@ import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/share
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
 import { readSlides } from './deck';
+import { loadKnownPlaces, storePlaces } from './places';
 import { chapterLong, loadNotes, LONG_TRANSCRIPT_CHARS, type Note, readRecording, recordingView, searchLines } from './recording';
 import { type LinkPending, type LinkStep, type PipelineDeps, PermanentError, type Row, type Usage } from './types';
 
@@ -292,6 +293,11 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const slides = !options.again && item.type === 'document' && item.original_mime === 'application/pdf' && item.original_path ? await readSlides(deps, item.original_path) : null;
     const deckPages = oldDeck?.page_count ?? slides?.count ?? null;
 
+    // The places the person already has, so the model can say a place in this save is one of them (M11).
+    const mine = { item_id: job.item_id, user_id: job.user_id };
+    const filed = await deps.db.select<{ area_id: string }>('item_areas', mine, { columns: 'area_id' });
+    const places = await loadKnownPlaces(deps.db, mine, filed.length > 0 ? filed.map((link) => link.area_id) : (item.triage?.areas ?? []).flatMap((area) => (area.area_id ? [area.area_id] : [])));
+
     const answer = await deps.ai.understand({
       type: item.type,
       rawText: long ? long.digest : rawText,
@@ -309,13 +315,14 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       width: item.original_width,
       height: item.original_height,
       ...(deckPages ? { deckPages } : {}),
+      ...(places.length > 0 ? { places } : {}),
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
     // A rewrite never loses the picture the article already opened with.
     const saved = isImageType(item.type) && item.original_path ? { path: item.original_path, focus: item.type === 'screenshot' ? 'top' : 'center' } : null;
     const kept = (options.again || guide) && item.article?.hero?.path ? { path: item.article.hero.path, focus: item.article.hero.focus ?? null } : null;
     const hero = saved ?? kept;
-    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed, deckPages });
+    const result = normalizeUnderstand(answer.raw, { type: item.type, areas, goals, turns, hero, timed, deckPages, places });
     if (!result) throw new Error('understand answer was not usable');
     // What the person and the deck stages already put into the view is kept: a drawn deck keeps
     // its pages and notes, and a recipe keeps the ingredients that were ticked.
@@ -353,7 +360,6 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       ...(options.original ? { text_edited: false } : {}),
     });
 
-    const mine = { item_id: job.item_id, user_id: job.user_id };
     const existing = await deps.db.select<{ user_edited: boolean }>('actionables', mine, { columns: 'user_edited' });
     if (!existing.some((row) => row.user_edited)) {
       await deps.db.remove('actionables', mine);
@@ -361,15 +367,8 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     }
     // Where a place is was found out on the phone (PRD section 12). A place that is still named
     // the same keeps that, so writing the article again does not send every pin back to "pending".
-    const located = new Map(
-      (await deps.db.select<{ name: string; lat: number | null; lng: number | null; geocode_status: string | null }>('places', mine, { columns: 'name,lat,lng,geocode_status' }))
-        .filter((place) => place.geocode_status && place.geocode_status !== 'pending')
-        .map((place) => [place.name.trim().toLowerCase(), { lat: place.lat, lng: place.lng, geocode_status: place.geocode_status }]),
-    );
-    await deps.db.remove('places', mine);
-    // Every row carries the same columns (rows sent together must), so a place nobody has found yet says so.
-    const waiting = { lat: null, lng: null, geocode_status: 'pending' };
-    await deps.db.insert('places', result.places.map((entry, ord) => ({ ...mine, ord, ...entry, ...(located.get(entry.name.trim().toLowerCase()) ?? waiting) })));
+    // A place the model says the person already has joins it, and places they edited stay theirs (M11).
+    await storePlaces(deps.db, mine, result.places);
     await deps.db.insert('item_goals', result.goal_ids.map((goal_id) => ({ ...mine, goal_id })), { onConflict: 'item_id,goal_id' });
 
     // One suggestion per save. If triage already made one, or the person dealt with it, leave it.

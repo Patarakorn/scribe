@@ -180,6 +180,8 @@ sv('tokyo3', 'travel', 'reel', 'Nov 30', 'Where Ebisu eats after midnight', 'Thr
   places: [
     ['Torikichi', 'Ebisu, east side', 'Twelve seats around the grill. Last order at 1:30.', null, 35.6492, 139.7155, '0:12'],
     ['Hinotori', 'Ebisu, south exit', 'Chicken skin skewers and a short sake list.', null, 35.6432, 139.7068, '0:24'],
+    // The same counter as in "Six counters worth the wait in Tokyo": one real place from two saves (M11).
+    ['Yakitori Sumi', 'Ebisu', 'The third counter. Open until two, and the tsukune goes early.', null, 35.6467, 139.7101, '0:36'],
   ],
 });
 sv('tokyo4', 'travel', 'reel', 'Oct 27', 'Old-school coffee shops for slow mornings', 'Thick toast, siphon coffee, no laptops.', {
@@ -827,7 +829,9 @@ for (const save of SAVES) {
   for (const [ord, entry] of (save.todos ?? []).entries()) actionables.push({ id: uuid(`todo:${save.key}:${ord}`), item_id: id, user_id: userId, ord, ...entry });
   if (save.remind) reminders.push({ id: uuid(`reminder:${save.key}`), user_id: userId, source_item_id: id, status: 'suggested', created_via: 'suggestion', ...save.remind });
   for (const [ord, [name, neighborhood, note, address = null, lat = null, lng = null, clock = null, status = null]] of (save.places ?? []).entries()) {
-    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, city: save.city ?? null, lat, lng, t_seconds: clock ? seconds(clock) : null, geocode_status: status ?? (lat === null ? 'pending' : 'found') });
+    // The same name in the same city is the same real place, in whichever save it is (M11): the rows share a merge_id.
+    const merge_id = demoUuid(account, `place:${(save.city ?? save.key).toLowerCase()}:${name.toLowerCase()}`);
+    places.push({ item_id: id, user_id: userId, ord, name, neighborhood, address, note, city: save.city ?? null, lat, lng, t_seconds: clock ? seconds(clock) : null, geocode_status: status ?? (lat === null ? 'pending' : 'found'), merge_id });
   }
 }
 

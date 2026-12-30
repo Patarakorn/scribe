@@ -1,0 +1,96 @@
+appId: com.percemato.scribe
+name: 93-place-in-two-saves
+tags:
+  - areas
+  - saves
+---
+# The lane's library is shared with the flows before and after this one (docs/verify/m11.md).
+# Reads: the places of Travel in the order the list has them (fourteen, as flow 76 counts them),
+# and the two reels that name Yakitori Sumi. A flow before this one that adds, removes or
+# rewrites a save with places in Travel changes the count and the rows.
+# Leaves: nothing. It only looks.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: segment-map
+- assertVisible:
+    id: area-map
+
+# Yakitori Sumi is named in two reels. It is one place (M11): fourteen places, not fifteen.
+- assertVisible:
+    id: places-sheet-header
+    text: 'Travel places, 14 places'
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+# One row, under the newer reel, read by its name: rows carry an emoji and no number.
+- assertVisible:
+    id: place-row-3
+    text: 'Yakitori Sumi, Ebisu'
+# The older reel's group lists only its other two places.
+- scrollUntilVisible:
+    element: 'Where Ebisu eats after midnight'
+    direction: DOWN
+    speed: 80
+- assertVisible:
+    id: place-row-11
+    text: 'Torikichi, Ebisu, east side'
+- assertVisible:
+    id: place-row-12
+    text: 'Hinotori, Ebisu, south exit'
+
+# Its card names both saves, the one it is listed under first, and each opens its save.
+- scrollUntilVisible:
+    element:
+      id: place-row-3
+    direction: UP
+    speed: 80
+- tapOn:
+    id: place-row-3
+- assertVisible:
+    id: place-card-name
+    text: 'Yakitori Sumi'
+- assertVisible:
+    id: place-card-save
+    text: 'Six counters worth the wait in Tokyo'
+- assertVisible:
+    id: place-card-save-2
+    text: 'Where Ebisu eats after midnight'
+- tapOn:
+    id: place-card-save-2
+- assertVisible:
+    id: headline
+- assertVisible: 'Where Ebisu eats after midnight'
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: area-map
+
+# On a save's own map, the card names the other save that has the same place.
+- tapOn:
+    id: place-card-save
+- assertVisible:
+    id: map-view
+- assertVisible:
+    id: places-sheet-header
+    text: 'Places, 6 places'
+- swipe:
+    from:
+      id: places-sheet-header
+    direction: UP
+- tapOn:
+    id: place-row-3
+- assertVisible:
+    id: place-card-name
+    text: 'Yakitori Sumi'
+- assertVisible:
+    id: place-card-save
+    text: 'Where Ebisu eats after midnight'
+- tapOn:
+    id: place-card-close
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: area-map

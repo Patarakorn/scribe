@@ -1,77 +1,31 @@
-// Draws the numbered map pins (PRD 7.6) as pictures: `swift scripts/build-pins.swift`.
-// The map draws each pin from a picture 50 pt square, so every number is drawn four ways: solid
-// (found) or hollow (approximate), and at its usual size or larger when it is the chosen pin.
-// The Area map and Places (PRD 7.9) also draw a bubble with a count where pins would overlap:
-// one picture for each count from 2 to 99, and one that says "99+".
-// Colors are the design's accent, ink and background; change them here and in the tokens together.
+// Draws the bubbles the maps show where pins would overlap (PRD 7.9): `swift scripts/build-pins.swift`.
+// One picture for each count from 2 to 99, and one that says "99+", each 50 pt square.
+// A single place is no longer a picture (M11): it is a native marker with its Area's emoji, built in
+// `src/components/places/pins.tsx`, so the numbered pins this script used to draw are gone.
+// Colors are the design's accent and ink; change them here and in the tokens together.
 import AppKit
 
 let side = 50.0, scale = 3.0, count = 99
 let accent = NSColor(srgbRed: 0x9d / 255.0, green: 0xa8 / 255.0, blue: 0xf5 / 255.0, alpha: 1)
 let ink = NSColor(srgbRed: 0x11 / 255.0, green: 0x14 / 255.0, blue: 0x28 / 255.0, alpha: 1)
-let ground = NSColor(srgbRed: 0x0e / 255.0, green: 0x0c / 255.0, blue: 0x0a / 255.0, alpha: 1)
 let out = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "assets/images/pins")
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-func draw(_ number: Int, hollow: Bool, chosen: Bool) -> Data {
-  let pixels = Int(side * scale)
-  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-  rep.size = NSSize(width: side, height: side)
-  NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-  let grow = chosen ? 1.35 : 1.0
-  let circle = 30.0 * grow, ring = 2.5 * grow
-  let frame = NSRect(x: (side - circle) / 2, y: (side - circle) / 2, width: circle, height: circle)
-
-  // The soft shadow under the pin, then the pin itself.
-  let shadow = NSShadow()
-  shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-  shadow.shadowOffset = NSSize(width: 0, height: -3)
-  shadow.shadowBlurRadius = 6
-  NSGraphicsContext.saveGraphicsState()
-  shadow.set()
-  (hollow ? ground : accent).setFill()
-  NSBezierPath(ovalIn: hollow ? frame : frame.insetBy(dx: -ring, dy: -ring)).fill()
-  NSGraphicsContext.restoreGraphicsState()
-
-  if hollow {
-    ground.setFill()
-    NSBezierPath(ovalIn: frame).fill()
-    accent.setStroke()
-    let line = NSBezierPath(ovalIn: frame.insetBy(dx: ring / 2, dy: ring / 2))
-    line.lineWidth = ring
-    line.stroke()
-  } else {
-    ground.setFill()
-    NSBezierPath(ovalIn: frame.insetBy(dx: -ring, dy: -ring)).fill()
-    accent.setFill()
-    NSBezierPath(ovalIn: frame).fill()
-  }
-
-  let font = NSFont.monospacedDigitSystemFont(ofSize: 14 * grow, weight: .bold)
-  let words = NSAttributedString(string: String(number), attributes: [.font: font, .foregroundColor: hollow ? accent : ink])
-  let size = words.size()
-  words.draw(at: NSPoint(x: (side - size.width) / 2, y: (side - size.height) / 2 + 0.5))
-  NSGraphicsContext.restoreGraphicsState()
-  return rep.representation(using: .png, properties: [:])!
-}
-
 // The map draws every picture 50 pt square, so a bubble cannot be the board's 46 pt with a 9 pt
-// halo. It keeps the board's look at the size that fits: larger than a pin, with the halo that
-// says "more than one place here". There is no room left for a shadow.
+// halo. It keeps the board's look at the size that fits, with the halo that says "more than one
+// place here". There is no room left for a shadow. The dark ring between the circle and the halo
+// was taken out in M11: the halo now starts at the circle's edge and reaches as far as it did.
 func drawBubble(_ label: String) -> Data {
   let pixels = Int(side * scale)
   let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   rep.size = NSSize(width: side, height: side)
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-  let circle = 36.0, ring = 2.5, halo = 4.5
+  let circle = 36.0, halo = 7.0
   let frame = NSRect(x: (side - circle) / 2, y: (side - circle) / 2, width: circle, height: circle)
 
   accent.withAlphaComponent(0.3).setFill()
-  NSBezierPath(ovalIn: frame.insetBy(dx: -ring - halo, dy: -ring - halo)).fill()
-  ground.setFill()
-  NSBezierPath(ovalIn: frame.insetBy(dx: -ring, dy: -ring)).fill()
+  NSBezierPath(ovalIn: frame.insetBy(dx: -halo, dy: -halo)).fill()
   accent.setFill()
   NSBezierPath(ovalIn: frame).fill()
 
@@ -84,15 +38,7 @@ func drawBubble(_ label: String) -> Data {
   return rep.representation(using: .png, properties: [:])!
 }
 
-var lines = ["// GENERATED by scripts/build-pins.swift. Do not edit by hand.", "", "type PinPictures = { solid: number; hollow: number; solidChosen: number; hollowChosen: number };", "", "/** The pictures for pin 1, 2, 3… A map with more places than this draws the rest as plain numbered squares. */", "export const PIN_PICTURES: readonly PinPictures[] = ["]
-for number in 1...count {
-  for (name, hollow, chosen) in [("solid", false, false), ("hollow", true, false), ("solid-chosen", false, true), ("hollow-chosen", true, true)] {
-    try draw(number, hollow: hollow, chosen: chosen).write(to: out.appendingPathComponent("\(name)-\(number).png"))
-  }
-  lines.append("  { solid: require('@/assets/images/pins/solid-\(number).png'), hollow: require('@/assets/images/pins/hollow-\(number).png'), solidChosen: require('@/assets/images/pins/solid-chosen-\(number).png'), hollowChosen: require('@/assets/images/pins/hollow-chosen-\(number).png') },")
-}
-lines.append("];")
-lines.append("")
+var lines = ["// GENERATED by scripts/build-pins.swift. Do not edit by hand.", ""]
 lines.append("/** The bubbles drawn where pins would overlap, by how many places they stand for: the first is for 2. */")
 lines.append("export const CLUSTER_PICTURES: readonly number[] = [")
 for number in 2...count {
@@ -106,8 +52,7 @@ try drawBubble("\(count)+").write(to: out.appendingPathComponent("cluster-more.p
 lines.append("export const CLUSTER_PICTURE_MORE: number = require('@/assets/images/pins/cluster-more.png');")
 lines.append("")
 try lines.joined(separator: "\n").write(to: URL(fileURLWithPath: "src/components/save/views/pin-pictures.ts"), atomically: true, encoding: .utf8)
-print("Drew \(count * 4) pins and \(count) bubbles into \(out.path)")
-// Afterwards the pictures are made smaller (2 to 4 KB each) with ImageMagick. The pins:
-//   for f in assets/images/pins/{solid,hollow}-*.png; do magick "$f" -strip -define png:compression-level=9 PNG8:"$f"; done
-// The bubbles keep their see-through halo, which PNG8 would cut away:
+print("Drew \(count) bubbles into \(out.path)")
+// Afterwards the pictures are made smaller (2 to 4 KB each) with ImageMagick. They keep their
+// see-through halo, which PNG8 would cut away:
 //   for f in assets/images/pins/cluster-*.png; do magick "$f" -strip -dither None -colors 128 -define png:compression-level=9 "$f"; done

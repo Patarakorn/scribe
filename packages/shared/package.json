@@ -16,6 +16,7 @@
     "./items": "./src/items.ts",
     "./links": "./src/links.ts",
     "./memory": "./src/memory.ts",
+    "./places": "./src/places.ts",
     "./relate": "./src/relate.ts",
     "./recording": "./src/recording.ts",
     "./fake-links": "./src/fake-links.ts",

@@ -2,6 +2,7 @@
 // and a clock. The deployed function gets the real ones; tests and local runs swap them.
 import type { ItemType } from '@scribe/shared/items';
 import type { Link, ResolvedLink } from '@scribe/shared/links';
+import type { KnownPlace } from '@scribe/shared/places';
 import type { GoalMatchInput, PromptGoal, RelateInput } from '@scribe/shared/prompts';
 import type { AreaRef } from '@scribe/shared/triage';
 
@@ -77,6 +78,8 @@ export type UnderstandCall = {
   linkedChats?: readonly { title: string | null; text: string; date?: string | null }[];
   /** A PDF whose pages are slides: how many a deck would show. */
   deckPages?: number | null;
+  /** The places the person already has, in the order the model is shown them (p1, p2). */
+  places?: readonly KnownPlace[];
 };
 
 /** One batch of a deck's slides: the words the file holds on each and its picture, as a JPEG. */

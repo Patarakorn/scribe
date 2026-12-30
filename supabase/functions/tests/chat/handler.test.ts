@@ -470,6 +470,24 @@ Deno.test('chat: with nothing saved within reach, the model gets the closest pla
   assert(answer.cards.some((card) => card.kind === 'save' && card.item_id === TOKYO1));
 });
 
+Deno.test('chat: a place the person removed from the map is not on a save’s places card (M11)', async () => {
+  const b = backend();
+  b.tables.places.find((place) => place.name === 'Sushi Nami')!.removed_at = '2026-12-29T10:00:00Z';
+  const answer = await read(await handleChat(post(ask('where should I eat in Tokyo')), b.deps));
+  const places = answer.cards.find((card) => card.kind === 'places')!;
+  assertEquals(places.meta, '5 places');
+  assertFalse(JSON.stringify(places.rows).includes('Sushi Nami'));
+});
+
+Deno.test('chat: a removed place is not named as the closest one either (M11)', async () => {
+  const b = backend({ steps: [{ calls: [{ tool: 'nearby_places', input: { query: null } }] }, { text: 'Nothing you saved is near you.' }] });
+  b.tables.places.find((place) => place.name === 'Sushi Nami')!.removed_at = '2026-12-29T10:00:00Z';
+  await read(await handleChat(post(ask('which of my saved places is closest to me', { location: CAMBRIDGE, location_wanted: true })), b.deps));
+  const told = b.modelCalls[1].prompt;
+  assertStringIncludes(told, '"nearest"');
+  assertFalse(told.includes('Sushi Nami'), 'a removed place is not offered');
+});
+
 Deno.test('chat: the closest places beyond reach stay inside the context chips', async () => {
   const b = backend({ steps: [{ calls: [{ tool: 'nearby_places', input: {} }] }, { text: 'Nothing here.' }] });
   await read(await handleChat(post(ask('closest place to me', { location: CAMBRIDGE, chips: [{ kind: 'area', id: FUN, label: '🎈 Fun' }] })), b.deps));
