@@ -6,12 +6,12 @@ import {
   HANDOVER_CHECKS_MS,
   HANDOVER_LIMIT,
   HANDOVER_MAX_AGE_MS,
+  handoversToTake,
   handoverVerdict,
   parseCaptureLink,
   parseHandover,
   quickAction,
   QUICK_REQUEST_TTL_MS,
-  requestFromMode,
   routeForCaptureLink,
   type Handover,
   type QuickState,
@@ -66,14 +66,6 @@ describe('the capture link', () => {
   it('starts the app on Ask, and leaves a running app on the screen it is showing', () => {
     expect(routeForCaptureLink(true)).toBe('/');
     expect(routeForCaptureLink(false)).toBeNull();
-  });
-
-  it('reads the mode of the route the same way', () => {
-    expect(requestFromMode('note')).toEqual({ mode: 'note' });
-    expect(requestFromMode('Record')).toEqual({ mode: 'record' });
-    expect(requestFromMode(['camera', 'note'])).toEqual({ mode: 'camera' });
-    expect(requestFromMode(undefined)).toEqual({ mode: null });
-    expect(requestFromMode('nonsense')).toEqual({ mode: null });
   });
 });
 
@@ -248,6 +240,9 @@ describe('a picture handed over by “Save to Scribe”', () => {
     expect(inputs).toHaveLength(HANDOVER_LIMIT);
     // The newest five are left for the next time.
     expect(inputs[0]!.uri).toContain(String(HANDOVER_LIMIT + 4).padStart(8, '0'));
+    // The same choice decides which files leave the shared folder.
+    expect(handoversToTake(many).map((entry) => entry.uri)).toEqual(inputs.map((input) => input.uri));
+    expect(handoversToTake([])).toEqual([]);
   });
 
   it('is looked for at once when Scribe comes forward, and a few times after, since the picture can land a moment later', () => {
