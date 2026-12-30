@@ -6,7 +6,7 @@ import { fakeTranscript } from '@scribe/shared/fake-ai';
 import { MAX_GUIDE_PAGES } from '@scribe/shared/mixed';
 import { describe, expect, it } from 'vitest';
 
-import { addHeld, addRequest, attachAdd } from '@/lib/adds-logic';
+import { addHeld, addRequest, attachAdd, refusedAttachMessage } from '@/lib/adds-logic';
 import {
   ATTACH_CAMERA,
   ATTACH_FULL,
@@ -119,5 +119,16 @@ describe('the request an attachment becomes', () => {
     const voice = { id: id(8), into: id(5), itemIds: [id(1)], capturedAt: AT };
     expect(addHeld(voice, [{ id: id(1), sync: { started: true } }])).toBe(true);
     expect(addHeld(voice, [])).toBe(false);
+  });
+});
+
+describe('an attachment the recording did not take', () => {
+  it('is said once, with where it is now', () => {
+    expect(refusedAttachMessage(1)).toEqual({ text: 'Couldn’t attach that', sub: 'It is its own save' });
+    expect(refusedAttachMessage(3)).toEqual({ text: 'Couldn’t attach those', sub: 'Each is its own save' });
+  });
+
+  it('says nothing when nothing of it reached Scribe', () => {
+    expect(refusedAttachMessage(0)).toBeNull();
   });
 });
