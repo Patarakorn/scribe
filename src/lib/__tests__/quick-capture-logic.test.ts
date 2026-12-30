@@ -82,7 +82,7 @@ describe('a link that was not acted on at once', () => {
   });
 });
 
-const idle: QuickState = { signedIn: true, sheetOpen: false, step: 'home', composeOpen: false, formOpen: false, sheetAbove: false, recording: false, handovers: 0 };
+const idle: QuickState = { signedIn: true, sheetOpen: false, step: 'home', composeOpen: false, formOpen: false, sheetAbove: false, recording: false, adding: false, handovers: 0 };
 
 describe('what a capture link opens', () => {
   it('opens the capture sheet on its sources when it names no mode', () => {
@@ -279,5 +279,61 @@ describe('a picture handed over by “Save to Scribe”', () => {
     expect(HANDOVER_CHECKS_MS.length).toBeGreaterThanOrEqual(3);
     expect([...HANDOVER_CHECKS_MS]).toEqual([...HANDOVER_CHECKS_MS].sort((a, b) => a - b));
     expect(HANDOVER_CHECKS_MS.at(-1)).toBeLessThanOrEqual(5000);
+  });
+});
+
+// M14, merged into this branch: "Add to this save" opens the same capture sheet, on its sources,
+// with what is picked or typed there added to a save. A link or a handed-over picture must never
+// arrive into that sheet and be added without anyone choosing it.
+describe('a capture link while something is being added to a save (M14)', () => {
+  const addingSheet = { ...idle, sheetOpen: true, step: 'home' as const, adding: true };
+
+  it('does nothing while the sheet is open to add to a save, as inside a step', () => {
+    for (const mode of [null, 'note', 'camera', 'record', 'voice'] as const) {
+      expect(quickAction({ mode }, addingSheet), String(mode)).toEqual({ kind: 'none' });
+      // A recording running in the pill is not brought up over it either.
+      expect(quickAction({ mode }, { ...addingSheet, recording: true }), `${mode} recording`).toEqual({ kind: 'none' });
+    }
+  });
+
+  it('keeps a handed-over picture waiting: it would be added to the save, with nobody having chosen it', () => {
+    const waiting = { ...addingSheet, handovers: 2 };
+    expect(holdsHandover(waiting)).toBe(true);
+    for (const mode of [null, 'note', 'camera'] as const) expect(quickAction({ mode }, waiting), String(mode)).toEqual({ kind: 'none' });
+    // The same sheet not adding takes it.
+    expect(quickAction({ mode: null }, { ...waiting, adding: false })).toEqual({ kind: 'compose' });
+  });
+
+  it('waits through every step of adding: the compose sheet with Add, a note, a voice note, the camera', () => {
+    const waiting = { ...idle, adding: true, handovers: 1 };
+    expect(holdsHandover({ ...waiting, composeOpen: true })).toBe(true);
+    for (const step of ['note', 'voice', 'record', 'camera'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
+    // Adding is over (the sheet closed, or what was picked was added): the picture is taken then.
+    expect(holdsHandover({ ...waiting, adding: false })).toBe(false);
+  });
+
+  it('counts adding as under way even in the moment the capture sheet hands over to the compose sheet', () => {
+    // Choosing photos to add closes the capture sheet and opens compose: between the two, only `adding` says so.
+    expect(holdsHandover({ ...idle, adding: true, handovers: 1 })).toBe(true);
+    expect(quickAction({ mode: 'camera' }, { ...idle, adding: true })).toEqual({ kind: 'none' });
+  });
+});
+
+// M14's Attach: things added to a recording while it runs, from the recorder's own row.
+describe('a capture link while something is being attached to a recording (M14)', () => {
+  const recorder = { ...idle, sheetOpen: true, step: 'record' as const, recording: true };
+
+  it('does nothing while the recorder is up, its Attach row open or a picker over it', () => {
+    // The Photos and Files pickers are drawn by iOS over the recorder: the sheet is still on its step.
+    for (const mode of [null, 'note', 'camera', 'record', 'voice'] as const) {
+      expect(quickAction({ mode }, recorder), String(mode)).toEqual({ kind: 'none' });
+      expect(quickAction({ mode }, { ...recorder, handovers: 1 }), `${mode} with a picture`).toEqual({ kind: 'none' });
+    }
+  });
+
+  it('does nothing while the camera is open to attach a photo, and the picture waits', () => {
+    const camera = { ...recorder, step: 'camera' as const };
+    for (const mode of [null, 'note', 'camera', 'record'] as const) expect(quickAction({ mode }, camera), String(mode)).toEqual({ kind: 'none' });
+    expect(holdsHandover({ ...camera, handovers: 1 })).toBe(true);
   });
 });
