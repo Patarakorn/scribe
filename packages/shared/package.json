@@ -16,6 +16,7 @@
     "./chunk": "./src/chunk.ts",
     "./dates": "./src/dates.ts",
     "./items": "./src/items.ts",
+    "./jpeg": "./src/jpeg.ts",
     "./links": "./src/links.ts",
     "./memory": "./src/memory.ts",
     "./places": "./src/places.ts",

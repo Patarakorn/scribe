@@ -17,6 +17,7 @@ import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate, shortDate } from '@scribe/shared/dates';
 import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
+import { startsLikeJpeg } from '@scribe/shared/jpeg';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
 import { normalizeNewArea, type AreaRef, type ProposedArea } from '@scribe/shared/triage';
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
@@ -33,6 +34,8 @@ export type Job = { job_id: string; item_id: string; user_id: string };
 export const SETTLE_AFTER_SECONDS = 15;
 export const FAILED = 'Something went wrong while reading this.';
 export const LINK_UNREADABLE = 'Couldn’t read this link.';
+/** A file from the share card that is not the JPEG it was saved as. */
+export const NOT_A_PICTURE = 'This isn’t a picture Scribe can read.';
 /** Ends the text kept for a link while its reader is still working: what is there is only part of it. */
 export const READING_MARK = '\n\n[[reading]]';
 const LINK_READER = 'link-reader';
@@ -78,6 +81,8 @@ type Item = {
   /** A recording whose audio the sweeper has deleted. */
   audio_deleted_at: string | null;
   thumb_path: string | null;
+  /** The phone whose share card made this save with its capture token (M15). Null when the app made it. */
+  card_device_id?: string | null;
   /** A page of a guide (M7, M13): not shown in its Areas as a save, and so not filed or painted for by itself. */
   hidden_in_areas: boolean | null;
   /** The context note changed after Scribe filed the save: the next read files it again by the note (M13). */
@@ -88,7 +93,7 @@ type Item = {
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,text_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,note_changed,triage,captured_at,created_at,card_device_id';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -233,6 +238,10 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
       if (/failed with 40[04]$/.test((error as Error).message)) throw new PermanentError('The file didn’t finish uploading. Save it again.');
       throw error;
     }
+    // A picture from the share card (M15) was put at an address the server signed, without a
+    // session, and Storage checked only what it was declared as. Whatever does not begin as a
+    // JPEG does is not read by a model: it fails here, as what it is.
+    if (item.card_device_id && !startsLikeJpeg(bytes)) throw new PermanentError(NOT_A_PICTURE);
     const pdf = item.original_mime === 'application/pdf';
     // A PDF of slides is counted here too: the stand-in model reads the words the file holds.
     const slides = pdf ? await readSlides(deps, bytes) : null;

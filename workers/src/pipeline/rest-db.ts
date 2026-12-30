@@ -11,6 +11,7 @@ function query(filter: Filter): URLSearchParams {
   const params = new URLSearchParams();
   for (const [column, value] of Object.entries(filter)) {
     if (value === null) params.set(column, 'is.null');
+    else if (typeof value === 'object' && !Array.isArray(value) && 'not' in value) params.set(column, 'not.is.null');
     else if (typeof value === 'object' && !Array.isArray(value)) params.set(column, `lt.${(value as { lt: string }).lt}`);
     else if (typeof value === 'object') params.set(column, `in.(${(value as readonly string[]).map((entry) => `"${entry.replace(/"/g, '')}"`).join(',')})`);
     else params.set(column, `eq.${value}`);
