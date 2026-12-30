@@ -183,5 +183,23 @@ export const reminderFields = (payload: ReminderPayload) => ({
   flagged: payload.flagged,
 });
 
+/**
+ * What became of Add on a suggestion. The write names the row, and a suggestion can be taken back
+ * while its card or its sheet is open (M13: the save was moved, or read with a new note, and the
+ * reminder did not fit). `gone`: no row was there to change, so nothing was added.
+ */
+export type AcceptOutcome = 'added' | 'gone' | 'failed';
+
+export function acceptOutcome(sent: { error: unknown; data: readonly unknown[] | null }): AcceptOutcome {
+  if (sent.error) return 'failed';
+  return (sent.data?.length ?? 0) > 0 ? 'added' : 'gone';
+}
+
+/** Said when Add was pressed on a suggestion that is no longer there. */
+export const SUGGESTION_GONE = 'That reminder no longer fits where this save is.';
+
+/** What the person is told when Add did not add. One that is gone cannot be tried again. */
+export const acceptFailure = (gone: boolean): string => (gone ? SUGGESTION_GONE : 'Couldn’t add the reminder. Try again.');
+
 /** What Add writes onto the suggestion: the sheet's fields, and the status that makes it a reminder. */
 export const suggestionWrite = (payload: ReminderPayload) => ({ ...reminderFields(payload), status: 'open' as const, snoozed_until: null });

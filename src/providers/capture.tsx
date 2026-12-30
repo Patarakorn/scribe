@@ -16,6 +16,7 @@ import { discardCapture } from '@/lib/files';
 import { haptic } from '@/lib/haptics';
 import { prepareDocument, prepareImage } from '@/lib/image';
 import { dismissKeyboard } from '@/lib/keyboard';
+import { acceptFailure } from '@/lib/reminder-sheet-logic';
 import {
   acceptSuggestion,
   changeLibrary,
@@ -133,6 +134,8 @@ type CaptureApi = {
   addReviewReminder: () => void;
   /** The suggestion was changed in the reminder sheet and added from there. */
   setReviewReminder: (reminder: CaptureReminder) => void;
+  /** Add from the sheet found the suggestion taken back (M13): the card stops showing it as added, or at all. */
+  dropReviewReminder: (reminderId: string) => void;
   setReviewNote: (note: string) => void;
   finishReview: () => void;
   undoReview: () => void;
@@ -656,13 +659,15 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       if (outcome === 'added') return;
       // Moved before it was read, and the reminder did not fit where it went (M13): it is not there to add.
       if (outcome === 'gone') setReview((current) => (current ? suggestionGone(current, reminderId) : current));
-      toastRef.current.show({ text: outcome === 'gone' ? 'That reminder no longer fits where this save is.' : 'Couldn’t add the reminder. Try again.' });
+      toastRef.current.show({ text: acceptFailure(outcome === 'gone') });
     });
   };
 
   const setReviewReminder: CaptureApi['setReviewReminder'] = (reminder) => {
     if (review) setReview(holdReview(reminderEdited(review, reminder)));
   };
+
+  const dropReviewReminder: CaptureApi['dropReviewReminder'] = (reminderId) => setReview((current) => (current ? suggestionGone(current, reminderId) : current));
 
   const undoSaves = (itemIds: string[], message: string) => {
     if (!userId) return;
@@ -756,6 +761,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     pressReviewChip,
     addReviewReminder,
     setReviewReminder,
+    dropReviewReminder,
     setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
     finishReview: () => {
       if (review) closeReview(review, true);

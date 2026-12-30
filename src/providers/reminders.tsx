@@ -9,7 +9,7 @@ import { haptic } from '@/lib/haptics';
 import { itemAreaIds } from '@/lib/library-logic';
 import { useProfile } from '@/lib/profile';
 import type { ParsedReminder } from '@/lib/reminder-parse';
-import { editSheet, newSheet, suggestionSheet, toPayload, type SheetState } from '@/lib/reminder-sheet-logic';
+import { acceptFailure, editSheet, newSheet, suggestionSheet, toPayload, type SheetState } from '@/lib/reminder-sheet-logic';
 import {
   acceptSuggestion,
   completeReminder,
@@ -86,7 +86,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id;
   const toast = useToast();
-  const { library, review, holdReviewCard, setReviewReminder } = useCapture();
+  const { library, review, holdReviewCard, setReviewReminder, dropReviewReminder } = useCapture();
   const query = useReminders(userId);
   useRemindersRealtime(userId);
   const { today, now } = useClock();
@@ -229,7 +229,9 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         const onCard = review?.reminder?.id === id;
         if (onCard) setReviewReminder({ id, title: payload.title, due_date: payload.due_date, due_time: payload.due_time });
         void updateReminder(userId, id, payload, { accept: true }).then((result) => {
-          if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
+          // Taken back while the sheet was open (M13): the card must not go on saying "Added".
+          if (result.gone && onCard) dropReviewReminder(id);
+          if (!result.ok) return failed(acceptFailure(result.gone === true));
           if (!onCard) toast.show({ text: addedToast(payload.due_date, payload.due_time, today), actions: [undoAction(result), viewAction(toastView(payload.due_date, today))], durationMs: ADDED_TOAST_MS });
           offerAlerts(payload.due_date);
         });
@@ -267,7 +269,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       const row = rows.find((entry) => entry.id === card.id);
       haptic('reminderCreated');
       void acceptSuggestion(userId, card.id).then((result) => {
-        if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
+        if (!result.ok) return failed(acceptFailure(result.gone === true));
         toast.show({ text: card.toast, actions: [undoAction(result), viewAction(toastView(row?.due_date ?? null, today))], durationMs: ADDED_TOAST_MS });
         offerAlerts(row?.due_date ?? null);
       });
@@ -281,7 +283,8 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       haptic('reminderCreated');
       void Promise.all(cards.map((card) => acceptSuggestion(userId, card.id))).then((results) => {
         const added = results.filter((result) => result.ok);
-        if (added.length === 0) return failed('Couldn’t add the reminders. Try again.');
+        // Every one of them taken back meanwhile (M13) is nothing to try again.
+        if (added.length === 0) return results.every((result) => result.gone) ? undefined : failed('Couldn’t add the reminders. Try again.');
         const undo = {
           label: 'Undo',
           onPress: () => {
