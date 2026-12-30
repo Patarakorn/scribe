@@ -36,6 +36,10 @@ tags:
 
 # The Shortcut's last step is a capture link. Inside a step it opens nothing, picture or not.
 - openLink: 'scribe://capture?mode=camera'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Half a thought'
 - assertNotVisible:
     id: compose-sheet

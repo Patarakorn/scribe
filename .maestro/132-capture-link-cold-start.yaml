@@ -12,6 +12,10 @@ tags:
 # Scribe is closed. The link starts it on Ask, signed in as before, with the note ready.
 - stopApp
 - openLink: 'scribe://capture?mode=note'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - extendedWaitUntil:
     visible: 'Write a note'
     timeout: 20000
@@ -40,6 +44,10 @@ tags:
     id: sign-out
 - assertVisible: 'Scribe is invitation only.'
 - openLink: 'scribe://capture?mode=note'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Scribe is invitation only.'
 - assertNotVisible: 'Write a note'
 - assertNotVisible:
@@ -48,6 +56,10 @@ tags:
 # The same when the link starts Scribe signed out.
 - stopApp
 - openLink: 'scribe://capture?mode=record'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - extendedWaitUntil:
     visible: 'Scribe is invitation only.'
     timeout: 20000

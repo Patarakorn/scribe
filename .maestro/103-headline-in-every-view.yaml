@@ -58,6 +58,12 @@ tags:
 # The event card is headed by the save's own title, and it is changed the same way.
 - tapOn:
     id: save-${ID_ITEM_CONCERT}
+# Flow 70 leaves the concert opening as an article, the last of its four tabs: the row starts far
+# along, with Event past its left edge, so it is dragged back first, as a person would.
+- swipe:
+    from:
+      id: view-tabs
+    direction: RIGHT
 - tapOn:
     id: view-tab-event
 - assertVisible:

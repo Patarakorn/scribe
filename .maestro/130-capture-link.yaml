@@ -13,12 +13,20 @@ tags:
 - tapOn:
     id: tab-areas
 - openLink: 'scribe://capture'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible:
     id: capture-sheet
 - assertVisible: 'AI chat'
 - assertNotVisible: 'Write a note'
 # A second link while the sheet is on its sources changes nothing.
 - openLink: 'scribe://capture'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'AI chat'
 - swipe:
     start: 50%, 75%
@@ -33,6 +41,10 @@ tags:
 
 # mode=note goes straight to the note, ready to type, and it saves like any note.
 - openLink: 'scribe://capture?mode=note'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Write a note'
 - tapOn:
     id: note-input
@@ -50,11 +62,19 @@ tags:
 
 # A mode Scribe does not know opens the plain sheet.
 - openLink: 'scribe://capture?mode=widget'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'AI chat'
 - assertNotVisible: 'Write a note'
 
 # With the sheet on its sources, a link that names one goes on to it.
 - openLink: 'scribe://capture?mode=note'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Write a note'
 
 # Inside a step, a link changes nothing: what is being typed stays.
@@ -62,6 +82,10 @@ tags:
     id: note-input
 - inputText: 'Half written'
 - openLink: 'scribe://capture?mode=camera'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Half written'
 - assertNotVisible: 'To capture what’s in front of you.'
 - assertNotVisible:

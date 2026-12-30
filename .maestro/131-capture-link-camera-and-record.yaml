@@ -13,6 +13,10 @@ tags:
 
 # Camera: the link goes through the same question a tap on the tile does.
 - openLink: 'scribe://capture?mode=camera'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'To capture what’s in front of you.'
 - tapOn: 'Continue'
 - tapOn:
@@ -32,6 +36,10 @@ tags:
 
 # Asked once: the next link opens the camera itself.
 - openLink: 'scribe://capture?mode=camera'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible:
     id: shutter
 - assertNotVisible: 'To capture what’s in front of you.'
@@ -46,6 +54,10 @@ tags:
 
 # Record: the recorder starts.
 - openLink: 'scribe://capture?mode=record'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible:
     id: recorder
 - assertVisible:
@@ -62,12 +74,20 @@ tags:
 
 # While it runs, a record or voice link shows the same recording. It never starts a second one.
 - openLink: 'scribe://capture?mode=record'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible:
     id: recorder
 - assertVisible: 'Opened by a link'
 - tapOn:
     id: recorder-minimize
 - openLink: 'scribe://capture?mode=voice'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible:
     id: recorder
 - assertVisible: 'Opened by a link'
@@ -76,6 +96,10 @@ tags:
 
 # A note can still be written while it runs, as from the + button.
 - openLink: 'scribe://capture?mode=note'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
 - assertVisible: 'Write a note'
 - tapOn:
     id: sheet-back
