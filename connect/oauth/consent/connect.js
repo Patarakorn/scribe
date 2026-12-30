@@ -146,19 +146,20 @@ function start() {
         if (!decided.ok) return stop(decided.reason);
         await leave(decided.url);
       });
-    el('consent-returns').hidden = false;
     el('consent-returns').textContent = WORDS.returnsTo(model.returnsTo);
     el('consent-account').textContent = WORDS.signedInAs(model.email);
     if (model.kind === 'refuse') {
-      // The app asked Auth for more than reading. There is nothing to allow: the one button
-      // sends the person back to the app with a refusal.
+      // The app asked Auth for more than reading. There is nothing to allow and nothing to
+      // choose: the one button sends the person back to the app with a refusal.
       el('consent-asks').textContent = WORDS.tooMuch(model.appName, model.asked);
+      el('consent-returns').hidden = true;
       el('consent-stays').hidden = true;
       allow.hidden = true;
       allow.onclick = null;
       deny.textContent = WORDS.back;
     } else {
       el('consent-asks').textContent = WORDS.asks(model.appName);
+      el('consent-returns').hidden = false;
       el('consent-stays').hidden = false;
       allow.hidden = false;
       allow.textContent = WORDS.allow;
