@@ -1,15 +1,61 @@
 -- M13: what an Area holds. areas.summary is the rolling description Scribe keeps and the person
 -- may rewrite; areas.summary_edited says the person did, so Scribe leaves it alone. Both are the
 -- owner's: a second person can neither read nor write them.
+--
+-- And a save is a page of at most one guide: item_relations.in_guide marks the rows that list a
+-- guide's pages, a unique index allows one such row a save, and only the server can set it.
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(19);
+select plan(29);
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data)
 values
   ('00000000-0000-4000-8000-00000000013a', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'm13a@scribe.test', '{}'),
   ('00000000-0000-4000-8000-00000000013b', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'm13b@scribe.test', '{}');
+
+-- Two photos, an older save, and two guides. Rows of item_relations are written with the server key.
+insert into public.items (id, user_id, type, status, title, captured_at) values
+  ('00000000-0000-4000-8000-0000000013e1', '00000000-0000-4000-8000-00000000013a', 'screenshot', 'ready', 'M13 photo one', now()),
+  ('00000000-0000-4000-8000-0000000013e2', '00000000-0000-4000-8000-00000000013a', 'screenshot', 'ready', 'M13 photo two', now()),
+  ('00000000-0000-4000-8000-0000000013e3', '00000000-0000-4000-8000-00000000013a', 'note', 'ready', 'M13 older save', now()),
+  ('00000000-0000-4000-8000-0000000013e8', '00000000-0000-4000-8000-00000000013a', 'document', 'ready', 'M13 guide one', now()),
+  ('00000000-0000-4000-8000-0000000013e9', '00000000-0000-4000-8000-00000000013a', 'document', 'ready', 'M13 guide two', now());
+
+-- ---------------------------------------------------------------- one guide a save
+select col_type_is('public', 'item_relations', 'in_guide', 'boolean', 'item_relations.in_guide is a flag');
+select col_not_null('public', 'item_relations', 'in_guide', 'item_relations.in_guide is always set');
+select col_default_is('public', 'item_relations', 'in_guide', 'false', 'a row is an offer or a link unless the server says it lists a guide''s page');
+select index_is_unique('public', 'item_relations', 'item_relations_one_guide_idx', 'one row a save may list it as a guide''s page');
+select is(
+  has_column_privilege('authenticated', 'public.item_relations', 'in_guide', 'update') or has_column_privilege('authenticated', 'public.item_relations', 'in_guide', 'insert'),
+  false,
+  'a signed-in person can never set it');
+
+select lives_ok(
+  $$ insert into public.item_relations (user_id, parent_item_id, child_item_id, kind, status, in_guide) values
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e8', '00000000-0000-4000-8000-0000000013e1', 'combined', 'accepted', true),
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e8', '00000000-0000-4000-8000-0000000013e2', 'combined', 'accepted', true) $$,
+  'a guide lists its two pages');
+select throws_ok(
+  $$ insert into public.item_relations (user_id, parent_item_id, child_item_id, kind, status, in_guide) values
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e9', '00000000-0000-4000-8000-0000000013e3', 'combined', 'accepted', true),
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e9', '00000000-0000-4000-8000-0000000013e2', 'combined', 'accepted', true) $$,
+  '23505', null, 'a second guide cannot list a save the first one has');
+select is(
+  (select count(*)::int from public.item_relations where parent_item_id = '00000000-0000-4000-8000-0000000013e9'),
+  0,
+  'and nothing of that request is kept: not the save that was free either');
+select lives_ok(
+  $$ insert into public.item_relations (user_id, parent_item_id, child_item_id, kind, status, reason) values
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e1', '00000000-0000-4000-8000-0000000013e2', 'combined', 'accepted', 'Same topic'),
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e3', '00000000-0000-4000-8000-0000000013e2', 'combined', 'proposed', 'Same topic') $$,
+  'an offer between saves, accepted or not, is not a guide''s row and stands beside it');
+delete from public.item_relations where parent_item_id = '00000000-0000-4000-8000-0000000013e8';
+select lives_ok(
+  $$ insert into public.item_relations (user_id, parent_item_id, child_item_id, kind, status, in_guide) values
+       ('00000000-0000-4000-8000-00000000013a', '00000000-0000-4000-8000-0000000013e9', '00000000-0000-4000-8000-0000000013e2', 'combined', 'accepted', true) $$,
+  'once the first guide is undone, its page can join another');
 
 -- ---------------------------------------------------------------- shape
 select col_type_is('public', 'areas', 'summary', 'text', 'areas.summary is text');

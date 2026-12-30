@@ -221,6 +221,12 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       const ignore = (request.headers.get('prefer') ?? '').includes('resolution=ignore-duplicates');
       const keys = url.searchParams.get('on_conflict')?.split(',') ?? KEYS[name] ?? [];
       const inserted: Row[] = [];
+      // One save is a page of at most one guide (the unique index on in_guide). The whole request fails, as one statement does.
+      if (name === 'item_relations') {
+        const pages = rows.filter((row) => row.in_guide === true);
+        const twice = pages.some((row) => [...table, ...pages].some((other) => other !== row && other.in_guide === true && other.child_item_id === row.child_item_id && other.parent_item_id !== row.parent_item_id));
+        if (twice) return Response.json({ code: '23505', message: 'duplicate key value violates unique constraint "item_relations_one_guide_idx"' }, { status: 409 });
+      }
       for (const row of rows) {
         if (caller.role === 'user' && row.user_id !== caller.id) return Response.json({ message: 'row-level security' }, { status: 403 });
         const clash = keys.length > 0 && table.some((existing) => keys.every((key) => existing[key] === row[key]));

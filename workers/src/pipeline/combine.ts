@@ -24,7 +24,7 @@ import type { Article } from '@scribe/shared/understand';
 
 import { areaSummaries } from './area-summary';
 import type { Runner } from './run';
-import { embed, type Job, loadItem, settle, understand } from './stages';
+import { embed, fileShown, type Job, loadItem, settle, understand } from './stages';
 import type { PipelineDeps } from './types';
 
 export type CombineResult = { item_id: string; status: 'ready' | 'failed' | 'skipped' };
@@ -77,6 +77,15 @@ async function giveContext(job: Job, deps: PipelineDeps, ids: readonly string[])
   }
 }
 
+/**
+ * Saves that left the guide are in Areas again. A page is not filed while it is one (see `settle`),
+ * so one that never was is filed now: where the guide is, or else by what triage made of it.
+ */
+async function fileAgain(job: Job, deps: PipelineDeps, ids: readonly string[]): Promise<void> {
+  const where = await deps.db.select<{ area_id: string }>('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id' });
+  for (const id of ids) await fileShown({ ...job, item_id: id }, deps, where.map((link) => link.area_id));
+}
+
 /** How many of the guide's sources the pipeline is still reading. */
 async function pending(job: Job, deps: PipelineDeps): Promise<number> {
   return (await loadSources(job, deps, await sourceIds(job, deps))).filter((source) => !settledStatus(source.status)).length;
@@ -97,6 +106,7 @@ async function gather(job: Job, deps: PipelineDeps, again: boolean): Promise<{ s
     await deps.db.remove('item_relations', { user_id: job.user_id, parent_item_id: job.item_id, kind: 'combined', child_item_id: left });
     await deps.db.update('items', { id: left, user_id: job.user_id }, { hidden_in_areas: false });
     if (!again) await giveContext(job, deps, left);
+    await fileAgain(job, deps, left);
   }
   const fresh = sources.filter((source) => source.hidden_in_areas !== true).length;
   if (sources.length < MIN_SOURCES) return { sources: sources.length, fresh };
@@ -147,6 +157,7 @@ export async function runCombine(job: Job, getDeps: () => Promise<PipelineDeps>,
         await deps.db.update('items', { id: ids, ...owner }, { hidden_in_areas: false });
         await deps.db.update('item_relations', { ...owner, kind: 'combined', status: 'accepted', parent_item_id: ids, child_item_id: ids }, { status: 'proposed' });
         await giveContext(job, deps, ids);
+        await fileAgain(job, deps, ids);
       }
       await deps.db.remove('item_relations', { ...owner, parent_item_id: job.item_id });
       await deps.db.update('job_log', { id: job.job_id }, { status: 'failed', error: detail.slice(0, 500), finished_at: deps.now() });

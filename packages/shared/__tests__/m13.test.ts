@@ -65,6 +65,16 @@ describe('the capture contract', () => {
   });
 });
 
+describe('photos that will not become one after all', () => {
+  it('apart names the photos and the context they shared', () => {
+    expect(CaptureRequest.safeParse({ action: 'apart', item_ids: [id(1), id(2)], note: 'friction log' }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'apart', item_ids: [id(1)] }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'apart', item_ids: [] }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'apart', item_ids: [id(1), id(1)] }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'apart', item_ids: [id(1)], note: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 1) }).success).toBe(false);
+  });
+});
+
 describe('Areas named after the medium', () => {
   it('the three Scribe made and Perce deleted are refused', () => {
     for (const name of ['App Screenshots', 'Voice Notes', 'Recordings']) expect(isMediumAreaName(name), name).toBe(true);

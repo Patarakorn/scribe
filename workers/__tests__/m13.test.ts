@@ -7,6 +7,7 @@ import { createFakeResolver } from '../src/links/media-resolver';
 import { createFakeAi } from '../src/pipeline/ai-fake';
 import { areaSummaries } from '../src/pipeline/area-summary';
 import { COMBINE_WAIT_ROUNDS, COMBINE_WAIT_SECONDS, runCombine } from '../src/pipeline/combine';
+import { firstCovers } from '../src/pipeline/cover';
 import { runRewrite } from '../src/pipeline/rewrite';
 import { runPipeline } from '../src/pipeline/run';
 import type { Ai, PipelineDeps, Row } from '../src/pipeline/types';
@@ -364,6 +365,84 @@ describe('photos saved together', () => {
     const t = together({}, { understand: async (input) => ({ ...(await fake.understand(input)), raw: { ...((await fake.understand(input)).raw as object), reminder: { title: 'Fix the composer', due_date: null, due_time: null } } }) });
     await runCombine(job(GUIDE), async () => t.deps);
     expect(t.store.table('reminders').map((entry) => [entry.source_item_id, entry.title, entry.status])).toEqual([[GUIDE, 'Fix the composer', 'suggested']]);
+  });
+});
+
+// Review round 1: a page is not a save in an Area, so it is not filed, moved or painted for by itself.
+describe('a photo that is a page of a save to come', () => {
+  const ingest = [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }];
+  const runner = { step: <T>(_name: string, run: () => Promise<T>) => run(), wait: async () => undefined };
+  const unread = (over: Row = {}) => shot(ITEM, { status: 'queued', title: null, raw_text: null, ...over });
+
+  it('is not filed by itself when triage was unsure: no Area is made for it, and it waits for the save it belongs to', async () => {
+    const t = setup({ items: [unread({ hidden_in_areas: true })], item_areas: [], job_log: ingest });
+    expect(await runPipeline(job(), async () => t.deps, runner)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect(t.areasOf(ITEM)).toEqual([]);
+    expect(t.store.table('areas').map((entry) => entry.name)).toEqual(['School', 'Fun', 'App Notes']);
+    // The same photo as a save of its own is filed, as before.
+    const own = setup({ items: [unread()], item_areas: [], job_log: ingest });
+    await runPipeline(job(), async () => own.deps, runner);
+    expect(own.areasOf(ITEM)).toEqual([FUN.id]);
+  });
+
+  it('is not moved out of an Area Scribe made, and that Area is not removed', async () => {
+    const made = area(7, 'Hot Pot', '🍲', { created_by: 'ai' });
+    const seed = (hidden: boolean) => ({ areas: [SCHOOL, FUN, APP, made], items: [unread({ hidden_in_areas: hidden })], item_areas: [filed(ITEM, made.id)], job_log: ingest });
+    const t = setup(seed(true));
+    await runPipeline(job(), async () => t.deps, runner);
+    expect(t.areasOf(ITEM)).toEqual([made.id]);
+    expect(t.store.table('areas').find((entry) => entry.id === made.id)!.deleted_at).toBeNull();
+    // A save of its own in the same place is moved to the Area the full read finds, as before.
+    const own = setup(seed(false));
+    await runPipeline(job(), async () => own.deps, runner);
+    expect(own.areasOf(ITEM)).toEqual([FUN.id]);
+  });
+
+  it('paints no cover for the Area it sits in', async () => {
+    const bare = { cover_path: null, cover_status: 'none', cover_style: 'painting', cover_alternates: [], cover_focus: null, cover_job_id: null };
+    const seed = (hidden: boolean) => ({ areas: [SCHOOL, { ...FUN, ...bare }, APP], items: [shot(ITEM, { hidden_in_areas: hidden })], usage_daily: [] });
+    const t = setup(seed(true));
+    expect(await firstCovers(job(), t.deps)).toEqual({ painted: 0 });
+    expect(t.store.table('areas').find((entry) => entry.id === FUN.id)).toMatchObject({ cover_path: null, cover_status: 'none' });
+    expect(t.store.table('job_log').filter((entry) => entry.stage === 'cover')).toEqual([]);
+    // The same save shown in the Area gets it its first cover.
+    const own = setup(seed(false));
+    expect(await firstCovers(job(), own.deps)).toEqual({ painted: 1 });
+  });
+});
+
+describe('photos that are saves of their own again', () => {
+  const triage = { kind: 'screenshot', areas: [{ area_id: SCHOOL.id, confidence: 0.4 }], new_area: null, reminder: null };
+
+  it('are filed where the save they were part of was, when they were filed nowhere themselves', async () => {
+    // Two photos, one of which cannot be read: the guide is given up, and the photos come back.
+    const t = together({
+      items: [page(ONE, { triage }), page(TWO, { status: 'failed', raw_text: null, captured_at: '2026-12-29T15:00:00.002Z' }), guideRow()],
+      item_areas: [filed(GUIDE, APP.id, 'user')],
+    });
+    expect(await runCombine(job(GUIDE), async () => t.deps)).toEqual({ item_id: GUIDE, status: 'failed' });
+    expect(t.row(ONE).hidden_in_areas).toBe(false);
+    expect(t.areasOf(ONE)).toEqual([APP.id]);
+    // One that failed is not filed by Scribe: it shows where failed saves show, to be tried again.
+    expect(t.areasOf(TWO)).toEqual([]);
+  });
+
+  it('or by what triage made of them, and in the last resort in Unsorted, never nowhere', async () => {
+    const guessed = together({ items: [page(ONE, { triage }), page(TWO, { status: 'failed', raw_text: null }), guideRow()], item_areas: [] });
+    await runCombine(job(GUIDE), async () => guessed.deps);
+    expect(guessed.areasOf(ONE)).toEqual([SCHOOL.id]);
+
+    const lost = together({ items: [page(ONE), page(TWO, { status: 'failed', raw_text: null }), guideRow()], item_areas: [] });
+    await runCombine(job(GUIDE), async () => lost.deps);
+    const unsorted = lost.store.table('areas').find((entry) => entry.name === 'Unsorted');
+    expect(unsorted).toMatchObject({ user_id: USER, created_by: 'ai' });
+    expect(lost.areasOf(ONE)).toEqual([unsorted!.id]);
+  });
+
+  it('keep the Areas they had', async () => {
+    const t = together({ items: [page(ONE), page(TWO, { status: 'failed', raw_text: null }), guideRow()], item_areas: [filed(ONE, FUN.id), filed(GUIDE, APP.id)] });
+    await runCombine(job(GUIDE), async () => t.deps);
+    expect(t.areasOf(ONE)).toEqual([FUN.id]);
   });
 });
 

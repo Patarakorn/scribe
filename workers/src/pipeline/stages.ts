@@ -67,13 +67,15 @@ type Item = {
   /** A recording whose audio the sweeper has deleted. */
   audio_deleted_at: string | null;
   thumb_path: string | null;
+  /** A page of a guide (M7, M13): not shown in its Areas as a save, and so not filed or painted for by itself. */
+  hidden_in_areas: boolean | null;
   triage: { areas?: { area_id?: string }[]; new_area?: unknown } | null;
   captured_at: string;
   created_at: string;
 };
 
 const ITEM_COLUMNS =
-  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,triage,captured_at,created_at';
+  'id,user_id,type,status,raw_text,context_note,title,title_edited,dek,article,source_line,view,view_data,original_path,original_mime,original_name,original_width,original_height,source_url,source_platform,source_author,duration_seconds,audio_deleted_at,thumb_path,hidden_in_areas,triage,captured_at,created_at';
 
 /** The save, if it still exists and belongs to the job's owner. A removed save is simply skipped. */
 export async function loadItem(job: Job, deps: PipelineDeps): Promise<Item | null> {
@@ -467,11 +469,14 @@ type AreaRow = AreaRef & { created_by?: string; sort?: number };
  *   * It sits alone in an Area Scribe created, and the full read found an existing Area that
  *     fits: move it there and remove the empty Area.
  *   * The person placed it: leave it.
+ *   * It is a page of a guide (photos saved as one, M13): leave it. The guide is the save that is
+ *     filed; a page filed by its picture alone would land somewhere else, or make an Area. If it
+ *     becomes a save of its own again it is filed then (`fileShown`).
  */
 export async function settle(job: Job, deps: PipelineDeps, understood: Understood, late: boolean): Promise<{ wait_seconds: number }> {
   const done = { wait_seconds: 0 };
   const item = await loadItem(job, deps);
-  if (!item) return done;
+  if (!item || item.hidden_in_areas === true) return done;
   const mine = { item_id: job.item_id, user_id: job.user_id };
   const links = await deps.db.select<{ area_id: string; assigned_by: string }>('item_areas', mine, { columns: 'area_id,assigned_by' });
 
@@ -500,7 +505,20 @@ export async function settle(job: Job, deps: PipelineDeps, understood: Understoo
   return done;
 }
 
-async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Understood): Promise<void> {
+/**
+ * A page that is a save of its own again (its guide was given up, or it was left out of it): if
+ * it was never filed, it is filed now. `prefer` is where the guide was. A page still being read
+ * is left to its own `settle`, which no longer finds it hidden; one that failed is not filed.
+ */
+export async function fileShown(job: Job, deps: PipelineDeps, prefer: readonly string[] = []): Promise<void> {
+  const item = await loadItem(job, deps);
+  if (!item || item.status !== 'ready' || item.hidden_in_areas === true) return;
+  const links = await deps.db.select('item_areas', { item_id: job.item_id, user_id: job.user_id }, { columns: 'area_id', limit: 1 });
+  if (links.length > 0) return;
+  await fileUnplaced(job, deps, item, { area_ids: [...prefer], new_area: null });
+}
+
+async function fileUnplaced(job: Job, deps: PipelineDeps, item: Item, understood: Pick<Understood, 'area_ids' | 'new_area'>): Promise<void> {
   const liveAreas = () => deps.db.select<AreaRow>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,sort' });
   let live = await liveAreas();
   let targets = understood.area_ids.filter((id) => live.some((area) => area.id === id));

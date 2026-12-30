@@ -286,6 +286,248 @@ Deno.test('combine into a guide: when it cannot be queued, the guide is as it wa
   assertEquals(item(b, GUIDE).rewriting, false);
 });
 
+// ------------------------------------------------------------------ review round 1: photos never stay hidden, one save is in one guide
+
+const THIRD = id(4);
+const guideRows = (b: ReturnType<typeof backend>, child: string) => b.tables.item_relations.filter((row) => row.child_item_id === child && row.in_guide === true);
+
+Deno.test('combine: a photo that could not be read is left out, and is a save of its own again with the context', async () => {
+  const b = batch();
+  b.tables.items.push(saved(THIRD, { status: 'failed', hidden_in_areas: true, import_batch_id: BATCH, context_note: 'The third one' }));
+  const body = await json(await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO, THIRD], note: NOTE }), b.deps));
+  assertEquals(body.combined, 'combining');
+  assertEquals(sources(b, GUIDE), [ONE, TWO]);
+  assertEquals([item(b, THIRD).hidden_in_areas, item(b, THIRD).context_note], [false, `${NOTE}\n\nThe third one`]);
+  // The pages stay as they are: hidden, with only their own note. The context is the guide's.
+  assertEquals([item(b, ONE).hidden_in_areas, item(b, ONE).context_note, item(b, TWO).context_note], [true, 'The composer should wrap', null]);
+});
+
+Deno.test('combine: when only one photo can be combined, every photo named is shown again, not only that one', async () => {
+  const b = batch();
+  Object.assign(item(b, TWO), { status: 'failed' });
+  const body = await json(await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps));
+  assertEquals([body.combined, body.id], ['single', ONE]);
+  assertEquals([item(b, ONE).hidden_in_areas, item(b, TWO).hidden_in_areas], [false, false]);
+  assertEquals([item(b, ONE).context_note, item(b, TWO).context_note], [`${NOTE}\n\nThe composer should wrap`, NOTE]);
+  // And when none can be: they are shown again all the same, and the answer says there is nothing to combine.
+  const none = batch();
+  Object.assign(item(none, ONE), { status: 'failed' });
+  Object.assign(item(none, TWO), { status: 'failed' });
+  assertEquals((await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), none.deps)).status, 404);
+  assertEquals([item(none, ONE).hidden_in_areas, item(none, TWO).hidden_in_areas], [false, false]);
+  assertEquals(item(none, TWO).context_note, NOTE);
+});
+
+Deno.test('combine: the one photo that arrived keeps one copy of the context however often the request is sent', async () => {
+  const b = batch();
+  b.tables.items = b.tables.items.filter((row) => row.id !== TWO);
+  const send = () => handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  const first = await json(await send());
+  const again = await json(await send());
+  await send();
+  assertEquals(again, first);
+  assertEquals(item(b, ONE).context_note, `${NOTE}\n\nThe composer should wrap`);
+});
+
+Deno.test('combine: the one photo that arrived was already read, so it is written again around the context, not changed underneath', async () => {
+  const b = batch();
+  b.tables.items = b.tables.items.filter((row) => row.id !== TWO);
+  Object.assign(item(b, ONE), { status: 'ready' });
+  const body = await json(await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps));
+  assertEquals(body.combined, 'single');
+  assertEquals([item(b, ONE).hidden_in_areas, item(b, ONE).rewriting, item(b, ONE).context_note], [false, true, `${NOTE}\n\nThe composer should wrap`]);
+  const jobs = b.tables.job_log.filter((row) => row.stage === 'rewrite');
+  assertEquals(jobs.map((row) => row.item_id), [ONE]);
+  assertEquals(messages(b), [{ v: 1, kind: 'rewrite', job_id: jobs[0].id, item_id: ONE, user_id: USER_A }]);
+  // Sent again: nothing more is queued.
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  assertEquals(b.tables.job_log.filter((row) => row.stage === 'rewrite').length, 1);
+});
+
+Deno.test('combine: the one save is filed by the person when any of its photos was', async () => {
+  const b = batch();
+  b.tables.item_areas = [filed(ONE, APP, 'user'), filed(TWO, APP)];
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === GUIDE), [filed(GUIDE, APP, 'user')]);
+  // Photos Scribe filed make a save Scribe filed, which a later note may move.
+  const own = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), own.deps);
+  assertEquals(own.tables.item_areas.filter((row) => row.item_id === GUIDE), [filed(GUIDE, APP, 'ai')]);
+});
+
+Deno.test('an accepted offer makes a guide the person filed when any of its saves was', async () => {
+  const b = withApp();
+  b.tables.items.push(saved(ONE), saved(TWO), saved(OLD));
+  b.tables.item_areas.push(filed(ONE, FUN, 'user'), filed(TWO, FUN), filed(OLD, SCHOOL));
+  b.tables.item_relations.push(
+    { id: 'offer-1', user_id: USER_A, parent_item_id: ONE, child_item_id: TWO, kind: 'combined', status: 'proposed', reason: 'Same topic' },
+    { id: 'offer-2', user_id: USER_A, parent_item_id: ONE, child_item_id: OLD, kind: 'combined', status: 'proposed', reason: 'Same topic' },
+  );
+  const body = await json(await handleCapture(post({ action: 'relation', op: 'accept', kind: 'combined', item_id: ONE }), b.deps));
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === body.guide_id).map((row) => [row.area_id, row.assigned_by]).sort(), [[FUN, 'user'], [SCHOOL, 'user']].sort());
+  // Its rows are marked as a guide's, so none of the three can be taken by another guide.
+  assertEquals([ONE, TWO, OLD].map((child) => guideRows(b, child).length), [1, 1, 1]);
+});
+
+Deno.test('combine: two requests at once never put one save in two guides', async () => {
+  const b = batch();
+  b.tables.items.push(saved(OLD, { status: 'queued', hidden_in_areas: true, captured_at: '2026-12-24T14:00:02.000Z' }));
+  b.tables.item_areas.push(filed(OLD, APP));
+  const OTHER_GUIDE = id(10);
+  const [first, second] = await Promise.all([
+    handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps),
+    handleCapture(post({ action: 'combine', id: OTHER_GUIDE, item_ids: [TWO, OLD], note: 'another context' }), b.deps),
+  ]);
+  assertEquals([first.status, second.status], [200, 200]);
+  assertEquals([ONE, TWO, OLD].map((child) => guideRows(b, child).length), [1, 1, 0]);
+  assertEquals(sources(b, GUIDE), [ONE, TWO]);
+  // The request that lost the save it shared has one photo left: that photo is a save of its own, and no second guide stays.
+  const lost = await json(second);
+  assertEquals([lost.combined, lost.id, lost.guide_id], ['single', OLD, null]);
+  assertEquals(b.tables.items.some((row) => row.id === OTHER_GUIDE), false);
+  assertEquals([item(b, OLD).hidden_in_areas, item(b, OLD).context_note], [false, 'another context']);
+  assertEquals(b.tables.item_areas.some((row) => row.item_id === OTHER_GUIDE), false);
+  assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine').map((row) => row.item_id), [GUIDE]);
+});
+
+Deno.test('combine: the same request sent twice at once makes one guide, and the second is told to ask again', async () => {
+  const b = batch();
+  const send = () => handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  const answers = await Promise.all([send(), send()]);
+  assertEquals(answers.map((response) => response.status).sort(), [200, 503]);
+  assertEquals(b.tables.items.filter((row) => row.id === GUIDE).length, 1);
+  assertEquals(sources(b, GUIDE), [ONE, TWO]);
+  assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine').length, 1);
+  // Asked again, it hears what the first one made.
+  const again = await json(await send());
+  assertEquals([again.combined, again.guide_id, again.duplicate], ['combining', GUIDE, true]);
+});
+
+Deno.test('combine into a save that is a page of a guide: what is added joins that guide', async () => {
+  const b = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  Object.assign(item(b, GUIDE), { status: 'ready' });
+  b.tables.items.push(saved(OLD, { type: 'photo' }));
+  const response = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD], into: ONE }), b.deps);
+  assertEquals(response.status, 200);
+  const body = await json(response);
+  assertEquals([body.combined, body.guide_id], ['added', GUIDE]);
+  assertEquals(sources(b, GUIDE), [ONE, TWO, OLD].sort());
+  assertEquals(b.tables.items.some((row) => row.id === id(10)), false, 'no second guide is made');
+});
+
+Deno.test('combine into a page of a guide that was removed is refused, and so is a save that could not be read', async () => {
+  const b = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  Object.assign(item(b, GUIDE), { status: 'ready', deleted_at: NOW.toISOString() });
+  b.tables.items.push(saved(OLD, { type: 'photo' }), saved(THIRD, { type: 'photo' }), saved(id(5), { status: 'failed' }));
+  const inside = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: ONE }), b.deps);
+  assertEquals([inside.status, (await json(inside)).error], [409, 'inside_a_guide']);
+  const failed = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [OLD, THIRD], into: id(5) }), b.deps);
+  assertEquals([failed.status, (await json(failed)).error], [409, 'not_readable']);
+  assertEquals(b.tables.items.some((row) => row.id === id(10)), false);
+  assertEquals(guideRows(b, OLD).length + guideRows(b, THIRD).length, 0);
+});
+
+Deno.test('combine: a guide is never a source of another guide', async () => {
+  const b = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  Object.assign(item(b, GUIDE), { status: 'ready' });
+  b.tables.items.push(saved(OLD, { type: 'photo' }), saved(THIRD, { type: 'photo' }));
+  const before = structuredClone(b.tables.item_relations);
+  const asSource = await handleCapture(post({ action: 'combine', id: id(10), item_ids: [GUIDE, OLD] }), b.deps);
+  assertEquals([asSource.status, (await json(asSource)).error], [409, 'guide_as_source']);
+  // Nor is a guide added to another guide.
+  await handleCapture(post({ action: 'combine', id: id(11), item_ids: [OLD, THIRD] }), b.deps);
+  Object.assign(item(b, id(11)), { status: 'ready' });
+  const intoGuide = await handleCapture(post({ action: 'combine', id: id(12), item_ids: [GUIDE], into: id(11) }), b.deps);
+  assertEquals([intoGuide.status, (await json(intoGuide)).error], [409, 'guide_as_source']);
+  assertEquals(b.tables.item_relations.filter((row) => row.parent_item_id === GUIDE), before);
+  assertEquals(b.tables.items.some((row) => row.id === id(10)), false);
+  assertEquals(sources(b, id(11)), [OLD, THIRD].sort());
+});
+
+Deno.test('combine into a guide: a save another guide took a moment ago is refused, and the guide is as it was', async () => {
+  const b = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  Object.assign(item(b, GUIDE), { status: 'ready' });
+  b.tables.items.push(saved(OLD, { type: 'photo' }), saved(THIRD, { type: 'photo' }), saved(id(5), { type: 'photo' }));
+  // Two requests at once: OLD is added to the guide, and OLD with two others is made into a new one.
+  const [added, made] = await Promise.all([
+    handleCapture(post({ action: 'combine', id: id(12), item_ids: [OLD], into: GUIDE }), b.deps),
+    handleCapture(post({ action: 'combine', id: id(11), item_ids: [OLD, THIRD, id(5)] }), b.deps),
+  ]);
+  assertEquals(guideRows(b, OLD).length, 1);
+  if (guideRows(b, OLD)[0].parent_item_id === GUIDE) {
+    // The guide got it: the new save is made of the other two.
+    assertEquals([added.status, made.status], [200, 200]);
+    assertEquals(sources(b, id(11)), [THIRD, id(5)].sort());
+  } else {
+    // The new save got it: the guide is told there is nothing to add, and is not left marked as being written.
+    assertEquals([added.status, (await json(added)).error, made.status], [409, 'nothing_to_combine', 200]);
+    assertEquals([sources(b, GUIDE), item(b, GUIDE).rewriting], [[ONE, TWO], false]);
+    assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine' && row.item_id === GUIDE).length, 1);
+  }
+});
+
+Deno.test('apart: photos the server would not combine are saves of their own again, each with the context', async () => {
+  const b = batch();
+  b.tables.items.push(saved(THIRD, { status: 'ready', hidden_in_areas: true, triage: { kind: 'screenshot', areas: [{ area_id: SCHOOL, confidence: 0.4 }], new_area: null, reminder: null } }));
+  const response = await handleCapture(post({ action: 'apart', item_ids: [ONE, TWO, THIRD, id(70)], note: NOTE }), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals((await json(response)).released.sort(), [ONE, TWO, THIRD].sort());
+  assertEquals([ONE, TWO, THIRD].map((itemId) => item(b, itemId).hidden_in_areas), [false, false, false]);
+  assertEquals([item(b, ONE).context_note, item(b, TWO).context_note, item(b, THIRD).context_note], [`${NOTE}\n\nThe composer should wrap`, NOTE, NOTE]);
+  // One that was read already is written again with the context, and one that was filed nowhere is filed now.
+  assertEquals(b.tables.job_log.filter((row) => row.stage === 'rewrite').map((row) => row.item_id), [THIRD]);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === THIRD), [filed(THIRD, SCHOOL, 'ai')]);
+  // Sent again it changes nothing.
+  const again = await json(await handleCapture(post({ action: 'apart', item_ids: [ONE, TWO, THIRD], note: NOTE }), b.deps));
+  assertEquals(again.released, []);
+  assertEquals(item(b, ONE).context_note, `${NOTE}\n\nThe composer should wrap`);
+  assertEquals(b.tables.job_log.filter((row) => row.stage === 'rewrite').length, 1);
+});
+
+Deno.test('apart: a photo with no home at all goes to Unsorted, never nowhere', async () => {
+  const b = withApp();
+  b.tables.items.push(saved(ONE, { hidden_in_areas: true, context_note: NOTE }));
+  await handleCapture(post({ action: 'apart', item_ids: [ONE], note: NOTE }), b.deps);
+  const unsorted = b.tables.areas.find((row) => row.name === 'Unsorted')!;
+  assertEquals([unsorted.user_id, unsorted.created_by], [USER_A, 'ai']);
+  assertEquals(b.tables.item_areas, [filed(ONE, String(unsorted.id), 'ai')]);
+  assertEquals(b.tables.job_log.length, 0, 'the note it already had is not a reason to write it again');
+});
+
+Deno.test('apart: pages of a guide, saves that were never hidden and another person’s saves are left alone', async () => {
+  const b = batch();
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  b.tables.items.push(saved(OLD, { context_note: 'mine' }), saved(id(60), { user_id: USER_B, hidden_in_areas: true }));
+  const body = await json(await handleCapture(post({ action: 'apart', item_ids: [ONE, TWO, OLD, id(60)], note: 'something else' }), b.deps));
+  assertEquals(body.released, []);
+  assertEquals([item(b, ONE).hidden_in_areas, item(b, ONE).context_note, item(b, OLD).context_note], [true, 'The composer should wrap', 'mine']);
+  assertEquals([item(b, id(60)).hidden_in_areas, item(b, id(60)).context_note], [true, null]);
+  assertEquals((await handleCapture(post({ action: 'apart', item_ids: [ONE] }, TOKEN_B), b.deps)).status, 200);
+  assertEquals(item(b, ONE).hidden_in_areas, true);
+  // Not something the share card may ask.
+  const b2 = batch();
+  b2.tables.devices.push({ id: 'device-a', user_id: USER_A, capture_token_hash: await sha256(CAPTURE_TOKEN) });
+  assertEquals((await handleCapture(share({ action: 'apart', item_ids: [ONE] }), b2.deps)).status, 403);
+});
+
+Deno.test('a guide undone gives its pages back as saves that are filed: one that never was goes where the guide was', async () => {
+  const b = batch();
+  b.tables.item_areas = [filed(ONE, APP)];
+  await handleCapture(post({ action: 'combine', id: GUIDE, item_ids: [ONE, TWO], note: NOTE }), b.deps);
+  Object.assign(item(b, GUIDE), { status: 'ready' });
+  Object.assign(item(b, ONE), { status: 'ready' });
+  Object.assign(item(b, TWO), { status: 'ready' });
+  // The person moved the guide to School meanwhile.
+  b.tables.item_areas = [filed(ONE, APP), filed(GUIDE, SCHOOL, 'user')];
+  await handleCapture(post({ action: 'relation', op: 'undo', kind: 'combined', item_id: GUIDE }), b.deps);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === ONE), [filed(ONE, APP)], 'a page that had an Area keeps it');
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === TWO), [filed(TWO, SCHOOL, 'ai')]);
+});
+
 // ------------------------------------------------------------------ moved: reminders follow the save
 
 const reminder = (rid: string, over: Record<string, unknown> = {}) => ({ id: rid, user_id: USER_A, title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', status: 'open', created_via: 'suggestion', source_item_id: ONE, deleted_at: null, ...over });

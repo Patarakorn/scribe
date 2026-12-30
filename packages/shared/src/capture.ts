@@ -180,6 +180,18 @@ const Combine = z
   });
 
 /**
+ * Photos saved as one that will not become one after all (M13): the server refused to combine
+ * them, so each is a save of its own again, shown in its Areas, with the context they shared
+ * above its own note. Only saves that are still hidden and inside no guide are touched, so
+ * sending it for photos that were combined after all, or twice, changes nothing.
+ */
+const Apart = z
+  .object({ action: z.literal('apart'), item_ids: z.array(z.uuid()).min(1).max(MAX_COMBINE_ITEMS), note: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional() })
+  .superRefine((value, context) => {
+    if (new Set(value.item_ids).size !== value.item_ids.length) context.addIssue({ code: 'custom', path: ['item_ids'], message: 'a save is named once' });
+  });
+
+/**
  * The person moved a save that was already filed (M13). `was_area_ids` is where it was: a
  * reminder added from the save that only had those Areas takes the save's new ones, and a
  * reminder still only suggested is dropped and made again.
@@ -221,12 +233,13 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved]);
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
 export type CaptureCombine = z.infer<typeof Combine>;
 export type CaptureMoved = z.infer<typeof Moved>;
+export type CaptureApart = z.infer<typeof Apart>;
 export type CaptureRequest = z.infer<typeof CaptureRequest>;
 export type CaptureRecordStart = z.infer<typeof RecordStart>;
 export type CaptureRecordSegment = z.infer<typeof RecordSegment>;
@@ -265,6 +278,8 @@ export type RelationResponse =
  * guide named in `into`. Shaped like a capture's answer, so the review card can show it.
  */
 export type CombineResponse = CaptureResponse & { combined: 'combining' | 'single' | 'added'; guide_id: string | null };
+/** The photos that are saves of their own again. One that was combined after all, or was never hidden, is not among them. */
+export type ApartResponse = { released: string[] };
 /** `suggestion`: what became of a reminder that was still only suggested. `followed`: how many added reminders took the save's new Areas. */
 export type MovedResponse = { id: string; followed: number; suggestion: 'none' | 'kept' | 'replaced' | 'dropped'; reminder: CaptureReminder | null };
 export type MemoryResponse = { id: string; emoji: string; text: string };
