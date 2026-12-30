@@ -13,7 +13,7 @@ import { SaveFooter } from '@/components/save/footer';
 import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
 import { saveKey } from '@/lib/library';
-import { fitCamera, focusCamera, lostPlaces, pinsOf, type Pin } from '@/lib/map-logic';
+import { fitCamera, focusCamera, lostPlaces, pinsOf, saveMapCoverTop, type Pin } from '@/lib/map-logic';
 import { placeEmoji, tappedPin } from '@/lib/pin-logic';
 import { locateItemPlaces } from '@/lib/place-resolver';
 import { usePlaces } from '@/lib/places';
@@ -95,7 +95,8 @@ export function MapView({ detail, onPlayAt }: { detail: SaveDetail; onPlayAt: (s
       .finally(() => setLocating(false));
   }, [waiting, item.id]);
 
-  const cover = { top: frame.top(116), bottom: 330 };
+  // The headline's chip sits under the bar (M12): the pins are fitted below it, not under it.
+  const cover = { top: frame.top(saveMapCoverTop(Boolean(item.title))), bottom: 330 };
   const size = { width: screen.width, height: screen.height };
   const fit = fitCamera(pins, size, cover);
   // The map starts on the pins it has. Pins that are found later bring the camera to them.

@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import { Glass } from '@/components/glass';
 import { Headline, useEditing } from '@/components/save/editing';
 import { useFrame } from '@/lib/frame';
+import { MAP_HEADLINE } from '@/lib/map-logic';
 
-const TEXT = { fontSize: 20, lineHeight: 24, letterSpacing: -0.2 } as const;
+const TEXT = { fontSize: 20, lineHeight: MAP_HEADLINE.lineHeight, letterSpacing: -0.2 } as const;
 
 /**
  * The save's headline on its map (M12): a glass chip under the bar, since a map has no page to
@@ -16,9 +17,9 @@ export function MapHeadline({ title }: { title: string | null }) {
   const typing = useEditing().headline !== null;
   if (!title && !typing) return null;
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', top: frame.top(106), left: 16, right: 16, alignItems: 'flex-start' }}>
-      <Glass radius={16} style={{ maxWidth: '100%', alignSelf: typing ? 'stretch' : 'flex-start', paddingVertical: 10, paddingHorizontal: 14 }}>
-        <Headline title={title} textStyle={TEXT} lines={2} testID="map-headline" />
+    <View pointerEvents="box-none" style={{ position: 'absolute', top: frame.top(MAP_HEADLINE.top), left: 16, right: 16, alignItems: 'flex-start' }}>
+      <Glass radius={16} style={{ maxWidth: '100%', alignSelf: typing ? 'stretch' : 'flex-start', paddingVertical: MAP_HEADLINE.padding, paddingHorizontal: 14 }}>
+        <Headline title={title} textStyle={TEXT} lines={MAP_HEADLINE.lines} testID="map-headline" />
       </Glass>
     </View>
   );

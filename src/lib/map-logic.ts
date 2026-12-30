@@ -71,6 +71,21 @@ type Size = { width: number; height: number };
 /** How much of the map is under something else: the glass bar at the top, the sheet or a card at the bottom. */
 type Cover = { top: number; bottom: number };
 
+/**
+ * The headline chip on a save's map (M12), on the design frame: where it starts under the bar,
+ * its padding above and below, and the two lines it shows at most.
+ */
+export const MAP_HEADLINE = { top: 106, padding: 10, lineHeight: 24, lines: 2 } as const;
+
+/**
+ * How far down a save's map is covered at the top, on the design frame: the glass bar, and the
+ * headline chip under it when the save has a headline. The chip is counted at its tallest, so a
+ * pin fitted under it is drawn clear of it (M11's markers are drawn above their spot).
+ */
+export function saveMapCoverTop(hasHeadline: boolean): number {
+  return hasHeadline ? MAP_HEADLINE.top + MAP_HEADLINE.padding * 2 + MAP_HEADLINE.lineHeight * MAP_HEADLINE.lines : 116;
+}
+
 const ONE_PIN_ZOOM = 15;
 const CLOSEST_ZOOM = 16;
 const PIN_ROOM = 44;

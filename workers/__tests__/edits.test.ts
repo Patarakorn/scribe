@@ -185,3 +185,62 @@ describe('the reindex job', () => {
     expect(down.store.table('job_log').find((row) => row.id === JOB)?.status).toBe('failed');
   });
 });
+
+// M11 and M12 together: a save's places and a save's words are each kept by their own mark
+// (places.user_edited or removed_at, items.text_edited), and neither mark answers for the other.
+describe('a save with both edited words and an edited place (M11 with M12)', () => {
+  const place = (over: Row = {}): Row => ({
+    id: 'p-1',
+    item_id: ITEM,
+    user_id: USER,
+    ord: 0,
+    merge_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    name: 'The noodle bar on the corner',
+    neighborhood: 'Ebisu',
+    city: 'Tokyo',
+    note: 'Scribe wrote this note.',
+    lat: 35.64,
+    lng: 139.71,
+    geocode_status: 'found',
+    user_edited: true,
+    removed_at: null,
+    created_at: '2026-12-24T15:00:00.000Z',
+    ...over,
+  });
+  const withPlace = async (stage: string, over: Row = {}, item: Row = {}) => {
+    const t = setup(item, {}, stage);
+    await t.deps.db.insert('places', [place(over)]);
+    return { ...t, places: () => t.store.table('places') };
+  };
+
+  it('a rewrite keeps both: the words the person left and the place they renamed', async () => {
+    const t = await withPlace('rewrite');
+    expect(await runRewrite(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect((t.item().article as { blocks: unknown[] }).blocks).toEqual(MINE);
+    expect(t.item().text_edited).toBe(true);
+    expect(t.places()).toEqual([place()]);
+  });
+
+  it('"Rewrite from the original" lets the words go and leaves the renamed place alone', async () => {
+    const t = await withPlace('rewrite_original');
+    expect(await runRewrite(job, async () => t.deps)).toEqual({ item_id: ITEM, status: 'ready' });
+    expect((t.item().article as { blocks: { text: string }[] }).blocks[0].text).toBe('With your note in mind: Ana is vegetarian');
+    expect(t.item().text_edited).toBe(false);
+    expect(t.places()).toEqual([place()]);
+  });
+
+  it('edited words do not keep places nobody edited: those are written again from what the model finds', async () => {
+    const t = await withPlace('rewrite', { user_edited: false });
+    await runRewrite(job, async () => t.deps);
+    expect((t.item().article as { blocks: unknown[] }).blocks).toEqual(MINE);
+    // The stand-in model finds no place in this note, so the old row goes.
+    expect(t.places()).toEqual([]);
+  });
+
+  it('an edited place does not keep words nobody edited', async () => {
+    const t = await withPlace('rewrite', {}, { text_edited: false });
+    await runRewrite(job, async () => t.deps);
+    expect((t.item().article as { blocks: { text: string }[] }).blocks[0].text).toBe('With your note in mind: Ana is vegetarian');
+    expect(t.places()).toEqual([place()]);
+  });
+});
