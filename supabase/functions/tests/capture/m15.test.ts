@@ -7,25 +7,15 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from '@std/assert';
 
 import { handleCapture } from '../../capture/handler.ts';
-import { backend, CAPTURE_TOKEN, FUN, ITEM, link, note, NOW, post, SCHOOL, SECRET_KEY, sha256, share, shot, SUPABASE_URL, TOKEN_A, TOKEN_B, USER_A, USER_B, withConsole } from './backend.ts';
+import { backend, CAPTURE_TOKEN, FUN, ITEM, link, note, NOW, post, SCHOOL, SECRET_KEY, share, shot, SUPABASE_URL, TOKEN_A, TOKEN_B, USER_A, USER_B, withConsole } from './backend.ts';
+import { DEVICE, picture, storageCalls, THUMB, THUMB_BYTES, withPhone } from './m15-helpers.ts';
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 const OTHER = '9b2f6a52-6f0e-4c53-9d0c-6f1d5c1d2e3f';
 const BATCH = 'b0000001-0000-4000-8000-000000000000';
 const REEL = 'https://www.instagram.com/reel/C8onigiri/';
-/** Twelve bytes, as base64: what stands for a 256-pixel JPEG here. */
-const THUMB = 'c2NyaWJlLXRodW1i';
 const ORIGINAL = `originals/${USER_A}/${ITEM}/original.jpg`;
 const THUMB_PATH = `derived/${USER_A}/${ITEM}/thumb.jpg`;
-
-const picture = (over: Record<string, unknown> = {}) => shot({ type: 'photo', original: { name: 'IMG_0412.jpg', mime: 'image/jpeg', bytes: 412_345, width: 1536, height: 2048 }, thumb: THUMB, ...over });
-
-async function withPhone(options: Parameters<typeof backend>[0] = {}) {
-  const b = backend(options);
-  b.tables.devices.push({ id: 'd0000001-0000-4000-8000-000000000000', user_id: USER_A, capture_token_hash: await sha256(CAPTURE_TOKEN), last_used_at: null });
-  return b;
-}
-const storageCalls = (b: ReturnType<typeof backend>) => b.calls.filter((call) => new URL(call.request.url).pathname.startsWith('/storage/v1/'));
 
 // ------------------------------------------------------------------ create
 
@@ -49,7 +39,7 @@ Deno.test('capture token: the share card saves a picture, and is told where to p
   assertFalse(body.upload_path.includes(SUPABASE_URL));
   assertFalse('uploaded' in body);
   // The thumbnail is kept by the server itself, as a JPEG, under the owner's folder.
-  assertEquals(b.stored.get(THUMB_PATH), { type: 'image/jpeg', bytes: 12 });
+  assertEquals(b.stored.get(THUMB_PATH), { type: 'image/jpeg', bytes: THUMB_BYTES });
 
   // It counts as one of the day's captures, and the token's use is noted.
   assertEquals(b.tables.usage_daily.map((row) => [row.user_id, row.captures]), [[USER_A, 1]]);
@@ -162,7 +152,7 @@ Deno.test('capture token: when storage cannot be reached the card is told to try
   const again = await json(await handleCapture(share(picture()), b.deps));
   assertEquals([again.duplicate, b.tables.items.length, b.tables.usage_daily[0].captures], [true, 1, 1]);
   assertStringIncludes(again.upload_path, ORIGINAL);
-  assertEquals(b.stored.get(THUMB_PATH)?.bytes, 12);
+  assertEquals(b.stored.get(THUMB_PATH)?.bytes, THUMB_BYTES);
 });
 
 // ------------------------------------------------------------------ the same picture sent again
@@ -241,9 +231,9 @@ Deno.test('capture token: once the picture is in storage the card says so, and t
 
 Deno.test('capture token: “the file is there” is only heard for a picture saved in the last few minutes', async () => {
   const b = await withPhone();
-  // An older picture of the owner's, a PDF and a note saved just now, and someone else's picture.
+  // An older picture this phone's card saved, a PDF and a note saved just now, and someone else's picture.
   b.tables.items.push(
-    { id: OTHER, user_id: USER_A, type: 'photo', status: 'queued', original_path: `${USER_A}/${OTHER}/original.jpg`, original_mime: 'image/jpeg', deleted_at: null, created_at: new Date(NOW.getTime() - 60 * 60_000).toISOString() },
+    { id: OTHER, user_id: USER_A, type: 'photo', status: 'queued', original_path: `${USER_A}/${OTHER}/original.jpg`, original_mime: 'image/jpeg', card_device_id: DEVICE, deleted_at: null, created_at: new Date(NOW.getTime() - 60 * 60_000).toISOString() },
     { id: 'c0000001-0000-4000-8000-000000000000', user_id: USER_A, type: 'document', status: 'queued', original_path: `${USER_A}/c0000001-0000-4000-8000-000000000000/original.pdf`, original_mime: 'application/pdf', deleted_at: null, created_at: NOW.toISOString() },
     { id: 'c0000002-0000-4000-8000-000000000000', user_id: USER_A, type: 'note', status: 'failed', raw_text: 'x', deleted_at: null, created_at: NOW.toISOString() },
     { id: 'c0000003-0000-4000-8000-000000000000', user_id: USER_B, type: 'photo', status: 'queued', original_path: `${USER_B}/c0000003-0000-4000-8000-000000000000/original.jpg`, original_mime: 'image/jpeg', deleted_at: null, created_at: NOW.toISOString() },

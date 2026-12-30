@@ -8,6 +8,7 @@ import {
   HANDOVER_MAX_AGE_MS,
   handoversToTake,
   handoverVerdict,
+  holdsHandover,
   parseCaptureLink,
   parseHandover,
   quickAction,
@@ -81,7 +82,7 @@ describe('a link that was not acted on at once', () => {
   });
 });
 
-const idle: QuickState = { signedIn: true, sheetOpen: false, step: 'home', composeOpen: false, formOpen: false, recording: false, handovers: 0 };
+const idle: QuickState = { signedIn: true, sheetOpen: false, step: 'home', composeOpen: false, formOpen: false, sheetAbove: false, recording: false, handovers: 0 };
 
 describe('what a capture link opens', () => {
   it('opens the capture sheet on its sources when it names no mode', () => {
@@ -111,7 +112,19 @@ describe('what a capture link opens', () => {
     for (const step of ['note', 'chat', 'link', 'camera', 'record'] as const) {
       for (const mode of [null, 'note', 'camera', 'record', 'voice'] as const) {
         expect(quickAction({ mode }, { ...idle, sheetOpen: true, step }), `${step} ${mode}`).toEqual({ kind: 'none' });
+        // A picture handed over meanwhile waits too: opening compose would put the typed words away.
+        expect(quickAction({ mode }, { ...idle, sheetOpen: true, step, handovers: 2 }), `${step} ${mode} with a picture`).toEqual({ kind: 'none' });
       }
+    }
+  });
+
+  it('does not open under a sheet that is drawn above the capture sheet (a reminder being written)', () => {
+    for (const mode of [null, 'note', 'camera', 'record', 'voice'] as const) {
+      expect(quickAction({ mode }, { ...idle, sheetAbove: true }), String(mode)).toEqual({ kind: 'none' });
+      // `record` would start a recording nobody sees; a running one is not brought up underneath either.
+      expect(quickAction({ mode }, { ...idle, sheetAbove: true, recording: true }), String(mode)).toEqual({ kind: 'none' });
+      expect(quickAction({ mode }, { ...idle, sheetAbove: true, handovers: 1 }), String(mode)).toEqual({ kind: 'none' });
+      expect(quickAction({ mode }, { ...idle, sheetAbove: true, sheetOpen: true }), String(mode)).toEqual({ kind: 'none' });
     }
   });
 
@@ -144,8 +157,24 @@ describe('what a capture link opens', () => {
     for (const mode of [null, 'note', 'camera', 'record'] as const) {
       expect(quickAction({ mode }, { ...idle, handovers: 1 })).toEqual({ kind: 'compose' });
     }
-    // Over the capture sheet too: `openCompose` puts that sheet away.
-    expect(quickAction({ mode: null }, { ...idle, handovers: 3, sheetOpen: true, step: 'note' })).toEqual({ kind: 'compose' });
+    // Over the capture sheet on its sources too: nothing is typed there, and `openCompose` puts that sheet away.
+    expect(quickAction({ mode: null }, { ...idle, handovers: 3, sheetOpen: true })).toEqual({ kind: 'compose' });
+    expect(quickAction({ mode: 'note' }, { ...idle, handovers: 1, sheetOpen: true })).toEqual({ kind: 'compose' });
+  });
+
+  it('keeps a handed-over picture waiting while something is being written, and takes it when that is over', () => {
+    const waiting = { ...idle, handovers: 1 };
+    expect(holdsHandover(waiting)).toBe(false);
+    expect(holdsHandover({ ...waiting, sheetOpen: true })).toBe(false);
+    for (const step of ['note', 'chat', 'link', 'camera', 'record'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
+    expect(holdsHandover({ ...waiting, composeOpen: true })).toBe(true);
+    expect(holdsHandover({ ...waiting, formOpen: true })).toBe(true);
+    expect(holdsHandover({ ...waiting, sheetAbove: true })).toBe(true);
+    expect(holdsHandover({ ...waiting, signedIn: false })).toBe(true);
+    // The step a closed sheet was left on holds nothing.
+    expect(holdsHandover({ ...waiting, sheetOpen: false, step: 'note' })).toBe(false);
+    // A recording that runs in the pill holds nothing either: compose opens over it, as from the + button.
+    expect(holdsHandover({ ...waiting, recording: true })).toBe(false);
   });
 });
 

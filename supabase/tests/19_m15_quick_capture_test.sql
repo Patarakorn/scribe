@@ -1,20 +1,23 @@
 -- M15 Quick capture: the share card saves a picture with the phone's capture token. The card has
--- no session, so the server signs one upload address and keeps the thumbnail itself. M15 adds no
--- table, column, policy or function for that. This file pins what the widening leans on, so a
--- later change to any of it fails here first:
+-- no session, so the server signs one upload address and keeps the thumbnail itself. After its
+-- first review M15 adds one column (items.card_device_id: which phone's card made a save) and one
+-- function for the server alone (release_capture: a count given back); no table and no policy.
+-- This file pins those two and what the widening leans on, so a later change to any of it fails
+-- here first:
 --
 --   * what the two buckets take (a signed address checks the declared type and the size against
 --     the bucket, and nothing else does),
 --   * that storage has no policy for a caller without a session, so the signed address is the
 --     card's only way in,
 --   * that a capture token is one hash, of one person, read by the server only,
---   * that the day's limit is counted by the server alone.
+--   * that the day's limit is counted, and a count given back, by the server alone,
+--   * that the mark on a card's save is a plain column of the save, seen by its owner only.
 --
 -- Everything here is limited to the two people this file creates.
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(24);
+select plan(43);
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data)
 values
@@ -46,11 +49,20 @@ select is(
   4,
   'the four policies of M0 are the only ones Scribe has on files');
 
--- The server keeps the thumbnail and signs the address with its own key.
+-- The server keeps the thumbnail with its own key (which no policy holds back, so that it can is
+-- no test). What is tested: it lies in its owner's folder, so the owner's app shows it and nobody else's does.
 set local role service_role;
-select lives_ok(
-  $$ insert into storage.objects (bucket_id, name) values ('derived', '00000000-0000-4000-8000-00000000015a/00000000-0000-4000-8000-0000000015e1/thumb.jpg') $$,
-  'the server can keep a thumbnail in its owner''s folder');
+insert into storage.objects (bucket_id, name) values ('derived', '00000000-0000-4000-8000-00000000015a/00000000-0000-4000-8000-0000000015e1/thumb.jpg');
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000015a","role":"authenticated"}', true);
+select is(
+  (select count(*)::int from storage.objects where bucket_id = 'derived' and name = '00000000-0000-4000-8000-00000000015a/00000000-0000-4000-8000-0000000015e1/thumb.jpg'),
+  1,
+  'a thumbnail the server kept is seen by the person whose folder it is in');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000015b","role":"authenticated"}', true);
+select is((select count(*)::int from storage.objects), 0, 'and by no other person');
+select set_config('request.jwt.claims', '', true);
 reset role;
 
 set local role anon;
@@ -98,6 +110,65 @@ select is(
   (select user_id from public.devices where capture_token_hash = repeat('5', 64)),
   '00000000-0000-4000-8000-00000000015a'::uuid,
   'the server finds whose token a hash is');
+reset role;
+
+-- ---------------------------------------------------------------- a count given back (after the review)
+-- A card's picture is counted before it is saved; when it turns out to be saved already, the count goes back.
+select is((select prosecdef from pg_proc where oid = 'public.release_capture(uuid, date)'::regprocedure), false, 'release_capture runs as its caller');
+select is(
+  (select proconfig from pg_proc where oid = 'public.release_capture(uuid, date)'::regprocedure),
+  array['search_path=""'],
+  'and with an empty search path');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000015a","role":"authenticated"}', true);
+select throws_ok(
+  $$ select public.release_capture('00000000-0000-4000-8000-00000000015a', current_date) $$,
+  '42501', null, 'a signed-in person cannot give themselves a capture back');
+select set_config('request.jwt.claims', '', true);
+reset role;
+set local role anon;
+select throws_ok(
+  $$ select public.release_capture('00000000-0000-4000-8000-00000000015a', current_date) $$,
+  '42501', null, 'nor can a caller without a session');
+reset role;
+
+set local role service_role;
+select lives_ok($$ select public.release_capture('00000000-0000-4000-8000-00000000015a', current_date) $$, 'the server gives a count back');
+select is((select captures from public.usage_daily where user_id = '00000000-0000-4000-8000-00000000015a' and day = current_date), 0, 'the day is one capture lighter');
+select is(public.claim_capture('00000000-0000-4000-8000-00000000015a', current_date, 1), true, 'so the capture that was refused can be made');
+select lives_ok(
+  $$ select public.release_capture('00000000-0000-4000-8000-00000000015a', current_date), public.release_capture('00000000-0000-4000-8000-00000000015a', current_date) $$,
+  'giving back more than was counted is no error');
+select is((select captures from public.usage_daily where user_id = '00000000-0000-4000-8000-00000000015a' and day = current_date), 0, 'and never goes below nothing');
+select lives_ok($$ select public.release_capture('00000000-0000-4000-8000-00000000015b', current_date) $$, 'a day nothing was counted on is left alone');
+select is((select count(*)::int from public.usage_daily where user_id = '00000000-0000-4000-8000-00000000015b'), 0, 'and gets no row');
+reset role;
+
+-- ---------------------------------------------------------------- which phone's card made a save
+select has_column('public', 'items', 'card_device_id', 'a save says which phone''s card made it');
+select col_type_is('public', 'items', 'card_device_id', 'uuid', 'by that phone''s id');
+select col_is_null('public', 'items', 'card_device_id', 'and says nothing when the app made it');
+select col_hasnt_default('public', 'items', 'card_device_id', 'which is what a save made without it says');
+
+set local role service_role;
+insert into public.items (id, user_id, type, status, card_device_id)
+values ('00000000-0000-4000-8000-0000000015e2', '00000000-0000-4000-8000-00000000015a', 'photo', 'queued', '00000000-0000-4000-8000-0000000015d1');
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000015a","role":"authenticated"}', true);
+select is(
+  (select card_device_id from public.items where id = '00000000-0000-4000-8000-0000000015e2'),
+  '00000000-0000-4000-8000-0000000015d1'::uuid,
+  'the mark is part of the save, which its owner reads');
+-- Signing out removes the phone's row. The mark stays, so the sweep still knows the save was a card's.
+delete from public.devices where id = '00000000-0000-4000-8000-0000000015d1';
+select is(
+  (select card_device_id from public.items where id = '00000000-0000-4000-8000-0000000015e2'),
+  '00000000-0000-4000-8000-0000000015d1'::uuid,
+  'and it outlives the phone''s row');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000015b","role":"authenticated"}', true);
+select is((select count(*)::int from public.items where id = '00000000-0000-4000-8000-0000000015e2'), 0, 'another person sees neither the save nor its mark');
+select set_config('request.jwt.claims', '', true);
 reset role;
 
 select * from finish();

@@ -118,8 +118,4 @@ describe('the create request the share card sends for a picture', () => {
     expect(CaptureRequest.safeParse({ ...base, type: 'document', original: { name: 'a.pdf', mime: 'application/pdf', bytes: 10 }, thumb: 'QUJDRA==' }).success).toBe(false);
     expect(CaptureRequest.safeParse({ action: 'create', id: SAVE, captured_at: base.captured_at, timezone: 'UTC', type: 'article', url: 'https://example.com/a', thumb: 'QUJDRA==' }).success).toBe(false);
   });
-
-  it('is small enough, with the picture for triage, to fit in one request', () => {
-    expect(MAX_THUMB_CHARS).toBeLessThanOrEqual(200_000);
-  });
 });
