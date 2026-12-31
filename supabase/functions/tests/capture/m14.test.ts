@@ -277,6 +277,24 @@ Deno.test('undo with a page named: that page leaves the guide, is a save of its 
   assertEquals(b.tables.job_log.filter((row) => row.stage === 'combine').map((row) => row.item_id), [GUIDE]);
 });
 
+// Found by the hosted acceptance (31 Dec 2026): a capture sent to join a save is filed by triage
+// when it is made, hidden. Taken out again it kept that Area, wherever the save was.
+Deno.test('undo with a page named: a page triage had filed elsewhere goes where the save it left is, and only there', async () => {
+  const b = guide();
+  b.tables.item_areas.push(filed(EXTRA, FUN));
+  const response = await handleCapture(post({ action: 'relation', op: 'undo', kind: 'combined', item_id: GUIDE, other_ids: [EXTRA] }), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === EXTRA).map((row) => row.area_id), [SCHOOL]);
+});
+
+Deno.test('undo with a page named: a page the person filed keeps their Area', async () => {
+  const b = guide();
+  b.tables.item_areas.push(filed(EXTRA, FUN, 'user'));
+  const response = await handleCapture(post({ action: 'relation', op: 'undo', kind: 'combined', item_id: GUIDE, other_ids: [EXTRA] }), b.deps);
+  assertEquals(response.status, 200);
+  assertEquals(b.tables.item_areas.filter((row) => row.item_id === EXTRA).map((row) => row.area_id), [FUN]);
+});
+
 Deno.test('undo with a page named: tapped twice it takes the page out once', async () => {
   const b = guide();
   const request = { action: 'relation', op: 'undo', kind: 'combined', item_id: GUIDE, other_ids: [EXTRA] };

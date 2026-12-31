@@ -472,7 +472,15 @@ async function takeOut(context: Context, parentId: string, pageIds: readonly str
   }
   const shown = await user.update(`items?id=${list(out)}`, { hidden_in_areas: false });
   if (!shown.ok) console.error('could not show a page that was taken out', { item_id: parentId, status: shown.status });
-  // A page saved to be added was never filed by itself: it goes where the save it left is.
+  // A page saved to be added goes where the save it left is. Triage filed it when it was made, while
+  // it was hidden, before anyone knew where it would end up: that filing goes, unless the person
+  // chose an Area for it themselves.
+  const links = await user.select(`item_areas?select=item_id,assigned_by&item_id=${list(out)}`);
+  const triaged = out.filter((id) => !links.rows.some((row) => row.item_id === id && row.assigned_by === 'user'));
+  if (triaged.length > 0 && links.rows.some((row) => triaged.includes(String(row.item_id)))) {
+    const unfiled = await user.remove(`item_areas?item_id=${list(triaged)}&assigned_by=eq.ai`);
+    if (!unfiled.ok) console.error('could not take back where triage filed a page', { item_id: parentId, status: unfiled.status });
+  }
   await fileUnfiled(context, out, where.rows.map((row) => String(row.area_id)));
 
   const jobId = deps.uuid();
