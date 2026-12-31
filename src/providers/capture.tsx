@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, 
 import { AppState } from 'react-native';
 
 import { adds } from '@/lib/adds';
-import { addedMessage, addingMessage, addResult, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addedMessage, addingMessage, addResult, afterReading, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, unread, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep, type SourceKey } from '@/lib/capture-logic';
@@ -111,6 +111,11 @@ export type Becoming = { from: string; to: string; count: number; undone?: true 
 
 /** How long "Added" stays, with its Undo: as long as "Combined into one save". */
 const ADDED_MS = 6000;
+/** How long "Added" waits for something taken to be read before it is said as the server answered. */
+const READ_WAIT_MS = 3 * 60_000;
+
+/** An answer that named something Scribe was still reading: what to say waits for the read. */
+type Heard = { add: Add; response: CombineResponse; edited: boolean; result: { added: string[]; left: number } };
 
 type CaptureApi = {
   library: Library;
@@ -263,6 +268,47 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     toastRef.current = toast;
   });
+  const libraryRef = useRef(library);
+  useEffect(() => {
+    libraryRef.current = library;
+  });
+  /** Answers waiting for what they took to be read, by the request's id. */
+  const heard = useRef(new Map<string, Heard>());
+
+  /** "Added", with Undo, for what was added; "Couldn’t add that" when it all turned out unreadable. */
+  const sayAdded = ({ add, response, edited }: Heard, { added, left }: { added: string[]; left: number }) => {
+    if (added.length === 0) {
+      // A new save will not be written from it: this is said here, not again when that save fails.
+      setBecoming((current) => current.filter((entry) => entry.from !== add.into));
+      return toastRef.current.show(refusedAddMessage(undefined, left));
+    }
+    // Undo takes out only what was added.
+    const answer = { ...response, added_ids: added };
+    toastRef.current.show({
+      // Only a save that is written in place keeps edited words as they are; a new save is written from them.
+      ...addedMessage({ count: added.length, edited: edited && response.combined === 'added', left }),
+      durationMs: ADDED_MS,
+      actions: [
+        {
+          label: 'Undo',
+          onPress: () => {
+            if (!adds.undo(add, answer)) toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
+          },
+        },
+      ],
+    });
+  };
+  // Once what an answer took has been read, say what was added.
+  useEffect(() => {
+    for (const [id, entry] of heard.current) {
+      const settled = afterReading(entry.result, library.items);
+      if (!settled) continue;
+      heard.current.delete(id);
+      sayAdded(entry, settled);
+    }
+    // sayAdded reads only refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library.items]);
 
   // ------------------------------------------------------------ the outbox
 
@@ -301,7 +347,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         const edited = editedAdds.current.delete(add.id);
         const guideId = response.guide_id;
         // What is said, and counted, is what the server did: it names what it added and what it left out.
-        const { added, left } = addResult(add, response);
+        const result = addResult(add, response);
+        const { added, left } = result;
         if (added.length > 0 && response.combined === 'combining' && guideId) {
           // A new save is being written from both. The opened save follows it when it is ready.
           changeLibrary(userId, (current) => (current.items.some((item) => item.id === guideId) ? current : putItem(current, itemFromCapture({ id: guideId, type: 'document', capturedAt: add.capturedAt }))));
@@ -316,19 +363,19 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         }
         // Nothing was added (it could not be read, or never arrived): that is not "Added", and there is nothing to undo.
         if (added.length === 0) return toastRef.current.show(refusedAddMessage(undefined, left));
-        toastRef.current.show({
-          // Only a save that is written in place keeps edited words as they are; a new save is written from them.
-          ...addedMessage({ count: added.length, edited: edited && response.combined === 'added', left }),
-          durationMs: ADDED_MS,
-          actions: [
-            {
-              label: 'Undo',
-              onPress: () => {
-                if (!adds.undo(add, response)) toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
-              },
-            },
-          ],
-        });
+        const entry: Heard = { add, response, edited, result };
+        // The server takes a thing Scribe is still reading. If its read fails it is left out after
+        // all, so "Added" waits for the read; "Adding to this save" stays until then.
+        if (unread(added, libraryRef.current.items).length > 0) {
+          heard.current.set(add.id, entry);
+          toastRef.current.show(addingMessage());
+          setTimeout(() => {
+            // Still not read: say what the server answered.
+            if (heard.current.delete(add.id)) sayAdded(entry, result);
+          }, READ_WAIT_MS);
+          return;
+        }
+        sayAdded(entry, result);
       },
       onRefused: (add, code, released) => {
         editedAdds.current.delete(add.id);
@@ -421,6 +468,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       edited.clear();
       setAdding(null);
       setBecoming([]);
+      heard.current.clear();
       setEntries([]);
       setReview(null);
       setBatch(null);

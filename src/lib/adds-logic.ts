@@ -167,6 +167,28 @@ export function addResult(add: Pick<Add, 'itemIds'>, answer: Pick<CombineRespons
   return { added, left: named ? add.itemIds.length - added.length : (answer.released_ids?.length ?? 0) };
 }
 
+/**
+ * The things the server took that Scribe has not finished reading. The phone asks as soon as
+ * Scribe has a thing, not once it is read, so the answer can name one whose read fails a moment
+ * later; it is then left out, and is a save of its own with "Try again". One not in the library
+ * yet counts as still being read.
+ */
+export function unread(added: readonly string[], items: readonly { id: string; status: string }[]): string[] {
+  const status = new Map(items.map((item) => [item.id, item.status]));
+  return added.filter((id) => status.get(id) !== 'ready' && status.get(id) !== 'failed');
+}
+
+/**
+ * What was added once every thing the server took has been read: one that could not be read is
+ * left out after all. Null while one is still being read, when "Added" would be a guess.
+ */
+export function afterReading(result: { added: string[]; left: number }, items: readonly { id: string; status: string }[]): { added: string[]; left: number } | null {
+  if (unread(result.added, items).length > 0) return null;
+  const failed = new Set(items.filter((item) => item.status === 'failed').map((item) => item.id));
+  const added = result.added.filter((id) => !failed.has(id));
+  return { added, left: result.left + result.added.length - added.length };
+}
+
 /** The requests still waiting that are about a save: the one added to, or a thing added. */
 export function addsFor(list: readonly Add[], id: string): Add[] {
   return list.filter((add) => add.into === id || add.itemIds.includes(id));
