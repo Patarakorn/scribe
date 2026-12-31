@@ -710,7 +710,8 @@ Deno.test('rewrite: a changed note on a ready save is marked with the same state
 
 Deno.test('share_settle: a note typed in the share card for a link still being read is marked too', async () => {
   const b = withApp();
-  b.tables.items.push(saved(ONE, { type: 'link', status: 'queued', source_url: 'https://example.com/a', created_at: NOW.toISOString(), note_changed: false }));
+  // Saved by this phone's card a moment ago (since M15's review a token settles only what its own card saved).
+  b.tables.items.push(saved(ONE, { type: 'link', status: 'queued', source_url: 'https://example.com/a', created_at: NOW.toISOString(), note_changed: false, card_device_id: 'device-a' }));
   b.tables.item_areas.push(filed(ONE, FUN));
   b.tables.devices.push({ id: 'device-a', user_id: USER_A, capture_token_hash: await sha256(CAPTURE_TOKEN), last_used_at: null });
   const response = await handleCapture(share({ action: 'share_settle', id: ONE, area_ids: [FUN], note: NOTE }), b.deps);

@@ -1,0 +1,136 @@
+# "Save to Scribe" from a Shortcut (M15). Maestro cannot run a Shortcut, so a test build leaves a
+# picture and its context in the shared folder exactly as the action does (the stand-in of flow 56,
+# for a picture); the action itself is checked on a phone (docs/verify/m15.md). From there on
+# everything is the real thing.
+#
+# The stand-in leaves its picture while a note is open. A picture that arrives then waits: it never
+# puts typed words away. So nothing here depends on the moment Scribe happens to look for one
+# (it looks when it starts and when it comes forward, and for three seconds after each).
+#
+# Counts on: no earlier flow leaving a grocery list in `owner`'s Building (09, 45 and 115 leave one
+# in Fun, 112 in Career, 113 in Travel). Since the merge with M14, flow 120 leaves a grocery list
+# in Building too, but as the first page of a save made by adding ("Hot pot night, in one place"):
+# the list itself is out of the Area, as 120's last step asserts, and that save's title does not
+# match 'Hot pot night groceries.*'. 121 leaves its list in Travel. Leaves: one grocery list in
+# Building with the context "Friction log for the building group".
+appId: com.percemato.scribe
+name: 133-save-to-scribe-handover
+tags:
+  - capture
+  - saves
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# A note is being written when the action leaves a picture. The note stays, and no sheet opens over it.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-handover
+- assertVisible: 'Write a note'
+- tapOn:
+    id: note-input
+- inputText: 'Half a thought'
+- assertNotVisible:
+    id: compose-sheet
+
+# The Shortcut's last step is a capture link. Inside a step it opens nothing, picture or not.
+- openLink: 'scribe://capture?mode=camera'
+- assertVisible: 'Half a thought'
+- assertNotVisible:
+    id: compose-sheet
+
+# Nor does coming forward again: the words are still there.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible: 'Half a thought'
+- assertNotVisible:
+    id: compose-sheet
+
+# The note is left. Now the compose sheet opens on the picture, with the words the Shortcut passed
+# already written.
+- tapOn:
+    id: sheet-back
+- extendedWaitUntil:
+    visible:
+      id: compose-sheet
+    timeout: 15000
+- assertVisible:
+    id: compose-preview
+- assertVisible: 'Friction log for the building group'
+- assertNotVisible:
+    id: capture-sheet
+
+# Cancel throws the picture away: it does not come back the next time Scribe comes forward.
+- tapOn:
+    id: compose-cancel
+- assertNotVisible:
+    id: compose-sheet
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: capture-button
+- assertNotVisible:
+    id: compose-sheet
+- assertNotVisible:
+    id: review-card
+
+# A picture left while Scribe is not running: the compose sheet opens on it when Scribe starts.
+# (It is left under an open note again, so it is still waiting when Scribe is stopped.)
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: e2e-handover
+- assertVisible: 'Write a note'
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: compose-sheet
+    timeout: 20000
+- assertNotVisible: 'Write a note'
+- assertVisible: 'Friction log for the building group'
+
+# Saved: filed by the context, and the context is on the save.
+- tapOn:
+    id: compose-save
+- assertNotVisible:
+    id: compose-sheet
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*Building'
+    timeout: 10000
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-building
+- extendedWaitUntil:
+    visible: 'Hot pot night groceries.*'
+    timeout: 20000
+- tapOn: 'Hot pot night groceries.*'
+- assertVisible:
+    id: save-back
+- tapOn:
+    id: more-button
+- assertVisible: 'Edit context'
+- tapOn:
+    id: save-menu-context
+- assertVisible:
+    id: context-note-sheet
+- assertVisible: 'Friction log for the building group'
+- tapOn:
+    id: context-note-cancel
+
+# The picture was taken once: coming forward again opens nothing.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: save-back
+- assertNotVisible:
+    id: compose-sheet

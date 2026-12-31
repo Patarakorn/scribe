@@ -1,7 +1,8 @@
 import Foundation
 
-// The two calls the capture token allows: save a link, and settle that save's Areas and note.
-// The token travels in a header and is never written anywhere else.
+// The calls the capture token allows: save a link or a picture, say that a picture's file is in
+// storage, and settle the save's Areas and note. The token travels in a header and is never
+// written anywhere else.
 
 struct Created: Decodable {
   struct Match: Decodable { let area_id: String }
@@ -9,9 +10,18 @@ struct Created: Decodable {
   let id: String
   let area_ids: [String]
   let triage: Triage?
+  /// For a picture (M15): where to put its file, as a path under the project's address.
+  let upload_path: String?
+  /// For a picture sent again: the file is in storage already.
+  let uploaded: Bool?
 }
 
 private struct Refusal: Decodable { let error: String }
+/// How Storage says no. Its "that file is there" is a 400 with "409" inside.
+private struct StorageRefusal: Decodable {
+  let statusCode: String?
+  let error: String?
+}
 
 enum Sent<Value> {
   case ok(Value)
@@ -30,6 +40,45 @@ struct ShareAPI {
     // The server decides what kind of link it is from the address.
     let body: [String: Any] = ["action": "create", "id": id, "captured_at": capturedAt, "timezone": timezone, "type": "article", "url": url]
     return await send(body, timeout: 8)
+  }
+
+  /// A picture (M15): the JPEG's details, its thumbnail and the small copy triage looks at. The
+  /// file itself is not in this request: the answer says where to put it (`upload`).
+  func createPicture(id: String, picture: PreparedPicture, type: String, capturedAt: String, timezone: String, batchId: String?) async -> Sent<Created> {
+    var body: [String: Any] = [
+      "action": "create", "id": id, "captured_at": capturedAt, "timezone": timezone, "type": type,
+      "original": ["name": picture.name, "mime": "image/jpeg", "bytes": picture.bytes, "width": picture.width, "height": picture.height] as [String: Any],
+      "triage_image": picture.triage.base64EncodedString(),
+      "thumb": picture.thumb.base64EncodedString(),
+    ]
+    if let batchId { body["batch_id"] = batchId }
+    return await send(body, timeout: 12)
+  }
+
+  /// Puts the picture at the address the server signed for it. The signature in the address is
+  /// what lets it in: the project's public key goes along as it does on every request, the
+  /// capture token does not.
+  func upload(path: String, file: URL) async -> Bool {
+    guard path.hasPrefix("/storage/v1/object/upload/sign/"), let address = URL(string: config.url + path) else { return false }
+    var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    request.httpMethod = "PUT"
+    request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+    request.setValue(config.key, forHTTPHeaderField: "apikey")
+    request.setValue("Bearer \(config.key)", forHTTPHeaderField: "Authorization")
+    guard let (answer, response) = try? await URLSession.shared.upload(for: request, fromFile: file), let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+    if (200..<300).contains(status) { return true }
+    // Sent once already and the answer was lost: the file is there, which is what was wanted.
+    if status == 409 { return true }
+    if let refusal = try? JSONDecoder().decode(StorageRefusal.self, from: answer), refusal.statusCode == "409" || refusal.error == "Duplicate" { return true }
+    return false
+  }
+
+  /// The picture's file is in storage: Scribe can start reading it.
+  func uploaded(id: String) async -> Bool {
+    struct Queued: Decodable { let id: String }
+    let sent: Sent<Queued> = await send(["action": "uploaded", "id": id], timeout: 6)
+    if case .ok = sent { return true }
+    return false
   }
 
   func settle(id: String, areaIds: [String], note: String?) async -> Bool {

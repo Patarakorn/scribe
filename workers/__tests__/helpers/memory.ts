@@ -6,6 +6,7 @@ const matches = (row: Row, filter: Filter) =>
   Object.entries(filter).every(([column, wanted]) => {
     const value = row[column] ?? null;
     if (Array.isArray(wanted)) return wanted.includes(value as string);
+    if (wanted !== null && typeof wanted === 'object' && 'not' in wanted) return value !== null;
     if (wanted !== null && typeof wanted === 'object') return value !== null && ('gt' in wanted ? String(value) > (wanted as { gt: string }).gt : String(value) < (wanted as { lt: string }).lt);
     return value === wanted;
   });

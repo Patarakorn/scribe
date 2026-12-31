@@ -27,8 +27,9 @@ import { E2E } from '@/lib/env';
 import { useFrame } from '@/lib/frame';
 import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
+import { sheetsAbove } from '@/lib/quick-capture';
 import { MIC_OFF, MIC_REASON, type AttachChoice } from '@/lib/recorder/recorder-logic';
-import { keepSharedLinkForTest } from '@/lib/share';
+import { keepSharedLinkForTest, keepSharedPictureForTest, leaveHandoverForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -70,10 +71,17 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
 /** Test builds only: stand-ins for the system pickers, the clipboard and for losing the connection. */
 /** What the test builds find in the share card's outbox: a video no other flow saves, so its row can be told apart. */
 const E2E_SHARED_LINK = 'https://www.tiktok.com/@hips.daily/video/7301234567890123456';
+/**
+ * What the stand-in for "Save to Scribe" passes along with its picture, as a Shortcut would (M15).
+ * It names an Area no other flow files this picture in, so flow 133 can tell its row apart.
+ */
+const E2E_HANDOVER_CONTEXT = 'Friction log for the building group';
+/** The note typed on the share card before it kept the picture (M15). */
+const E2E_SHARED_PICTURE_NOTE = 'Flyer from the gym wall';
 
 function TestStrip({ onClipboard }: { onClipboard: () => void }) {
   const { colors } = useTheme();
-  const { openCompose, closeSheet } = useCapture();
+  const { openCompose, closeSheet, setStep } = useCapture();
   const { session } = useAuth();
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
@@ -103,6 +111,22 @@ function TestStrip({ onClipboard }: { onClipboard: () => void }) {
       {button('e2e-share', 'Test: share', () => {
         // As the share card leaves a link it could not send: Scribe sends it when it next comes forward.
         if (session) keepSharedLinkForTest(session.user.id, E2E_SHARED_LINK);
+        closeSheet();
+      })}
+      {button('e2e-handover', 'Test: hand over', () => {
+        // As "Save to Scribe" leaves a picture while a note is being written. It goes on to the note
+        // first, so the picture is held from the moment it lands: nothing opens until the note is
+        // left or Scribe is started again, and flow 133 does not depend on when the provider looks.
+        setStep('note');
+        void fixtureFiles('grocery').then(([file]) => {
+          if (session && file) void leaveHandoverForTest(session.user.id, file.uri, file.name, E2E_HANDOVER_CONTEXT);
+        });
+      })}
+      {button('e2e-share-photo', 'Test: share photo', () => {
+        // As the share card leaves a picture it could not send: Scribe sends it when it next comes forward.
+        void fixtureFiles('flyer').then(([file]) => {
+          if (session && file) void keepSharedPictureForTest(session.user.id, file.uri, file.name, E2E_SHARED_PICTURE_NOTE);
+        });
         closeSheet();
       })}
       {button('e2e-offline', offline ? 'Test: online' : 'Test: offline', () => {
@@ -155,6 +179,12 @@ export function CaptureSheet() {
   const recordingId = useRecordingId();
   /** Which recorder the microphone question is for, while it shows. */
   const [micFor, setMicFor] = useState<'voice' | 'record' | null>(null);
+  // Both questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
+  const questioning = asking || micFor !== null;
+  useEffect(() => {
+    sheetsAbove.set('capture-question', questioning);
+    return () => sheetsAbove.set('capture-question', false);
+  }, [questioning]);
   // What has been typed survives Back, and is cleared each time the sheet opens.
   const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
@@ -319,6 +349,25 @@ export function CaptureSheet() {
     else if (source.key === 'files') void pickFile();
     else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
   };
+
+  // A capture link named a source (M15): the same as a tap on its tile, questions included. For
+  // the camera this waits until iOS has said whether it is allowed, which on a cold start takes a
+  // moment; asked too early, the "Camera" question would show to someone who has already said yes.
+  const quickSource = capture.quickSource;
+  const cameraKnown = permission !== null;
+  useEffect(() => {
+    if (!quickSource || !open) return;
+    if (quickSource === 'camera' && !cameraKnown) return;
+    // After this render, as a tap would be: the sheet is on screen by then.
+    const timer = setTimeout(() => {
+      capture.clearQuickSource();
+      const source = SOURCES.find((entry) => entry.key === quickSource);
+      if (source?.available) choose(source);
+    }, 0);
+    return () => clearTimeout(timer);
+    // `choose` reads the permission and the recording as they are now; the link is acted on once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickSource, open, cameraKnown]);
 
   if (!mounted) return null;
 

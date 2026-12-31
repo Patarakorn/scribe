@@ -16,6 +16,16 @@ export const MAX_TEXT_CHARS = 200_000;
 export const MAX_CONTEXT_NOTE_CHARS = 4000;
 /** The small picture sent along for triage, base64. About 300 KB. */
 export const MAX_TRIAGE_IMAGE_CHARS = 400_000;
+/**
+ * The 256-pixel thumbnail the share card sends with a picture (M15), base64. About 90 KB: the
+ * card has no session to upload it with, so the server keeps it. The app uploads its own.
+ */
+export const MAX_THUMB_CHARS = 120_000;
+/**
+ * The longest side, in pixels, of a thumbnail the server keeps for the card. The card makes
+ * its own 256 pixels; twice that is still a thumbnail, and anything larger is not one.
+ */
+export const MAX_THUMB_SIDE = 512;
 
 const Original = z.object({
   name: z.string().trim().min(1).max(255),
@@ -39,6 +49,8 @@ const Create = z
     url: z.string().max(MAX_URL_CHARS).optional(),
     original: Original.optional(),
     triage_image: z.string().max(MAX_TRIAGE_IMAGE_CHARS).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
+    /** The share card's thumbnail of a picture, as a JPEG in base64 (M15). The app never sends one. */
+    thumb: z.string().min(4).max(MAX_THUMB_CHARS).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
     batch_id: z.uuid().optional(),
     /**
      * Photos saved together (M13): the context they share. Triage reads it with each photo; it is
@@ -56,6 +68,10 @@ const Create = z
     joins: z.uuid().optional(),
   })
   .superRefine((value, context) => {
+    // Only a picture has a thumbnail: a link, a note and a PDF are sent without one.
+    if (value.thumb !== undefined && (value.url !== undefined || value.original?.mime !== 'image/jpeg' || value.type === 'note' || value.type === 'chat' || isLinkType(value.type))) {
+      context.addIssue({ code: 'custom', path: ['thumb'], message: 'a thumbnail goes with a picture' });
+    }
     if (value.joins === value.id) context.addIssue({ code: 'custom', path: ['joins'], message: 'a save does not join itself' });
     if (value.url !== undefined || isLinkType(value.type)) {
       if (!(LINK_TYPES as readonly string[]).includes(value.type)) context.addIssue({ code: 'custom', path: ['url'], message: 'this type has no link' });
@@ -292,6 +308,13 @@ export type CaptureResponse = {
   triage: TriageResult | null;
   reminder: CaptureReminder | null;
   duplicate?: true;
+  /**
+   * For the share card's picture (M15): where to PUT the file, relative to the project's address.
+   * Good for that one file, once, for two hours. Absent once the file is in storage.
+   */
+  upload_path?: string;
+  /** For the share card's picture sent again: the file is in storage already, so say `uploaded`. */
+  uploaded?: true;
 };
 
 export type RecordStartResponse = { id: string; status: 'recording'; duplicate?: true };

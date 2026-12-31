@@ -10,7 +10,7 @@ import { adds } from '@/lib/adds';
 import { addedMessage, addingMessage, addResult, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
-import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep } from '@/lib/capture-logic';
+import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep, type SourceKey } from '@/lib/capture-logic';
 import { addPlan, composePlan, startCompose, togetherLabel, type ComposeInput, type ComposeState } from '@/lib/compose-logic';
 import { isOnline, useOnline } from '@/lib/connectivity';
 import { contextToast } from '@/lib/edit-logic';
@@ -43,11 +43,14 @@ import { pages } from '@/lib/pages';
 import { removedWithPages } from '@/lib/save-logic';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
+import { quickCapture, sheetsAbove } from '@/lib/quick-capture';
+import { composeFromHandovers, HANDOVER_CHECKS_MS, holdsHandover, quickAction, type QuickState } from '@/lib/quick-capture-logic';
+import { recorder } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { shouldDiscard, type AttachmentKind } from '@/lib/recorder/recorder-logic';
 import { uploader } from '@/lib/recorder/uploader';
-import { drainShareOutbox, ensureShareAccess } from '@/lib/share';
-import { entryFromShare, shareAreas, type ShareArea } from '@/lib/share-logic';
+import { drainSharedPictures, drainShareOutbox, ensureShareAccess, pendingHandovers, takeHandovers } from '@/lib/share';
+import { entryFromShare, entryFromSharedImage, shareAreas, type ShareArea } from '@/lib/share-logic';
 import {
   addReminder,
   applyCapture,
@@ -124,6 +127,12 @@ type CaptureApi = {
   setStep: (step: CaptureStep) => void;
   /** Opens the sheet on the recorder, for the pill and the "Recording…" row. */
   openRecorder: () => void;
+  /**
+   * A capture link named a source (M15): the capture sheet goes on to it as a tap on its tile
+   * would, with the same questions about the camera and the microphone, then clears it.
+   */
+  quickSource: SourceKey | null;
+  clearQuickSource: () => void;
 
   /**
    * "Add to this save" (M14): the save the capture sheet is adding to, or null. While it is set,
@@ -237,6 +246,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [batch, setBatch] = useState<BatchState | null>(null);
   const [compose, setCompose] = useState<CaptureApi['compose']>(null);
   const [areaForm, setAreaForm] = useState<AreaFormState | null>(null);
+  const [quickSource, setQuickSource] = useState<SourceKey | null>(null);
   const [adding, setAdding] = useState<AddTarget | null>(null);
   const [becoming, setBecoming] = useState<readonly Becoming[]>([]);
   /** Requests made from a save whose words the person had edited, by the request's id: "Added" says they were kept. */
@@ -415,6 +425,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       setBatch(null);
       setCompose(null);
       setAreaForm(null);
+      setQuickSource(null);
       setSheet({ open: false, step: 'home' });
     };
   }, [userId]);
@@ -436,16 +447,33 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     wasOnline.current = online;
   }, [online]);
 
-  // Links the share card kept while it could not reach Scribe join the outbox, and saves it made
-  // while Scribe was in the background are read in.
+  // Links and pictures the share card kept while it could not reach Scribe join the outbox, and
+  // saves it made while Scribe was in the background are read in.
   useEffect(() => {
     if (!userId) return;
-    const takeShared = () =>
+    let signedOut = false;
+    const takeShared = () => {
       drainShareOutbox(userId, (shared) => {
         const entry = entryFromShare(shared, isOnline());
         if (entry && !outbox.entries().some((known) => known.id === entry.id)) outbox.add(entry);
         return true;
       });
+      // A kept picture is converted like one picked in the app, then sent like one (M15).
+      void drainSharedPictures(userId, async (image, uri) => {
+        if (signedOut) return false;
+        if (outbox.entries().some((known) => known.id === image.id)) return true;
+        try {
+          const prepared = await prepareImage(image.id, uri, image.name);
+          if (signedOut) return false;
+          outbox.add(entryFromSharedImage(image, prepared, isOnline()));
+        } catch {
+          // Not a picture that can be read: there is nothing to send, now or later.
+          discardCapture(image.id, true);
+          toastRef.current.show({ text: 'Couldn’t read a picture you shared.' });
+        }
+        return true;
+      });
+    };
     takeShared();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
@@ -455,7 +483,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       adds.flush();
       void refetchLibrary(userId);
     });
-    return () => subscription.remove();
+    return () => {
+      signedOut = true;
+      subscription.remove();
+    };
   }, [userId]);
 
   // The share card saves with this phone's capture token and offers these Areas.
@@ -716,15 +747,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const openCompose: CaptureApi['openCompose'] = (attachments, options) => {
+  /** `forAdding`: what the sheet holds is added to the save "Add to this save" is on (M14). */
+  const composeOn = (attachments: readonly ComposeInput[], options: Parameters<CaptureApi['openCompose']>[1], forAdding: boolean) => {
     if (!userId || attachments.length === 0) return;
     // Whatever card is showing is settled, and the capture sheet steps aside for the compose sheet.
     if (review) closeReview(review);
     setBatch(null);
     toast.dismiss();
     setSheet((current) => ({ ...current, open: false }));
-    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options), adding: adding !== null });
+    if (!forAdding) setAdding(null);
+    setCompose({ id: Crypto.randomUUID(), state: startCompose(attachments, options), adding: forAdding });
   };
+  const openCompose: CaptureApi['openCompose'] = (attachments, options) => composeOn(attachments, options, adding !== null);
 
   /**
    * Add on the compose sheet (M14): each thing picked is sent as its own capture, saying which
@@ -769,7 +803,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const saveCompose: CaptureApi['saveCompose'] = (state) => {
     setCompose(null);
     if (!userId || state.attachments.length === 0) return;
-    if (adding) return saveAdded(adding, state);
+    // Only a sheet that was opened to add (M14): a picture handed over is never added to a save.
+    if (adding && compose?.adding) return saveAdded(adding, state);
     const plan = composePlan(state);
     const asOne = plan.mode === 'together';
     const now = Date.now();
@@ -811,6 +846,145 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     });
     saveFiles(files, Crypto.randomUUID());
   };
+
+  // ------------------------------------------------------------ quick capture from outside the app (M15)
+
+  const openSheet = () => {
+    // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
+    dismissKeyboard();
+    toast.dismiss();
+    warmCapture();
+    // The + button, and a capture link, always start a save of its own (M14's adding mode ends here).
+    setAdding(null);
+    setSheet({ open: true, step: 'home' });
+  };
+  const openRecorder = () => {
+    dismissKeyboard();
+    toast.dismiss();
+    setSheet({ open: true, step: 'record' });
+  };
+
+  // A sheet drawn above the capture sheet (a reminder being written, a question before a
+  // permission) is open. Those are not this provider's, so they say so in `sheetsAbove`.
+  const sheetAbove = useSyncExternalStore(sheetsAbove.subscribe, sheetsAbove.any);
+  /** The compose sheet was asked to open and has not been drawn yet: it counts as open already. */
+  const composeAsked = useRef(false);
+  /** Pictures taken out of the shared folder that the compose sheet has not opened on yet. */
+  const takenHandovers = useRef<ReturnType<typeof composeFromHandovers> | null>(null);
+  const takingHandovers = useRef(false);
+
+  /** What is on screen now, for deciding what a capture link or a handed-over picture opens. */
+  const quickState = (handovers: number): QuickState => ({
+    signedIn: Boolean(userId),
+    sheetOpen: sheet.open,
+    step: sheet.step,
+    composeOpen: compose !== null || composeAsked.current,
+    formOpen: areaForm !== null,
+    // Read from the store as well: a sheet that opened since this was last drawn counts already.
+    sheetAbove: sheetAbove || sheetsAbove.any(),
+    recording: recorder.activeId() !== null,
+    adding: adding !== null,
+    handovers,
+  });
+
+  /**
+   * Opens the compose sheet on the pictures that were taken, unless something is being written
+   * by now (the copy took a moment). Then they wait here and open when that is over.
+   */
+  const presentHandovers = () => {
+    const waiting = takenHandovers.current;
+    if (!waiting || holdsHandover(quickState(0))) return;
+    takenHandovers.current = null;
+    // From here until the sheet is drawn, a look that a timer starts must not open a second one
+    // over it: with more than twenty pictures handed over, that would replace the first twenty.
+    composeAsked.current = true;
+    setTimeout(() => (composeAsked.current = false), 2000);
+    // A save of its own, never an addition to one (M14): `holdsHandover` waited for adding to end.
+    composeOn(waiting.inputs, waiting.context ? { context: waiting.context } : undefined, false);
+  };
+
+  /** The pictures "Save to Scribe" left become the attachments of a compose sheet. */
+  const openHandovers = async () => {
+    if (!userId || takingHandovers.current) return;
+    if (!takenHandovers.current) {
+      takingHandovers.current = true;
+      try {
+        const taken = await takeHandovers(userId);
+        if (taken.length > 0) takenHandovers.current = composeFromHandovers(taken);
+      } finally {
+        takingHandovers.current = false;
+      }
+    }
+    // Through the ref: the copy took a moment, and what is on screen may have changed meanwhile.
+    quick.current.present();
+  };
+
+  /** `scribe://capture`, with or without a mode. What it opens is decided in quick-capture-logic. */
+  const onCaptureLink = () => {
+    if (!userId) return;
+    const request = quickCapture.take();
+    if (!request) return;
+    const action = quickAction(request, quickState(pendingHandovers(userId)));
+    if (action.kind === 'compose') void openHandovers();
+    else if (action.kind === 'recorder') openRecorder();
+    else if (action.kind === 'sheet') {
+      if (!sheet.open) openSheet();
+      // A note needs nothing asked first. The camera and the recorders go through the sheet's own
+      // tiles, which ask for the camera or the microphone the first time.
+      if (action.source === 'note') setSheet({ open: true, step: 'note' });
+      else setQuickSource(action.source);
+    }
+  };
+
+  /** Scribe came forward, or what was being written is done: a picture may be waiting, with no link to say so. */
+  const lookForHandover = () => {
+    if (!userId) return;
+    if (takenHandovers.current) return presentHandovers();
+    if (quickAction({ mode: null }, quickState(pendingHandovers(userId))).kind === 'compose') void openHandovers();
+  };
+
+  const quick = useRef({ link: onCaptureLink, look: lookForHandover, present: presentHandovers });
+  useEffect(() => {
+    quick.current = { link: onCaptureLink, look: lookForHandover, present: presentHandovers };
+  });
+
+  useEffect(() => {
+    if (!userId) return;
+    // A link that started the app waited for the session to be read: it is taken now.
+    quick.current.link();
+    const unsubscribe = quickCapture.subscribe(() => quick.current.link());
+    // The action opens Scribe as it finishes, so its picture can land a moment after Scribe is in front.
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const look = () => {
+      timers.forEach(clearTimeout);
+      timers = HANDOVER_CHECKS_MS.map((wait) => setTimeout(() => quick.current.look(), wait));
+    };
+    look();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') look();
+    });
+    return () => {
+      unsubscribe();
+      subscription.remove();
+      timers.forEach(clearTimeout);
+    };
+  }, [userId]);
+
+  // A handed-over picture waits while something is being written (a note in the capture sheet, a
+  // save in the compose sheet, a reminder) and is taken when that is over. The same covers more
+  // pictures than one save holds: the rest follow once the compose sheet is done.
+  const composing = compose !== null;
+  useEffect(() => {
+    if (composing) composeAsked.current = false;
+  }, [composing]);
+  const holding = holdsHandover({ signedIn: Boolean(userId), sheetOpen: sheet.open, step: sheet.step, composeOpen: composing, formOpen: areaForm !== null, sheetAbove, recording: false, adding: adding !== null, handovers: 0 });
+  useEffect(() => {
+    if (!holding) quick.current.look();
+  }, [holding]);
+  // Another person signed in, or nobody: pictures taken for the one before are not theirs.
+  useEffect(() => {
+    takenHandovers.current = null;
+  }, [userId]);
 
   // ------------------------------------------------------------ the review card's controls
 
@@ -921,27 +1095,18 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
     sheetOpen: sheet.open,
     step: sheet.step,
-    openSheet: () => {
-      // The sheet's first step has no field, so a keyboard left up by the screen behind would only cover it.
-      dismissKeyboard();
-      toast.dismiss();
-      warmCapture();
-      // The + button always starts a save of its own.
-      setAdding(null);
-      setSheet({ open: true, step: 'home' });
-    },
+    openSheet,
     // Closing the sheet ends "Add to this save": the next thing captured is a save of its own again.
     // (Choosing photos or a file hands over to the compose sheet without coming through here.)
     closeSheet: () => {
+      setQuickSource(null);
       setAdding(null);
       setSheet((current) => ({ ...current, open: false }));
     },
     setStep: (step) => setSheet((current) => ({ ...current, step })),
-    openRecorder: () => {
-      dismissKeyboard();
-      toast.dismiss();
-      setSheet({ open: true, step: 'record' });
-    },
+    openRecorder,
+    quickSource,
+    clearQuickSource: () => setQuickSource(null),
 
     adding,
     openAdd: (target) => {

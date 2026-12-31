@@ -42,6 +42,7 @@ const KEYS: Record<string, string[]> = {
   memory_facts: ['id'],
   goals: ['id'],
   reminder_areas: ['reminder_id', 'area_id'],
+  corrections: ['id'],
 };
 
 const area = (n: number, user: string, name: string, emoji: string): Row => ({
@@ -90,8 +91,14 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     memory_facts: [],
   };
   const files = new Set<string>();
+  /** What the server put in storage itself (M15: a shared picture's thumbnail): its type and size, by path. */
+  const stored = new Map<string, { type: string; bytes: number }>();
+  /** The upload addresses the server signed (M15), by path. */
+  const signed: string[] = [];
+  /** The type a file at an upload address was declared as, when a test says it was not a JPEG. */
+  const declared = new Map<string, string>();
   const calls: { request: Request; body: string }[] = [];
-  const state: { triage: Triage; sqsStatus: number; preview: Preview } = { triage: options.triage ?? {}, sqsStatus: 200, preview: {} };
+  const state: { triage: Triage; sqsStatus: number; preview: Preview; storageStatus: number } = { triage: options.triage ?? {}, sqsStatus: 200, preview: {}, storageStatus: 200 };
   let counter = 0;
 
   const who = (request: Request): { role: 'service' } | { role: 'user'; id: string } | { role: 'none' } => {
@@ -170,6 +177,14 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       return Response.json(true);
     }
 
+    if (name === 'rpc/release_capture') {
+      if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
+      const args = JSON.parse(body) as { p_user_id: string; p_day: string };
+      const row = tables.usage_daily.find((entry) => entry.user_id === args.p_user_id && entry.day === args.p_day);
+      if (row && (row.captures as number) > 0) row.captures = (row.captures as number) - 1;
+      return new Response(null, { status: 204 });
+    }
+
     if (name === 'rpc/claim_recording_start') {
       if (caller.role !== 'service') return Response.json({ message: 'permission denied' }, { status: 403 });
       const args = JSON.parse(body) as { p_user_id: string; p_day: string; p_capture_limit: number; p_seconds_limit: number };
@@ -229,11 +244,12 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       }
       for (const row of rows) {
         if (caller.role === 'user' && row.user_id !== caller.id) return Response.json({ message: 'row-level security' }, { status: 403 });
-        const clash = keys.length > 0 && table.some((existing) => keys.every((key) => existing[key] === row[key]));
+        // A key the row does not carry is one the database makes up (a default id): it clashes with nothing.
+        const clash = keys.length > 0 && keys.every((key) => row[key] !== undefined) && table.some((existing) => keys.every((key) => existing[key] === row[key]));
         if (clash && ignore) continue;
         if (clash) return Response.json({ message: 'duplicate key' }, { status: 409 });
         // The database stamps a new row; the stand-in does the same for the one table where it matters.
-        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, rewriting: false, hidden_in_areas: false, ...row } : { ...row };
+        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, rewriting: false, hidden_in_areas: false, card_device_id: null, ...row } : { ...row };
         table.push(stored);
         inserted.push(stored);
       }
@@ -251,6 +267,34 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       return wantsRows ? Response.json(rows) : new Response(null, { status: 204 });
     }
     return Response.json({ message: 'method not supported by the stand-in' }, { status: 405 });
+  };
+
+  /**
+   * Storage as the server key sees it (M15): signing an upload address for one path, putting a
+   * file in directly, and asking whether a file is there. Nobody else gets any of it here: the
+   * app's own uploads go straight from the phone and never pass through `capture`.
+   */
+  const duplicate = () => Response.json({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }, { status: 400 });
+  const storage = async (request: Request, url: URL): Promise<Response> => {
+    if (who(request).role !== 'service') return Response.json({ statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' }, { status: 400 });
+    if (state.storageStatus !== 200) return Response.json({ statusCode: String(state.storageStatus), error: 'storage trouble' }, { status: state.storageStatus });
+    const rest = decodeURIComponent(url.pathname.replace('/storage/v1/object/', ''));
+    if (rest.startsWith('upload/sign/')) {
+      const path = rest.replace('upload/sign/', '');
+      if (request.method !== 'POST') return new Response('unexpected request', { status: 599 });
+      if (files.has(path)) return duplicate();
+      signed.push(path);
+      return Response.json({ url: `/object/upload/sign/${path}?token=signed-for-${signed.length}` });
+    }
+    // Storage says what a file was declared as when it was put there; a signed address checks nothing else.
+    if (request.method === 'HEAD') return new Response(null, { status: files.has(rest) ? 200 : 400, headers: files.has(rest) ? { 'Content-Type': declared.get(rest) ?? 'image/jpeg' } : {} });
+    if (request.method === 'POST') {
+      if (files.has(rest)) return duplicate();
+      files.add(rest);
+      stored.set(rest, { type: request.headers.get('content-type') ?? '', bytes: (await request.arrayBuffer()).byteLength });
+      return Response.json({ Key: rest });
+    }
+    return new Response('unexpected request', { status: 599 });
   };
 
   const openai = async (request: Request, body: string): Promise<Response> => {
@@ -279,7 +323,8 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
 
   const fetchImpl = (async (input: Request | URL | string, init?: RequestInit) => {
     const request = new Request(input, init);
-    const body = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.clone().text();
+    const binary = (request.headers.get('content-type') ?? '').startsWith('image/');
+    const body = request.method === 'GET' || request.method === 'HEAD' || binary ? '' : await request.clone().text();
     calls.push({ request, body });
     const url = new URL(request.url);
 
@@ -311,6 +356,7 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       const own = caller.role === 'user' && path.split('/')[1] === caller.id;
       return new Response(null, { status: own && files.has(path) ? 200 : 400 });
     }
+    if (url.pathname.startsWith('/storage/v1/object/')) return await storage(request, url);
     if (url.pathname.startsWith('/rest/v1/')) return rest(request, body, url);
     return new Response('unexpected request', { status: 599 });
   }) as typeof fetch;
@@ -329,6 +375,9 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     deps,
     tables,
     files,
+    stored,
+    signed,
+    declared,
     calls,
     state,
     openaiCalls: () => to('api.openai.com'),

@@ -1,0 +1,76 @@
+# scribe://capture when Scribe is not running, and when nobody is signed in (M15).
+# Uses nothing an earlier flow left, saves nothing, and ends signed in as `owner`.
+appId: com.percemato.scribe
+name: 132-capture-link-cold-start
+tags:
+  - capture
+  - auth
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# Scribe is closed. The link starts it on Ask, signed in as before, with the note ready.
+- stopApp
+- openLink: 'scribe://capture?mode=note'
+- extendedWaitUntil:
+    visible: 'Write a note'
+    timeout: 20000
+- assertNotVisible: 'Scribe is invitation only.'
+- tapOn:
+    id: sheet-back
+- assertVisible: 'AI chat'
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+- assertVisible: 'Hi, Perce'
+
+# Signed out, a link opens nothing: the sign-in screen stays.
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: sign-out
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: sign-out
+- assertVisible: 'Scribe is invitation only.'
+- openLink: 'scribe://capture?mode=note'
+- assertVisible: 'Scribe is invitation only.'
+- assertNotVisible: 'Write a note'
+- assertNotVisible:
+    id: capture-sheet
+
+# The same when the link starts Scribe signed out.
+- stopApp
+- openLink: 'scribe://capture?mode=record'
+- extendedWaitUntil:
+    visible: 'Scribe is invitation only.'
+    timeout: 20000
+- assertNotVisible:
+    id: recorder
+
+# And nothing opens by itself after signing in: the link was dropped, not kept for later.
+- tapOn:
+    id: email
+- inputText: ${EMAIL}
+- tapOn:
+    id: password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: sign-in-button
+- assertVisible: 'Hi, Perce'
+- tapOn: 'explore your memory'
+- assertVisible:
+    id: capture-button
+- assertNotVisible:
+    id: capture-sheet
+- assertNotVisible:
+    id: recorder
+- assertNotVisible:
+    id: recording-pill
+- assertNotVisible: 'Write a note'

@@ -2,6 +2,8 @@
 //   * deletes the audio of recordings whose day to go has come (audio is kept unless it was
 //     given one, M10), keeping their transcripts, and finishes recordings that were never stopped (the app was removed, the
 //     phone was lost) as far as their audio got;
+//   * takes away a save the share card made whose picture never arrived (M15): the row and
+//     the thumbnail the server kept for it;
 //   * shows again any save that is out of the Areas behind nothing (M14): one that was saved to
 //     be added to another and never was, a page of a save that is gone, and a page whose own read
 //     was lost. Nothing on the phone has to remember it;
@@ -33,6 +35,7 @@ export type SweepDeps = {
 export type SweepResult = {
   audio_deleted: number;
   closed: number;
+  /** Saves with nothing in them, removed: a recording that never recorded, a card's picture that never arrived. */
   removed: number;
   /** Saves that were out of the Areas behind nothing, and are shown again. */
   shown: number;
@@ -48,6 +51,11 @@ export type SweepResult = {
 
 /** A recording left open this long is not coming back. */
 export const ABANDONED_AFTER_HOURS = 48;
+/**
+ * A save the share card made is given this long for its picture to arrive. The address the card
+ * uploads to works for two hours (Storage's own rule), so after three nothing can come any more.
+ */
+export const CARD_PICTURE_AFTER_HOURS = 3;
 /** How long a deleted thing, or a request to delete an account, is left before it goes for good. */
 export const PURGE_AFTER_MINUTES = 60;
 /** A phone that nothing has used for this long is forgotten: its share token and its push token. */
@@ -132,6 +140,44 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
     await db.insert('job_log', { id: jobId, user_id: item.user_id, item_id: item.id, stage: 'ingest', status: 'queued' });
     await deps.start?.({ v: JOB_VERSION, kind: 'ingest', job_id: jobId, item_id: item.id, user_id: item.user_id });
     result.closed += 1;
+  }
+
+  // ------------------------------------------------------------ a card's picture that never arrived
+  // The share card saves a picture in two steps: the save (with its thumbnail, which the server
+  // keeps), then the picture itself, to an address the server signed. When the second never
+  // happens (the card was closed, or it was not the card at all), the save stays "queued" with a
+  // thumbnail of a picture that is not there. It is removed, row and thumbnail. Nothing a person
+  // saved is lost by that: when the card could not finish, the picture is still on the phone,
+  // and Scribe sends it as a new save when it is next opened.
+  //
+  // Left alone: a save whose picture did arrive (Scribe says so for it when it is next opened),
+  // one whose read was queued, and everything the app made itself (no mark).
+  //
+  // This runs before M14's pass below that shows again what is hidden behind nothing, on purpose.
+  // A card's save is never made to join another (the capture token may not send `joins` or
+  // `combine`), but the person can still make one a page from the app. One with no picture is
+  // removed here whether it is a page or not: there is nothing in it to give back, and shown first
+  // it would sit in an Area as a save that is never read until the next day's pass removed it.
+  // Its row in `item_relations` goes with it. A card's save whose picture did arrive is not
+  // touched here, so the pass below treats it as any other page.
+  const longAgo = new Date(Date.parse(now) - CARD_PICTURE_AFTER_HOURS * 60 * 60 * 1000).toISOString();
+  const waiting = await db.select<Owned & { original_path: string | null }>(
+    'items',
+    { card_device_id: { not: null }, status: 'queued', deleted_at: null, original_mime: 'image/jpeg', created_at: { lt: longAgo } },
+    { columns: 'id,user_id,original_path', limit: BATCH },
+  );
+  for (const item of waiting) {
+    const folder = `${item.user_id}/${item.id}`;
+    // Only a save whose files are where the server puts them: its own folder under its owner's.
+    if (!UUID.test(item.id) || !UUID.test(item.user_id) || item.original_path !== `${folder}/original.jpg`) continue;
+    const queued = await db.select('job_log', { item_id: item.id, user_id: item.user_id, stage: 'ingest' }, { columns: 'id', limit: 1 });
+    if (queued.length > 0) continue;
+    if ((await filesUnder(db, BUCKET_ORIGINALS, folder)).length > 0) continue;
+    // Files first: if this stops halfway, the row is still there and the next run finds it again.
+    await discardUnder(db, BUCKET_DERIVED, folder);
+    // Still queued and not deleted, in the same statement: a save that moved on meanwhile is not touched.
+    await db.remove('items', { id: item.id, user_id: item.user_id, status: 'queued', deleted_at: null });
+    result.removed += 1;
   }
 
   const hourAgo = new Date(Date.parse(now) - PURGE_AFTER_MINUTES * 60 * 1000).toISOString();

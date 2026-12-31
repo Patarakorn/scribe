@@ -12,6 +12,7 @@ import { E2E } from '@/lib/env';
 import { SERIF_FONTS } from '@/lib/fonts';
 import { stackAnimation } from '@/lib/motion-logic';
 import { persistOptions, queryClient } from '@/lib/query';
+import { quickCapture } from '@/lib/quick-capture';
 import { palettes } from '@/lib/tokens';
 import { AuthProvider, useAuth } from '@/providers/auth';
 import { ThemeProvider, useTheme } from '@/providers/theme';
@@ -41,6 +42,14 @@ function Screens() {
   useEffect(() => {
     if (!waiting) SplashScreen.hide();
   }, [waiting]);
+
+  // A capture link opened while signed out opens nothing, now or after signing in (M15). While the
+  // stored session is still being read the link waits: the capture provider takes it once it is there.
+  useEffect(() => {
+    if (loading || signedIn) return;
+    quickCapture.clear();
+    return quickCapture.subscribe(() => quickCapture.clear());
+  }, [loading, signedIn]);
 
   if (waiting) return null;
 

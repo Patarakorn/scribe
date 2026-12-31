@@ -1,0 +1,68 @@
+# scribe://capture from outside the app (M15), with Scribe already running. Maestro opens the link
+# as a Shortcut bound to Back Tap does. Uses nothing an earlier flow left; leaves one note in
+# `owner`'s library ("Quick capture note opened by a link"), wherever the stand-in files it.
+appId: com.percemato.scribe
+name: 130-capture-link
+tags:
+  - capture
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+# The plain link opens the capture sheet on its sources, over the screen that was showing.
+- tapOn:
+    id: tab-areas
+- openLink: 'scribe://capture'
+- assertVisible:
+    id: capture-sheet
+- assertVisible: 'AI chat'
+- assertNotVisible: 'Write a note'
+# A second link while the sheet is on its sources changes nothing.
+- openLink: 'scribe://capture'
+- assertVisible: 'AI chat'
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+# Still on Areas: the link went nowhere.
+- assertVisible:
+    id: area-school
+- assertNotVisible: 'Hi, Perce'
+
+# mode=note goes straight to the note, ready to type, and it saves like any note.
+- openLink: 'scribe://capture?mode=note'
+- assertVisible: 'Write a note'
+- tapOn:
+    id: note-input
+- inputText: 'Quick capture note opened by a link'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*'
+    timeout: 10000
+- assertVisible: 'Note · just now'
+- tapOn:
+    id: review-done
+
+# A mode Scribe does not know opens the plain sheet.
+- openLink: 'scribe://capture?mode=widget'
+- assertVisible: 'AI chat'
+- assertNotVisible: 'Write a note'
+
+# With the sheet on its sources, a link that names one goes on to it.
+- openLink: 'scribe://capture?mode=note'
+- assertVisible: 'Write a note'
+
+# Inside a step, a link changes nothing: what is being typed stays.
+- tapOn:
+    id: note-input
+- inputText: 'Half written'
+- openLink: 'scribe://capture?mode=camera'
+- assertVisible: 'Half written'
+- assertNotVisible: 'To capture what’s in front of you.'
+- assertNotVisible:
+    id: shutter

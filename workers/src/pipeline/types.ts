@@ -15,8 +15,8 @@ import type { PushSender } from '../push';
 export type Row = Record<string, unknown>;
 
 export type { PushSender };
-/** Every condition must hold. A list means "any of these"; null means "is null"; { lt } means "before" (a row with no value never matches). */
-export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string } | { gt: string }>;
+/** Every condition must hold. A list means "any of these"; null means "is null"; { not: null } means "has a value"; { lt } means "before" and { gt } "after" (a row with no value never matches either). */
+export type Filter = Record<string, string | number | boolean | null | readonly string[] | { lt: string } | { gt: string } | { not: null }>;
 
 export type Db = {
   /** `order`: one column, ascending. Without it the order is the store's own, which is no order to page by. */
