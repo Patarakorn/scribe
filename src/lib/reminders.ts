@@ -329,13 +329,16 @@ export async function acceptSuggestion(userId: string, id: string): Promise<Undo
   return { ok, undo: set('suggested') };
 }
 
-/** Dismiss on a suggestion: it is not offered again. */
-export function dismissSuggestion(userId: string, id: string): Promise<boolean> {
-  return attempt(
-    userId,
-    (rows) => patchRow(rows, id, { status: 'dismissed' }),
-    async () => fine(await supabase.from('reminders').update({ status: 'dismissed' }).eq('id', id)),
-  );
+/** Dismiss on a suggestion: it is not offered again. `undo` offers it again (M17). */
+export async function dismissSuggestion(userId: string, id: string): Promise<Undoable> {
+  const set = (status: 'dismissed' | 'suggested') => () =>
+    attempt(
+      userId,
+      (rows) => patchRow(rows, id, { status }),
+      // Undo only brings back what this dismissed: a suggestion added or changed meanwhile stays as it is.
+      async () => fine(await supabase.from('reminders').update({ status }).eq('id', id).eq('status', status === 'suggested' ? 'dismissed' : 'suggested')),
+    );
+  return { ok: await set('dismissed')(), undo: set('suggested') };
 }
 
 /** "In an hour" on an alert: the reminder stays due when it was, and alerts again at `until`. */

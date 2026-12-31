@@ -54,25 +54,6 @@ private struct DarkGlass: ViewModifier {
   }
 }
 
-/// The two seconds, running out from right to left.
-private struct Bar: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var left: CGFloat = 1
-
-  var body: some View {
-    Rectangle()
-      .fill(Color.white.opacity(0.5))
-      .frame(height: 3)
-      .scaleEffect(x: left, y: 1, anchor: .leading)
-      // With Reduce Motion the bar stays as it is; the card still saves when the two seconds are up.
-      .onAppear {
-        guard !reduceMotion else { return }
-        withAnimation(.linear(duration: ShareModel.seconds)) { left = 0 }
-      }
-      .accessibilityHidden(true)
-  }
-}
-
 private struct ChipButton: View {
   let chip: Chip
   let press: () -> Void
@@ -116,9 +97,76 @@ private struct PressStyle: ButtonStyle {
   }
 }
 
+/// A chip that does something rather than choose an Area: More… and New Area….
+private struct ActionChip: View {
+  let label: String
+  let symbol: String
+  let open: Bool
+  let press: () -> Void
+
+  var body: some View {
+    Button(action: press) {
+      HStack(spacing: 5) {
+        Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+        Text(label).font(sized(14, .medium)).lineLimit(1)
+      }
+      .foregroundStyle(open ? Ink.accent : Ink.t2)
+      .padding(.horizontal, 12)
+      .frame(minHeight: 36)
+      .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+      .padding(.vertical, 4)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressStyle())
+    .padding(.vertical, -4)
+    .accessibilityLabel(label)
+    .accessibilityAddTraits(open ? [.isSelected] : [])
+  }
+}
+
+/// More…: every Area, ticked when it is chosen, in a short list that scrolls.
+private struct AreaList: View {
+  @ObservedObject var model: ShareModel
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 0) {
+        ForEach(Array(model.allAreas.enumerated()), id: \.element.id) { index, area in
+          Button { model.pick(area) } label: {
+            HStack(spacing: 10) {
+              Text(area.emoji).font(sized(17))
+              Text(area.name).font(sized(15.5)).foregroundStyle(Ink.t1).lineLimit(1)
+              Spacer(minLength: 0)
+              if model.isChosen(area.id) {
+                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Ink.accent).accessibilityHidden(true)
+              }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(PressStyle())
+          .overlay(alignment: .top) {
+            if index > 0 { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 14) }
+          }
+          .accessibilityLabel(area.name)
+          .accessibilityAddTraits(model.isChosen(area.id) ? [.isSelected] : [])
+        }
+      }
+    }
+    .frame(maxHeight: 196)
+    .background(Ink.field, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    .padding(.top, 10)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Every Area")
+  }
+}
+
 private struct Card: View {
   @ObservedObject var model: ShareModel
-  @FocusState private var typing: Bool
+  @FocusState private var focus: Field?
+
+  private enum Field { case note, area }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -134,58 +182,102 @@ private struct Card: View {
         }
         .accessibilityElement(children: .combine)
         Spacer(minLength: 0)
-        Image(systemName: "checkmark")
-          .font(.system(size: 11, weight: .bold))
-          .foregroundStyle(Ink.onAccent)
-          .frame(width: 24, height: 24)
-          .background(Ink.accent, in: Circle())
-          .accessibilityHidden(true)
       }
 
-      if !model.chips.isEmpty {
+      // Scribe's suggestions, then More… and New Area…; the row scrolls when they do not fit.
+      ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(model.chips) { chip in
             ChipButton(chip: chip) { model.toggle(chip.id) }
           }
+          if !model.allAreas.isEmpty {
+            ActionChip(label: "More…", symbol: "chevron.down", open: model.showingMore) {
+              focus = nil
+              model.showingMore.toggle()
+            }
+          }
+          if !model.naming {
+            ActionChip(label: "New Area…", symbol: "plus", open: false) {
+              model.startNewArea()
+              focus = .area
+            }
+          }
         }
-        .padding(.top, 14)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Areas")
+        .padding(.vertical, 4)
+      }
+      .padding(.top, 10)
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("Areas")
+
+      if model.showingMore { AreaList(model: model) }
+
+      if model.naming {
+        HStack(spacing: 8) {
+          Image(systemName: "plus.circle.fill").foregroundStyle(Ink.accent).accessibilityHidden(true)
+          TextField("", text: $model.newAreaName, prompt: Text("New Area name").foregroundColor(Ink.t3))
+            .font(sized(15.5))
+            .foregroundStyle(Ink.t1)
+            .tint(Ink.accent)
+            .focused($focus, equals: .area)
+            .submitLabel(.done)
+            .onSubmit { focus = nil }
+            .textInputAutocapitalization(.words)
+            .onChange(of: model.newAreaName) { text in
+              if text.count > ShareModel.areaNameMax { model.newAreaName = String(text.prefix(ShareModel.areaNameMax)) }
+            }
+            .accessibilityLabel("New Area name")
+          Button {
+            focus = nil
+            model.dropNewArea()
+          } label: {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.t3).frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("No new Area")
+        }
+        .padding(.leading, 12)
+        .frame(minHeight: 46)
+        .background(Ink.field, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .padding(.top, 10)
       }
 
       TextField("", text: $model.note, prompt: Text("Add context (optional)").foregroundColor(Ink.t3))
         .font(sized(15.5))
         .foregroundStyle(Ink.t1)
         .tint(Ink.accent)
-        .focused($typing)
-        .submitLabel(.done)
-        .onSubmit { model.finish() }
+        .focused($focus, equals: .note)
+        .submitLabel(.send)
+        .onSubmit { model.send() }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
         .background(Ink.field, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .padding(.top, 12)
+        .padding(.top, 10)
         .accessibilityLabel("Add context")
 
-      if model.untimed {
-        Button(action: model.finish) {
-          Text("Done")
+      // The card waits for one of these (M17). Cancel takes the save back; Send keeps it as chosen.
+      HStack(spacing: 10) {
+        Button(action: model.cancel) {
+          Text("Cancel")
+            .font(sized(16, .semibold))
+            .foregroundStyle(Ink.t1)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Ink.field, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityHint("Takes the save back")
+        Button(action: model.send) {
+          Text("Send")
             .font(sized(16, .semibold))
             .foregroundStyle(Ink.onAccent)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Ink.accent, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .buttonStyle(PressStyle())
-        .padding(.top, 10)
+        .accessibilityHint("Keeps the save in the Areas chosen")
       }
+      .padding(.top, 12)
     }
     .padding(EdgeInsets(top: 16, leading: 16, bottom: 14, trailing: 16))
-    .overlay(alignment: .bottom) {
-      if let run = model.barRun { Bar().id(run) }
-    }
     .modifier(DarkGlass(radius: 30))
-    .onChange(of: typing) { now in
-      if now { model.hold() } else { model.release() }
-    }
   }
 }
 

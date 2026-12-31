@@ -51,7 +51,7 @@
 // settles it; it may still say its file is there, which only queues the read the new save waits for.
 //
 // Nothing a person saved is logged: log lines carry ids, statuses and setting names only.
-import { findSimilarArea } from '../_shared/shared/areas.ts';
+import { areaNameKey, findSimilarArea } from '../_shared/shared/areas.ts';
 import { coverJob, ingestJob, reindexJob, retranscribeJob, rewriteJob, segmentJob } from '../_shared/job-message.ts';
 import {
   CaptureRequest,
@@ -77,10 +77,11 @@ import type { ItemType } from '../_shared/shared/items.ts';
 import { smallJpeg } from '../_shared/shared/jpeg.ts';
 import { MODELS } from '../_shared/shared/models.ts';
 import { respondJson } from '../_shared/shared/openai.ts';
+import { languageOf } from '../_shared/shared/language.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
 import { audioDeleteAfterFor, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
-import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
+import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, TriageResult } from '../_shared/shared/triage.ts';
 import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
 import { callerKind } from '../_shared/caller.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
@@ -88,6 +89,7 @@ import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
 import { apart, insideGuide } from './apart.ts';
 import { moved } from './moved.ts';
+import { userLanguage } from './language.ts';
 import { combineNow, relation } from './relations.ts';
 
 export type CaptureDeps = {
@@ -336,7 +338,7 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     const data = parsed.data;
     // A save the card makes is a save of its own: it never names one to join (M14's `joins`), and
     // every action that adds to a save, takes a page out or gives one back is the app's alone.
-    const allowed = data.action === 'share_settle' || data.action === 'uploaded' || (data.action === 'create' && data.joins === undefined && (data.url !== undefined || cardPicture(data)));
+    const allowed = data.action === 'share_settle' || data.action === 'share_cancel' || data.action === 'uploaded' || (data.action === 'create' && data.joins === undefined && (data.url !== undefined || cardPicture(data)));
     if (!allowed) return json({ error: 'not allowed with a capture token' }, 403);
     const used = await server.update(`devices?id=eq.${deviceId}`, { last_used_at: deps.now().toISOString() });
     if (!used.ok) console.error('could not note the capture token’s use', { status: used.status });
@@ -358,6 +360,8 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     switch (parsed.data.action) {
       case 'share_settle':
         return await shareSettle(context, parsed.data);
+      case 'share_cancel':
+        return await shareCancel(context, parsed.data.id);
       case 'create':
         return await create(context, parsed.data);
       case 'uploaded':
@@ -596,7 +600,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   if (insertedNow && insertedNow.rows.length === 0) return await existing(context, input);
 
   const areas: AreaRef[] = areasResult.rows.map(areaRef);
-  const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
+  const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean; language?: unknown } } | undefined;
   const suggestions = profile?.settings?.suggestions_on !== false;
   // The phone's time zone is the person's: the pipeline dates source lines and reminders with it.
   // Signed in, the app says where the phone is, and that is kept (as since M1). A token does not
@@ -661,6 +665,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     facts: factTexts(factsResult.rows),
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
+    language: languageOf(profile?.settings),
   });
   // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
   const result: TriageResult | null = outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result;
@@ -724,6 +729,8 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
       reminder: reminderWrite && !reminderWrite.ok ? null : reminder,
       ...(link ? { type } : {}),
       ...(upload ?? {}),
+      // The card's own list of Areas is what the app last wrote for it, which can be old (M17).
+      ...(context.card ? { areas: areas.map(({ id, name, emoji }) => ({ id, name, emoji })) } : {}),
     },
     200,
     { 'Server-Timing': timing },
@@ -821,7 +828,8 @@ export type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'tr
   /** The Areas the person put the save in: only a reminder is asked for (M13, moved.ts). */
   filed?: readonly AreaRef[];
 };
-export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null };
+/** `language`: the one chosen in Profile (M17); absent writes as the save does. */
+export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null; language?: string };
 export type Triage = (input: TriageSubject, known: TriageKnown) => Promise<TriageOutcome>;
 
 async function triage(
@@ -863,6 +871,7 @@ async function triage(
     facts: known.facts,
     today: known.today,
     weekday: weekdayName(known.today),
+    language: known.language,
   });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), deps.triageTimeoutMs ?? TRIAGE_TIMEOUT_MS);
@@ -1096,7 +1105,7 @@ async function rewriteOriginal(context: Context, id: string): Promise<Response> 
 async function shareSettle(context: Context, input: CaptureShareSettle): Promise<Response> {
   const { user, userId, deps } = context;
   const id = input.id;
-  const found = await user.select(`items?select=id,status,source_url,original_path,original_mime,created_at,context_note,card_device_id,hidden_in_areas&id=eq.${id}&deleted_at=is.null`);
+  const found = await user.select(`items?select=id,status,source_url,original_path,original_mime,created_at,context_note,card_device_id,hidden_in_areas,triage&id=eq.${id}&deleted_at=is.null`);
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
   // A token settles what its own phone's card saved: not a save the app made, and not one that has
@@ -1110,9 +1119,16 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
   const age = deps.now().getTime() - Date.parse(String(item.created_at));
   if (!(age < SETTLE_WINDOW_MS)) return json({ error: 'too_late' }, 409);
 
-  const [areasResult, filedResult] = await Promise.all([user.select('areas?select=id,name&deleted_at=is.null'), user.select(`item_areas?select=area_id&item_id=eq.${id}`)]);
+  const [areasResult, filedResult] = await Promise.all([user.select('areas?select=id,name,sort&deleted_at=is.null'), user.select(`item_areas?select=area_id&item_id=eq.${id}`)]);
   const names = new Map(areasResult.rows.map((area) => [String(area.id), String(area.name)]));
-  const wanted = [...new Set(input.area_ids)].filter((areaId) => names.has(areaId));
+  // A new Area named on the card (M17): made by the person, or the one of that name they have.
+  let newAreaId: string | null = null;
+  if (input.new_area_name) {
+    newAreaId = await areaNamed(context, input.new_area_name, input.new_area_emoji ?? proposedEmoji(item.triage, input.new_area_name), areasResult.rows);
+    if (!newAreaId) return json({ error: 'try again' }, 500);
+    names.set(newAreaId, names.get(newAreaId) ?? input.new_area_name);
+  }
+  const wanted = [...new Set([...input.area_ids, ...(newAreaId ? [newAreaId] : [])])].filter((areaId) => names.has(areaId));
   const current = filedResult.rows.map((row) => String(row.area_id));
   const gone = current.filter((areaId) => !wanted.includes(areaId));
   const added = wanted.filter((areaId) => !current.includes(areaId));
@@ -1138,7 +1154,65 @@ async function shareSettle(context: Context, input: CaptureShareSettle): Promise
     if (item.status === 'ready') await (await rewrite(context, id, note)).body?.cancel();
     else await user.update(`items?id=eq.${id}`, notePatch(item.context_note, note));
   }
-  return json({ id, area_ids: wanted });
+  return json({ id, area_ids: wanted, ...(newAreaId ? { new_area_id: newAreaId } : {}) });
+}
+
+/** The emoji triage proposed for an Area of this name, when it proposed one; otherwise a folder. */
+function proposedEmoji(triage: unknown, name: string): string {
+  const proposal = TriageResult.safeParse(triage);
+  const proposed = proposal.success ? proposal.data.new_area : null;
+  return proposed && areaNameKey(proposed.name) === areaNameKey(name) ? proposed.emoji : '📁';
+}
+
+/**
+ * The person's Area with this name: the one they have (or nearly have, as triage counts it), or a
+ * new one made by them. Null when it could not be made.
+ */
+async function areaNamed(context: Context, name: string, emoji: string, areas: readonly Row[]): Promise<string | null> {
+  const { user, userId, deps } = context;
+  const have = findSimilarArea(name, areas.map((area) => ({ id: String(area.id), name: String(area.name) })));
+  if (have) return have.id;
+  const areaId = deps.uuid();
+  const sort = areas.reduce((max, area) => Math.max(max, Number(area.sort ?? 0)), 0) + 1;
+  const made = await user.insert('areas', { id: areaId, user_id: userId, name, emoji, created_by: 'user', cover_style: 'painting', sort });
+  if (made.ok) return areaId;
+  // Made a moment ago by the app or the pipeline (the unique index refused ours): use theirs.
+  const again = await user.select('areas?select=id,name&deleted_at=is.null');
+  const theirs = findSimilarArea(name, again.rows.map((area) => ({ id: String(area.id), name: String(area.name) })));
+  if (!theirs) console.error('the card could not make an Area', { status: made.status });
+  return theirs?.id ?? null;
+}
+
+// ------------------------------------------------------------------ share_cancel (M17)
+
+/**
+ * The share card's Cancel: the save it made a moment ago is taken back, with the reminder Scribe
+ * suggested for it. A token reaches only what its own phone's card saved in the last few minutes,
+ * as settling does, and only marks it deleted. The app may send it too, for a share it kept while offline.
+ */
+async function shareCancel(context: Context, id: string): Promise<Response> {
+  const { user, deps } = context;
+  const found = await user.select(`items?select=id,source_url,original_path,original_mime,created_at,card_device_id,deleted_at&id=eq.${id}`);
+  const item = found.rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (context.card && item.card_device_id !== context.deviceId) return json({ error: 'not_a_link' }, 409);
+  const picture = typeof item.original_path === 'string' && item.original_mime === 'image/jpeg';
+  if (typeof item.source_url !== 'string' && !picture) return json({ error: 'not_a_link' }, 409);
+  // Sent again after the answer was lost: it is gone already.
+  if ((item.deleted_at ?? null) !== null) return json({ id, cancelled: true });
+  const age = deps.now().getTime() - Date.parse(String(item.created_at));
+  if (!(age < SETTLE_WINDOW_MS)) return json({ error: 'too_late' }, 409);
+  const now = deps.now().toISOString();
+  const [gone, suggestions] = await Promise.all([
+    user.update(`items?id=eq.${id}&deleted_at=is.null`, { deleted_at: now }),
+    user.update(`reminders?source_item_id=eq.${id}&status=eq.suggested&deleted_at=is.null`, { deleted_at: now }),
+  ]);
+  if (!gone.ok) {
+    console.error('could not take back the share', { item_id: id, status: gone.status });
+    return json({ error: 'try again' }, 500);
+  }
+  if (!suggestions.ok) console.error('could not take back the share’s suggestion', { item_id: id, status: suggestions.status });
+  return json({ id, cancelled: true });
 }
 
 /**
@@ -1243,7 +1317,7 @@ async function refile(context: Context, areaId: string, itemIds: string[]): Prom
   if (settings.ai.mode === 'fake') {
     raw = fakeRefileRaw({ saves, areas });
   } else {
-    const prompt = refilePrompt({ saves, areas, deletedName: String(deleted.name) });
+    const prompt = refilePrompt({ saves, areas, deletedName: String(deleted.name), language: await userLanguage(context) });
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), REFILE_TIMEOUT_MS);
     try {
@@ -1472,6 +1546,7 @@ async function recordStop(context: Context, input: CaptureRecordStop): Promise<R
     facts: factTexts(factsResult.rows),
     today: localDate(deps.now(), knownZone(zone) ? zone : 'UTC'),
     link: null,
+    language: languageOf((profileResult.rows[0] as { settings?: { language?: unknown } | null } | undefined)?.settings),
   });
   // A recording's reminder comes from the full read, which hears all of it.
   const result: TriageResult | null = outcome.result ? { ...outcome.result, reminder: null } : null;

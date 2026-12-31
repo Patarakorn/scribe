@@ -23,7 +23,7 @@ import { useTheme } from '@/providers/theme';
 export default function Reminders() {
   const { colors } = useTheme();
   const { library } = useCapture();
-  const { rows, ready, today, openNew, openList, openSuggestion, accept, acceptAll, dismiss } = useRemindersApi();
+  const { rows, ready, today, openNew, openList, openSuggestion, accept, acceptAll, dismiss, dismissAll } = useRemindersApi();
   const [reviewing, setReviewing] = useState(false);
   const settings = useProfile(useAuth().session?.user.id).data?.settings;
 
@@ -96,6 +96,10 @@ export default function Reminders() {
           onAddAll={() => {
             setReviewing(false);
             acceptAll(suggestions);
+          }}
+          onDismissAll={() => {
+            setReviewing(false);
+            dismissAll(suggestions);
           }}
           onClose={() => setReviewing(false)}
         />

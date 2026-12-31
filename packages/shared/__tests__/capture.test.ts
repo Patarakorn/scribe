@@ -89,7 +89,16 @@ describe('links', () => {
   it('accepts the share card settling its save: Areas and a note', () => {
     expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [id], note: 'For the Tokyo trip' }).success).toBe(true);
     expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: null }).success).toBe(true);
-    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [id, id, id, id], note: null }).success).toBe(false);
+    // Five since M17, when More… lets the card choose beyond its suggestions; three before.
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [id, id, id, id, id], note: null }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [id, id, id, id, id, id], note: null }).success).toBe(false);
+    // A new Area named on the card (M17): a name an Area may have, and one emoji.
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: null, new_area_name: 'Tokyo trip', new_area_emoji: '🗼' }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: null, new_area_name: '   ' }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: null, new_area_name: 'x'.repeat(61) }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: null, new_area_name: 'Trip', new_area_emoji: 'two words' }).success).toBe(false);
+    expect(CaptureRequest.safeParse({ action: 'share_cancel', id }).success).toBe(true);
+    expect(CaptureRequest.safeParse({ action: 'share_cancel', id: 'nope' }).success).toBe(false);
     expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: ['nope'], note: null }).success).toBe(false);
     expect(CaptureRequest.safeParse({ action: 'share_settle', id, area_ids: [], note: 'x'.repeat(MAX_CONTEXT_NOTE_CHARS + 1) }).success).toBe(false);
   });

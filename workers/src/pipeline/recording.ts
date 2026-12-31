@@ -312,10 +312,10 @@ export function readChapters(raw: unknown, lines: readonly Segment[], max: numbe
  * Chapters a long transcript part by part, the parts side by side, and returns the chapters and
  * a digest of them: what the page of a two-hour recording is written from.
  */
-export async function chapterLong(deps: PipelineDeps, lines: readonly Segment[], title: string | null): Promise<{ chapters: Chapter[]; digest: string; usage: Usage | null }> {
+export async function chapterLong(deps: PipelineDeps, lines: readonly Segment[], title: string | null, language?: string): Promise<{ chapters: Chapter[]; digest: string; usage: Usage | null }> {
   const windows = transcriptWindows(lines.filter((line) => !isMarkerLine(line.text)), WINDOW_CHARS);
   const max = Math.max(1, Math.min(5, Math.floor(MAX_CHAPTERS / Math.max(1, windows.length))));
-  const answers = await sideBySide(windows, 4, (window, index) => deps.ai.chapter({ text: formatTimedText(window), title, part: index + 1, parts: windows.length, max }));
+  const answers = await sideBySide(windows, 4, (window, index) => deps.ai.chapter({ text: formatTimedText(window), title, part: index + 1, parts: windows.length, max, language }));
   const drafted = windows.flatMap((window, index) => readChapters(answers[index].raw, window, max)).slice(0, MAX_CHAPTERS);
   const digest = drafted
     .map((chapter) => [`[${clockLabel(chapter.t_start)}] ${chapter.title}${chapter.summary ? `: ${chapter.summary}` : ''}`, ...chapter.points.map((point) => `- ${point}`)].join('\n'))

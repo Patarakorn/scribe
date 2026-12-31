@@ -15,6 +15,8 @@ export type ProfileSettings = {
   increased_contrast?: boolean;
   /** Off: a recording's audio goes seven days after it ends. Kept unless turned off (M10). */
   keep_audio?: boolean;
+  /** The language Scribe writes in (M17): a code from LANGUAGES, or "auto" for the source's own. */
+  language?: string;
 };
 export type Profile = { id: string; display_name: string | null; avatar_path: string | null; settings: ProfileSettings };
 
@@ -56,7 +58,7 @@ export function useSetSettings(userId: string | undefined) {
       // Only the switches this save touched go back; a later tap on another one is kept.
       const now = queryClient.getQueryData<Profile>(key);
       if (!now || !context?.previous) return;
-      const back: ProfileSettings = {};
+      const back: Record<string, unknown> = {};
       for (const name of Object.keys(context.change) as (keyof ProfileSettings)[]) back[name] = context.previous.settings[name];
       queryClient.setQueryData<Profile>(key, { ...now, settings: { ...now.settings, ...back } });
     },

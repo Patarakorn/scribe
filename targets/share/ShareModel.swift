@@ -4,9 +4,10 @@ import UIKit
 import UniformTypeIdentifiers
 
 // What the card does (PRD 6.14). The link is kept on the phone first and sent at once. The card
-// shows two Areas, the first chosen when Scribe is sure, and a field for context. A bar runs for
-// two seconds; when it is out the choices are settled, a pill says where the save went, and the
-// card closes. The bar stops while the field has focus.
+// shows up to three Areas, those Scribe is sure of chosen, a More… list of every Area, New Area…,
+// and a field for context. Since M17 nothing is timed: the card waits for Send or Cancel. Send
+// settles the choices and a pill says where the save went; Cancel takes the save back. A tap
+// beside the card is Send, so nothing is lost by tapping away.
 //
 // A picture goes the same way (M15), with three differences. It is made small first and kept as a
 // JPEG beside its JSON. Sending it is three calls, not one: the save, the file to the address the
@@ -36,26 +37,23 @@ final class ShareModel: ObservableObject {
   @Published private(set) var from = "Link"
   @Published private(set) var chips: [Chip] = []
   @Published var note = ""
-  /// The two-second bar is running. Each new run has a new number, so the bar starts again.
-  @Published private(set) var barRun: Int? = nil
-  /// No bar: VoiceOver and Switch Control get a Done button instead of a deadline.
-  let untimed = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+  /// Every Area the person has, for More…: the app's list at first, the server's once it answers.
+  @Published private(set) var allAreas: [ShareArea] = []
+  @Published var showingMore = false
+  /// New Area… was tapped: the name field is open. Its text is what the new Area is called.
+  @Published private(set) var naming = false
+  @Published var newAreaName = ""
 
   var onClose: () -> Void = {}
   /// Where the card is drawn, in the window. Not published: nothing is redrawn when it moves.
   var cardFrame: CGRect = .zero
 
-  static let seconds: TimeInterval = {
-    #if DEBUG
-    // Development builds only: a longer bar, so the card can be walked through by hand.
-    if let folder = ShareStore.folder,
-      let text = try? String(contentsOf: folder.appendingPathComponent("debug-seconds.txt"), encoding: .utf8),
-      let wanted = TimeInterval(text.trimmingCharacters(in: .whitespacesAndNewlines)), wanted >= 1, wanted <= 60 {
-      return wanted
-    }
-    #endif
-    return 2
-  }()
+  /// The suggestions shown before More…
+  static let suggestions = 3
+  /// As many Areas as Scribe files one save in (MAX_SHARE_AREAS in packages/shared/src/capture.ts).
+  static let maxAreas = 5
+  /// AREA_NAME_MAX in packages/shared/src/areas.ts.
+  static let areaNameMax = 60
   private static let pillSeconds: TimeInterval = 1.6
   /// The first line of the Capture limit board's toast (packages/shared/src/usage.ts). The pill has one line.
   private static let limitLine = "That’s today’s limit for captures."
@@ -87,16 +85,16 @@ final class ShareModel: ObservableObject {
   private var isPictures = false
   /// How many pictures were shared, readable or not: the card's words are singular for one.
   private var sharedPictures = 0
-  /// How long the card waits for pictures still being sent once the two seconds are out.
+  /// How long the card waits for pictures still being sent once Send or Cancel is pressed.
   private static let pictureWait: TimeInterval = 8
   private var creating: Task<Sent<Created>, Never>?
-  private var timer: Task<Void, Never>?
-  private var runs = 0
-  private var held = false
+  /// Cancel was pressed while pictures were still going: the rest are not sent.
+  private var stopSending = false
   private var touched = false
   private var finished = false
-  /// The screen is up. Nothing is timed before it is: the two seconds and the pill are there to be seen,
-  /// and iOS can take longer to bring the screen up than either lasts.
+  /// What Scribe would name a new Area for this save, to fill New Area… with.
+  private var proposal: Created.Proposal?
+  /// The screen is up. The pill waits for it, since iOS can take longer to bring the screen up than the pill lasts.
   private var onScreen = false
   /// Where the server filed the save by itself.
   private var filed: [String]? = nil
@@ -122,9 +120,9 @@ final class ShareModel: ObservableObject {
     guard ShareStore.keep(link) else { return end(with: "Couldn’t save this link") }
 
     from = "Link from \(Self.site(link.url))"
-    chips = config.areas.prefix(2).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
+    allAreas = config.areas
+    chips = config.areas.prefix(Self.suggestions).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
     phase = .card
-    arm()
 
     let sending = Task { await api.create(id: link.id, url: link.url, capturedAt: link.captured_at, timezone: link.timezone) }
     creating = sending
@@ -133,15 +131,7 @@ final class ShareModel: ObservableObject {
     switch sent {
     case .ok(let created):
       filed = created.area_ids
-      guard !touched else { return }
-      // Scribe's own suggestions take the place of the first guesses, and the two seconds start again.
-      let wanted = created.area_ids + ((created.triage?.areas ?? []).map { $0.area_id })
-      var seen = Set<String>()
-      let suggested = wanted.filter { seen.insert($0).inserted }.compactMap { id in config.areas.first { $0.id == id } }.prefix(2)
-      if !suggested.isEmpty {
-        chips = suggested.map { Chip(id: $0.id, label: $0.label, name: $0.name, on: created.area_ids.contains($0.id)) }
-      }
-      if !held { arm() }
+      heard(created)
     case .refused:
       ShareStore.drop(id: link.id)
       end(with: "Couldn’t save this link")
@@ -162,9 +152,9 @@ final class ShareModel: ObservableObject {
     isPictures = true
     sharedPictures = providers.count
     from = Self.count(providers.count)
-    chips = config.areas.prefix(2).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
+    allAreas = config.areas
+    chips = config.areas.prefix(Self.suggestions).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
     phase = .card
-    arm()
 
     // Each picture is made small and kept on the phone before anything is sent, so none is lost
     // whatever happens next. This is the phone's own work and takes a moment a picture.
@@ -199,6 +189,8 @@ final class ShareModel: ObservableObject {
     // the card closes (`settlePictures`, `leave`), never here: this only notes how far each got.
     var limited = false
     for (index, picture) in pictures.enumerated() {
+      // Cancel: what has not gone yet stays here, and is thrown away.
+      if stopSending { break }
       guard let prepared = made[picture.id] else { continue }
       if limited {
         // The day's limit refused the one before: the rest would be refused the same way.
@@ -208,16 +200,8 @@ final class ShareModel: ObservableObject {
       let sent = await api.createPicture(id: picture.id, picture: prepared, type: picture.type, capturedAt: picture.captured_at, timezone: picture.timezone, batchId: picture.batch_id)
       switch sent {
       case .ok(let created):
-        if index == 0, !finished, !touched {
-          // Scribe's own suggestions for the first picture take the place of the first guesses.
-          let wanted = created.area_ids + ((created.triage?.areas ?? []).map { $0.area_id })
-          var seen = Set<String>()
-          let suggested = wanted.filter { seen.insert($0).inserted }.compactMap { id in config.areas.first { $0.id == id } }.prefix(2)
-          if !suggested.isEmpty {
-            chips = suggested.map { Chip(id: $0.id, label: $0.label, name: $0.name, on: created.area_ids.contains($0.id)) }
-          }
-          if !held { arm() }
-        }
+        // Scribe's own suggestions for the first picture take the place of the first guesses.
+        if index == 0, !finished { heard(created) }
         var there = created.uploaded == true
         if !there, let path = created.upload_path, let file = ShareStore.pictureFile(id: picture.id) {
           there = await api.upload(path: path, file: file)
@@ -250,7 +234,7 @@ final class ShareModel: ObservableObject {
   /// The card's end for pictures: what `settle` is for a link.
   private func settlePictures() async {
     guard let api else { return close() }
-    // The phone's own work always ends; the sending gets a few seconds more than the bar gave it.
+    // The phone's own work always ends; the sending gets a few seconds more after Send.
     await wait(upTo: 30) { self.picturesKept }
     await wait(upTo: Self.pictureWait) { self.picturesSent }
     guard !pictures.isEmpty else { return show(.message(Self.unread(sharedPictures))) }
@@ -267,11 +251,12 @@ final class ShareModel: ObservableObject {
         if needsSettling(filed: filed) {
           // Untouched chips leave the filing to Scribe; only the note is added then.
           let areas = touched ? chosen : filed
-          if await api.settle(id: picture.id, areaIds: areas, note: typed) {
+          if await api.settle(id: picture.id, areaIds: areas, note: typed, newArea: newArea) {
             ShareStore.dropPicture(id: picture.id)
           } else {
             picture.area_ids = areas
             picture.note = typed
+            Self.wish(&picture, newArea)
             ShareStore.keep(picture)
           }
         } else {
@@ -281,6 +266,7 @@ final class ShareModel: ObservableObject {
         waiting += 1
         picture.area_ids = touched ? chosen : []
         picture.note = typed
+        Self.wish(&picture, newArea)
         ShareStore.keep(picture)
       case .refused:
         ShareStore.dropPicture(id: picture.id)
@@ -298,9 +284,9 @@ final class ShareModel: ObservableObject {
       // One picture says where it went, as a link does. Several may have gone to different Areas.
       var names = chips.filter(\.on).map(\.name)
       if !touched {
-        names = pictures.count == 1 ? (firstFiled ?? []).compactMap { id in chips.first { $0.id == id }?.name } : []
+        names = pictures.count == 1 ? (firstFiled ?? []).compactMap { id in areaName(id) } : []
       }
-      show(.saved(Self.where(names)))
+      show(.saved(Self.where(names + [newArea?.name].compactMap { $0 })))
     } else {
       show(.message(pictures.count == 1 ? "Couldn’t save this photo" : "Couldn’t save these photos"))
     }
@@ -319,9 +305,39 @@ final class ShareModel: ObservableObject {
         // Scribe sends the rest the next time it is opened.
         picture.area_ids = touched ? chosen : []
         picture.note = typed
+        Self.wish(&picture, newArea)
         ShareStore.keep(picture)
       }
     }
+  }
+
+  /// Cancel with pictures on the card: each that reached Scribe is taken back, and the rest are not sent.
+  private func takeBackPictures() async {
+    guard let api else { return close() }
+    stopSending = true
+    await wait(upTo: 30) { self.picturesKept }
+    await wait(upTo: Self.pictureWait) { self.picturesSent }
+    for var picture in pictures {
+      switch pictureStates[picture.id] ?? .waiting {
+      case .inScribe:
+        if await api.cancel(id: picture.id) {
+          ShareStore.dropPicture(id: picture.id)
+        } else {
+          picture.cancelled = true
+          ShareStore.keep(picture)
+        }
+      case .waiting where picturesSent:
+        // Never sent.
+        ShareStore.dropPicture(id: picture.id)
+      case .waiting, .later:
+        // It may have reached Scribe without an answer: the app takes it back if it did.
+        picture.cancelled = true
+        ShareStore.keep(picture)
+      case .refused, .limit:
+        ShareStore.dropPicture(id: picture.id)
+      }
+    }
+    show(.message("Not saved"))
   }
 
   private static func count(_ pictures: Int) -> String {
@@ -337,9 +353,8 @@ final class ShareModel: ObservableObject {
     guard !onScreen else { return }
     onScreen = true
     switch phase {
-    case .card: if !held { arm() }
     case .saved, .message: linger()
-    case .loading: break
+    case .card, .loading: break
     }
   }
 
@@ -347,34 +362,75 @@ final class ShareModel: ObservableObject {
 
   func toggle(_ id: String) {
     guard phase == .card, let at = chips.firstIndex(where: { $0.id == id }) else { return }
+    // Scribe files a save in at most five Areas, the new one included.
+    if !chips[at].on, chosen.count + (newArea == nil ? 0 : 1) >= Self.maxAreas { return refuse() }
     touched = true
     chips[at].on.toggle()
     // A chip toggled: a light tap (PRD section 9).
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    if !held { arm() }
   }
 
-  /// The field has focus: the bar stops until it is left.
-  func hold() {
-    held = true
-    timer?.cancel()
-    barRun = nil
+  /// From More…: an Area not among the chips joins them, chosen; one already there is toggled.
+  func pick(_ area: ShareArea) {
+    guard phase == .card else { return }
+    if chips.contains(where: { $0.id == area.id }) { return toggle(area.id) }
+    if chosen.count + (newArea == nil ? 0 : 1) >= Self.maxAreas { return refuse() }
+    touched = true
+    chips.append(Chip(id: area.id, label: area.label, name: area.name, on: true))
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }
 
-  /// The field was left without Return: that is the person's "done" as well.
-  func release() {
-    guard held else { return }
-    held = false
-    finish()
+  func isChosen(_ id: String) -> Bool { chips.contains { $0.id == id && $0.on } }
+
+  /// New Area…: the name field opens, with Scribe's own name for one when it has one.
+  func startNewArea() {
+    guard phase == .card else { return }
+    showingMore = false
+    naming = true
+    if newAreaName.isEmpty, let proposal { newAreaName = proposal.name }
   }
 
-  /// Done, Return, a tap outside the card, or the bar running out.
-  func finish() {
+  func dropNewArea() {
+    naming = false
+    newAreaName = ""
+  }
+
+  /// Send, Return in the note, or a tap beside the card.
+  func send() {
     guard phase == .card, !finished else { return }
     finished = true
-    timer?.cancel()
-    barRun = nil
     Task { await settle() }
+  }
+
+  /// Cancel: the save is taken back, and the pill says so.
+  func cancel() {
+    guard phase == .card, !finished else { return }
+    finished = true
+    Task { await takeBack() }
+  }
+
+  private func refuse() {
+    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    UIAccessibility.post(notification: .announcement, argument: "Up to \(Self.maxAreas) Areas")
+  }
+
+  /// Scribe has answered for the save (the first picture, when there are several).
+  private func heard(_ created: Created) {
+    if let areas = created.areas { allAreas = areas }
+    if let proposed = created.triage?.new_area {
+      proposal = proposed
+      if naming, newAreaName.isEmpty { newAreaName = proposed.name }
+    }
+    // Once the chips have been touched they are the person's, and stay as they are.
+    guard !touched else { return }
+    let wanted = created.area_ids + ((created.triage?.areas ?? []).map { $0.area_id })
+    var seen = Set<String>()
+    let suggested = wanted.filter { seen.insert($0).inserted }.compactMap { id in allAreas.first { $0.id == id } }.prefix(Self.suggestions)
+    if !suggested.isEmpty {
+      chips = suggested.map { Chip(id: $0.id, label: $0.label, name: $0.name, on: created.area_ids.contains($0.id)) }
+    } else {
+      chips = allAreas.prefix(Self.suggestions).map { Chip(id: $0.id, label: $0.label, name: $0.name, on: false) }
+    }
   }
 
   /// The card was pulled away before it finished: what was chosen is not lost.
@@ -382,14 +438,13 @@ final class ShareModel: ObservableObject {
     if isPictures {
       guard !finished else { return }
       finished = true
-      timer?.cancel()
       return leavePictures()
     }
     guard !finished, var link = kept else { return }
     finished = true
-    timer?.cancel()
     link.area_ids = touched ? chosen : []
     link.note = typed
+    Self.wish(&link, newArea)
     if let filed, !needsSettling(filed: filed) {
       ShareStore.drop(id: link.id)
     } else {
@@ -406,20 +461,31 @@ final class ShareModel: ObservableObject {
     return text.isEmpty ? nil : text
   }
 
-  private func needsSettling(filed: [String]) -> Bool {
-    typed != nil || (touched && Set(chosen) != Set(filed))
+  /// The new Area named on the card, if one is. Its emoji is Scribe's for that name, or a folder.
+  private var newArea: NewArea? {
+    guard naming else { return nil }
+    let name = String(newAreaName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.areaNameMax)).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return nil }
+    let emoji = proposal.flatMap { $0.name.lowercased() == name.lowercased() ? $0.emoji : nil } ?? "📁"
+    return NewArea(name: name, emoji: emoji)
   }
 
-  private func arm() {
-    guard !untimed, !finished, onScreen else { return }
-    timer?.cancel()
-    runs += 1
-    barRun = runs
-    timer = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: UInt64(Self.seconds * 1_000_000_000))
-      guard !Task.isCancelled else { return }
-      self?.finish()
-    }
+  private func needsSettling(filed: [String]) -> Bool {
+    typed != nil || newArea != nil || (touched && Set(chosen) != Set(filed))
+  }
+
+  private func areaName(_ id: String) -> String? {
+    chips.first { $0.id == id }?.name ?? allAreas.first { $0.id == id }?.name
+  }
+
+  private static func wish(_ link: inout KeptLink, _ newArea: NewArea?) {
+    link.new_area_name = newArea?.name
+    link.new_area_emoji = newArea?.emoji
+  }
+
+  private static func wish(_ picture: inout KeptPicture, _ newArea: NewArea?) {
+    picture.new_area_name = newArea?.name
+    picture.new_area_emoji = newArea?.emoji
   }
 
   private func settle() async {
@@ -427,27 +493,30 @@ final class ShareModel: ObservableObject {
     guard var link = kept, let api else { return close() }
     let sent = await creating?.value ?? .later
     var names = chips.filter(\.on).map(\.name)
+    let made = newArea
 
     switch sent {
     case .ok(let created):
       if needsSettling(filed: created.area_ids) {
-        // Untouched chips leave the filing to Scribe; only the note is added then.
+        // Untouched chips leave the filing to Scribe; only the note and a new Area are added then.
         let areas = touched ? chosen : created.area_ids
-        if await api.settle(id: link.id, areaIds: areas, note: typed) {
+        if await api.settle(id: link.id, areaIds: areas, note: typed, newArea: made) {
           ShareStore.drop(id: link.id)
         } else {
           link.area_ids = areas
           link.note = typed
+          Self.wish(&link, made)
           ShareStore.keep(link)
         }
       } else {
         ShareStore.drop(id: link.id)
       }
-      if !touched { names = created.area_ids.compactMap { id in chips.first { $0.id == id }?.name } }
-      show(.saved(Self.where(names)))
+      if !touched { names = created.area_ids.compactMap { id in areaName(id) } }
+      show(.saved(Self.where(names + [made?.name].compactMap { $0 })))
     case .later:
       link.area_ids = chosen
       link.note = typed
+      Self.wish(&link, made)
       ShareStore.keep(link)
       show(.saved("Saved on this iPhone"))
     case .refused:
@@ -459,10 +528,30 @@ final class ShareModel: ObservableObject {
     }
   }
 
+  /// Cancel with a link on the card. Kept on the phone and marked when Scribe cannot be told now.
+  private func takeBack() async {
+    if isPictures { return await takeBackPictures() }
+    guard var link = kept, let api else { return close() }
+    switch await creating?.value ?? .later {
+    case .ok:
+      if await api.cancel(id: link.id) {
+        ShareStore.drop(id: link.id)
+      } else {
+        link.cancelled = true
+        ShareStore.keep(link)
+      }
+    case .later:
+      // It may have reached Scribe without an answer: the app takes it back if it did, and never sends it.
+      link.cancelled = true
+      ShareStore.keep(link)
+    case .refused, .limit:
+      ShareStore.drop(id: link.id)
+    }
+    show(.message("Not saved"))
+  }
+
   private func end(with text: String) {
     finished = true
-    timer?.cancel()
-    barRun = nil
     show(.message(text))
   }
 

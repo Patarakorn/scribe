@@ -41,6 +41,7 @@ import {
   WEB_SEARCHES_PER_DAY,
   type WebSource,
 } from '../_shared/shared/ask.ts';
+import { languageOf } from '../_shared/shared/language.ts';
 import { localDate } from '../_shared/shared/dates.ts';
 import { fakeChatStep, fakeConversationTitle, fakeEmbedding, fakeSuggestions } from '../_shared/shared/fake-ai.ts';
 import { EMBEDDING_DIMENSIONS, MODELS } from '../_shared/shared/models.ts';
@@ -156,7 +157,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
 
 const clip = (value: string, length: number) => (value.length <= length ? value : `${value.slice(0, length - 1).trimEnd()}…`);
 
-async function suggest({ settings, deps, user }: Context): Promise<Response> {
+async function suggest({ settings, deps, user, userId }: Context): Promise<Response> {
   const recent = await user.select('items?status=eq.ready&deleted_at=is.null&select=id,title,type&order=captured_at.desc&limit=12');
   const saves = recent.rows.flatMap((row) => (typeof row.title === 'string' && row.title ? [{ title: row.title, type: String(row.type), area: null }] : []));
   if (saves.length === 0) return json({ chips: [] });
@@ -164,7 +165,8 @@ async function suggest({ settings, deps, user }: Context): Promise<Response> {
   const fallback = () => json({ chips: fakeSuggestions(saves) });
   if (settings.ai.mode === 'fake') return fallback();
   try {
-    const prompt = suggestionChipsPrompt(saves);
+    const profile = await user.select(`profiles?id=eq.${userId}&select=settings`);
+    const prompt = suggestionChipsPrompt(saves, languageOf((profile.rows[0] as { settings?: { language?: unknown } | null } | undefined)?.settings));
     const { json: answer } = await respondJson({ apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: AbortSignal.timeout(8000) }, { model: MODELS.triage, ...prompt, schema: STARTER_CHIPS_SCHEMA, maxOutputTokens: 400 });
     const chips = ((answer as { chips?: unknown }).chips as StarterChip[] | undefined) ?? [];
     const clean = chips
@@ -202,7 +204,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
   const question = input.message.text;
 
   const [profile, areaRows, goalRows, factRows, conversationRows, messageRows] = await Promise.all([
-    user.select(`profiles?id=eq.${userId}&select=timezone`),
+    user.select(`profiles?id=eq.${userId}&select=timezone,settings`),
     user.select('areas?deleted_at=is.null&select=id,name,emoji,sort&order=sort.asc'),
     user.select('goals?active=is.true&select=text,sort&order=sort.asc&limit=20'),
     user.select('memory_facts?active=is.true&select=text&limit=40'),
@@ -212,6 +214,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
   if (!areaRows.ok || !conversationRows.ok || !messageRows.ok) return json({ error: 'try again' }, 503);
 
   const profileZone = validZone(profile.rows[0]?.timezone) ?? 'UTC';
+  const language = languageOf((profile.rows[0] as { settings?: { language?: unknown } | null } | undefined)?.settings);
   const timeZone = validZone(input.timezone) ?? profileZone;
   const usageDay = localDate(now, profileZone);
   const conversation = conversationRows.rows[0] as { title?: string | null; context?: unknown; deleted_at?: string | null } | undefined;
@@ -448,6 +451,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
           chips,
           webSearch: tools.web !== 'none',
           hasPhoto: input.photo !== undefined,
+          language,
           locationMissing: input.location_wanted === true && location === null,
         }),
         messages,
@@ -527,7 +531,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
       try {
         const named =
           settings.ai.mode === 'openai'
-            ? ((await respondJson({ apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: AbortSignal.timeout(10_000) }, { model: MODELS.triage, ...conversationTitlePrompt(question, words), schema: CONVERSATION_TITLE_SCHEMA, maxOutputTokens: 200 }))
+            ? ((await respondJson({ apiKey: settings.ai.apiKey, fetch: deps.fetch, signal: AbortSignal.timeout(10_000) }, { model: MODELS.triage, ...conversationTitlePrompt(question, words, language), schema: CONVERSATION_TITLE_SCHEMA, maxOutputTokens: 200 }))
                 .json as { title?: unknown; summary?: unknown })
             : fakeConversationTitle(question, words);
         if (typeof named.title === 'string' && named.title.trim()) naming = { title: clip(sentenceCaseTitle(named.title.trim(), `${question}\n${words}`), TITLE_MAX), summary: typeof named.summary === 'string' ? clip(named.summary.trim(), SUMMARY_MAX) : null };

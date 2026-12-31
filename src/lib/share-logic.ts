@@ -7,6 +7,8 @@
 //   share/outbox/<id>.json   a link or a picture the card kept (card writes, app sends and removes)
 //   share/outbox/<id>.jpg    that picture, already made small enough to send (M15)
 //   share/inbox/…            pictures "Save to Scribe" handed over (M15, quick-capture-logic.ts)
+import { AREA_NAME_MAX, isSingleEmoji } from '@scribe/shared/areas';
+import { MAX_SHARE_AREAS } from '@scribe/shared/capture';
 import { parseLink } from '@scribe/shared/links';
 
 import { draftFromLink, type CaptureFile } from '@/lib/capture-logic';
@@ -22,7 +24,6 @@ export const SHARE_INBOX_FOLDER = 'inbox';
 
 const VERSION = 1;
 const MAX_AREAS = 40;
-const MAX_SHARE_AREAS = 3;
 /** The same length as a context note (PRD 6.5), which is what the note becomes. */
 const MAX_NOTE_CHARS = 4000;
 const MAX_UNREVOKED = 20;
@@ -137,8 +138,20 @@ export function leftBehind(list: readonly Unrevoked[], userId: string, inUse: st
   return list.filter((entry) => entry.user_id === userId && entry.device_id !== inUse).map((entry) => entry.device_id);
 }
 
+/**
+ * What the card asks of a save it kept beyond the save itself (M17): Cancel was pressed, so the
+ * save is taken back if Scribe has it and never sent if not; or a new Area was named for it.
+ */
+export type CardWishes = { cancelled?: true; newArea?: { name: string; emoji: string } };
+
+function cardWishes(raw: Record<string, unknown>): CardWishes {
+  const name = typeof raw.new_area_name === 'string' ? raw.new_area_name.trim().slice(0, AREA_NAME_MAX).trim() : '';
+  const emoji = typeof raw.new_area_emoji === 'string' && isSingleEmoji(raw.new_area_emoji) ? raw.new_area_emoji : '📁';
+  return { ...(raw.cancelled === true ? { cancelled: true as const } : {}), ...(name ? { newArea: { name, emoji } } : {}) };
+}
+
 /** A link the card kept because it could not reach Scribe. */
-export type SharedLink = { id: string; userId: string; url: string; capturedAt: string; timezone: string; areaIds: string[]; note: string | null };
+export type SharedLink = { id: string; userId: string; url: string; capturedAt: string; timezone: string; areaIds: string[]; note: string | null } & CardWishes;
 
 export function parseSharedLink(text: string | null | undefined): SharedLink | null {
   if (!text) return null;
@@ -154,7 +167,7 @@ export function parseSharedLink(text: string | null | undefined): SharedLink | n
   const timezone = typeof raw.timezone === 'string' && raw.timezone ? raw.timezone : 'UTC';
   const areaIds = (Array.isArray(raw.area_ids) ? raw.area_ids : []).filter(isId).slice(0, MAX_SHARE_AREAS);
   const note = typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, MAX_NOTE_CHARS) : null;
-  return { id: raw.id, userId: raw.user_id, url: raw.url, capturedAt: new Date(raw.captured_at).toISOString(), timezone, areaIds, note };
+  return { id: raw.id, userId: raw.user_id, url: raw.url, capturedAt: new Date(raw.captured_at).toISOString(), timezone, areaIds, note, ...cardWishes(raw) };
 }
 
 /** The shared link as a capture in Scribe's own outbox, which sends it like a pasted link. */
@@ -184,7 +197,7 @@ export type SharedImage = {
   note: string | null;
   /** Pictures shared in one go share a batch, so they stay together where saves are listed by import. */
   batchId: string | null;
-};
+} & CardWishes;
 
 export function parseSharedImage(text: string | null | undefined): SharedImage | null {
   if (!text) return null;
@@ -212,6 +225,7 @@ export function parseSharedImage(text: string | null | undefined): SharedImage |
     areaIds,
     note,
     batchId: isId(raw.batch_id) ? raw.batch_id : null,
+    ...cardWishes(raw),
   };
 }
 

@@ -46,11 +46,17 @@ describe('a picture the share card kept', () => {
     }
   });
 
-  it('keeps at most three Areas and a note no longer than a context note', () => {
+  it('keeps at most five Areas (three before M17) and a note no longer than a context note', () => {
     const areas = Array.from({ length: 6 }, (_, index) => `${String(index).padStart(8, '0')}-0000-4000-8000-000000000000`);
-    expect(parseSharedImage(kept({ area_ids: [...areas, 'nope'] }))?.areaIds).toHaveLength(3);
+    expect(parseSharedImage(kept({ area_ids: [...areas, 'nope'] }))?.areaIds).toHaveLength(5);
     expect(parseSharedImage(kept({ note: 'x'.repeat(5000) }))?.note).toHaveLength(4000);
     expect(parseSharedImage(kept({ note: '  ' }))?.note).toBeNull();
+  });
+
+  it('says when the card’s Cancel was pressed, and carries a new Area named on it (M17)', () => {
+    expect(parseSharedImage(kept({ cancelled: true }))?.cancelled).toBe(true);
+    expect(parseSharedImage(kept())).not.toHaveProperty('cancelled');
+    expect(parseSharedImage(kept({ new_area_name: 'Beach' }))?.newArea).toEqual({ name: 'Beach', emoji: '📁' });
   });
 });
 

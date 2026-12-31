@@ -28,6 +28,7 @@
     "./triage": "./src/triage.ts",
     "./understand": "./src/understand.ts",
     "./prompts": "./src/prompts.ts",
+    "./language": "./src/language.ts",
     "./fake-ai": "./src/fake-ai.ts",
     "./openai": "./src/openai.ts",
     "./covers": "./src/covers.ts",

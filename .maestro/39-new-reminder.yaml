@@ -14,13 +14,16 @@ tags:
     id: reminder-day-0
     selected: true
 
-# The day and the time are read from what is typed, and their chips light up.
+# The day and the time are read from what is typed, and their chips light up. The day typed is
+# three days from today, so it is never Today or Tomorrow, whatever day the flow runs on.
+- evalScript: ${output.weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][(new Date().getDay() + 3) % 7]}
+- evalScript: ${output.short = output.weekday.slice(0, 3)}
 - tapOn:
     id: reminder-title
-- inputText: 'Call the ryokan Saturday 9am'
+- inputText: 'Call the ryokan ${output.weekday} 9am'
+# Its chip is the weekend's when that day is a Saturday, or one of its own: found by its text.
 - assertVisible:
-    id: reminder-day-2
-    text: 'Sat, .*'
+    text: '${output.short}, .*'
     selected: true
 - assertVisible:
     id: reminder-time-09:00
@@ -38,7 +41,7 @@ tags:
     id: reminder-save
 
 # The toast says when, and View opens the list the reminder is on. Its title has lost the date words.
-- assertVisible: 'Added · Sat, .*, 9:00 AM'
+- assertVisible: 'Added · ${output.short}, .*, 9:00 AM'
 - tapOn: 'View'
 - assertVisible:
     id: reminders-list-title

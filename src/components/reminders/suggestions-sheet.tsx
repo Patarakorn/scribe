@@ -20,14 +20,17 @@ type Props = {
   onEdit: (card: Suggestion) => void;
   onDismiss: (id: string) => void;
   onAddAll: () => void;
+  /** M17: every suggestion put away at once, with one Undo. */
+  onDismissAll: () => void;
   onClose: () => void;
 };
 
 /**
  * Every reminder Scribe suggested and nobody has answered (M10): Reminders shows the first on one
- * card, and this sheet holds them all, each with its own Add and Dismiss, and Add all for the lot.
+ * card, and this sheet holds them all, each with its own Add and Dismiss, and Add all and Dismiss all
+ * for the lot (M17).
  */
-export function SuggestionsSheet({ open, cards, items, onAdd, onEdit, onDismiss, onAddAll, onClose }: Props) {
+export function SuggestionsSheet({ open, cards, items, onAdd, onEdit, onDismiss, onAddAll, onDismissAll, onClose }: Props) {
   const { colors } = useTheme();
   const { height } = useWindowDimensions();
   return (
@@ -66,8 +69,14 @@ export function SuggestionsSheet({ open, cards, items, onAdd, onEdit, onDismiss,
           );
         })}
       </DismissScrollView>
-      <View style={{ paddingTop: 12 }}>
-        <PrimaryButton label={cards.length === 1 ? 'Add' : `Add all ${cards.length}`} onPress={onAddAll} testID="suggestions-add-all" />
+      {/* Dismiss all is the quiet one: adding is what the sheet is for, and its Undo is one tap away. */}
+      <View style={{ paddingTop: 12, flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <PrimaryButton label={cards.length === 1 ? 'Dismiss' : 'Dismiss all'} tone="quiet" onPress={onDismissAll} testID="suggestions-dismiss-all" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <PrimaryButton label={cards.length === 1 ? 'Add' : `Add all ${cards.length}`} onPress={onAddAll} testID="suggestions-add-all" />
+        </View>
       </View>
     </Sheet>
   );

@@ -1,15 +1,25 @@
 import Foundation
 
 // The calls the capture token allows: save a link or a picture, say that a picture's file is in
-// storage, and settle the save's Areas and note. The token travels in a header and is never
-// written anywhere else.
+// storage, settle the save's Areas and note, and take back what the card just saved (M17). The
+// token travels in a header and is never written anywhere else.
 
 struct Created: Decodable {
   struct Match: Decodable { let area_id: String }
-  struct Triage: Decodable { let areas: [Match] }
+  /// The Area Scribe would make for the save, when none it has fits.
+  struct Proposal: Decodable, Equatable {
+    let name: String
+    let emoji: String
+  }
+  struct Triage: Decodable {
+    let areas: [Match]
+    let new_area: Proposal?
+  }
   let id: String
   let area_ids: [String]
   let triage: Triage?
+  /// Every Area the person has now (M17): the list in `config.json` is only as new as the app's last visit.
+  let areas: [ShareArea]?
   /// For a picture (M15): where to put its file, as a path under the project's address.
   let upload_path: String?
   /// For a picture sent again: the file is in storage already.
@@ -81,12 +91,28 @@ struct ShareAPI {
     return false
   }
 
-  func settle(id: String, areaIds: [String], note: String?) async -> Bool {
+  /// Send: the Areas chosen, the note, and a new Area named on the card, which the save goes into too.
+  func settle(id: String, areaIds: [String], note: String?, newArea: NewArea?) async -> Bool {
     struct Settled: Decodable { let id: String }
-    let body: [String: Any] = ["action": "share_settle", "id": id, "area_ids": areaIds, "note": note ?? NSNull()]
+    var body: [String: Any] = ["action": "share_settle", "id": id, "area_ids": areaIds, "note": note ?? NSNull()]
+    if let newArea {
+      body["new_area_name"] = newArea.name
+      body["new_area_emoji"] = newArea.emoji
+    }
     let sent: Sent<Settled> = await send(body, timeout: 6)
     if case .ok = sent { return true }
     return false
+  }
+
+  /// Cancel (M17): the save the card made a moment ago is taken back. True when there is nothing
+  /// more to do: it is gone, or Scribe never had it. False when Scribe could not be reached.
+  func cancel(id: String) async -> Bool {
+    struct Cancelled: Decodable { let id: String }
+    let sent: Sent<Cancelled> = await send(["action": "share_cancel", "id": id], timeout: 6)
+    switch sent {
+    case .ok, .refused: return true
+    case .later, .limit: return false
+    }
   }
 
   private func send<Value: Decodable>(_ body: [String: Any], timeout: TimeInterval) async -> Sent<Value> {

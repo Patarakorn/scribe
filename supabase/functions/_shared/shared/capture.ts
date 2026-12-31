@@ -2,6 +2,8 @@
 // The contract between the app and the `capture` Edge Function.
 import { z } from 'zod';
 
+import { AREA_EMOJI_MAX, AREA_NAME_MAX, isSingleEmoji } from './areas.ts';
+
 import { TextEdits } from './edits.ts';
 import { CAPTURE_TYPES, isLinkType } from './items.ts';
 import { LINK_TYPES, MAX_URL_CHARS, parseLink } from './links.ts';
@@ -15,6 +17,8 @@ export const MAX_ORIGINAL_BYTES = 25 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 200_000;
 /** PRD 6.5: the note under "Your context". The words sent with a link are that note. */
 export const MAX_CONTEXT_NOTE_CHARS = 4000;
+/** The Areas a share card may leave picked: its suggestions and any from More… (M17). As many as `create` files a save in. */
+export const MAX_SHARE_AREAS = 5;
 /** The small picture sent along for triage, base64. About 300 KB. */
 export const MAX_TRIAGE_IMAGE_CHARS = 400_000;
 /**
@@ -119,8 +123,20 @@ const Cover = z.object({ action: z.literal('cover'), area_id: z.uuid() });
 /** After Delete Area: files the saves it left with no Area. `item_ids` are the saves that were in it. */
 const Refile = z.object({ action: z.literal('refile'), area_id: z.uuid(), item_ids: z.array(z.uuid()).min(1).max(200) });
 
-/** Sent by the share card when its two seconds run out: the Areas left selected and the note typed. */
-const ShareSettle = z.object({ action: z.literal('share_settle'), id: z.uuid(), area_ids: z.array(z.uuid()).max(3), note: z.string().max(MAX_CONTEXT_NOTE_CHARS).nullable() });
+/**
+ * Sent by the share card's Send (since M17; before, when its two seconds ran out): the Areas left
+ * selected, the note typed, and a new Area named on the card, which the save goes into too.
+ */
+const ShareSettle = z.object({
+  action: z.literal('share_settle'),
+  id: z.uuid(),
+  area_ids: z.array(z.uuid()).max(MAX_SHARE_AREAS),
+  note: z.string().max(MAX_CONTEXT_NOTE_CHARS).nullable(),
+  new_area_name: z.string().trim().min(1).max(AREA_NAME_MAX).optional(),
+  new_area_emoji: z.string().max(AREA_EMOJI_MAX).refine(isSingleEmoji).optional(),
+});
+/** The share card's Cancel (M17): the save it made a moment ago is taken back. */
+const ShareCancel = z.object({ action: z.literal('share_cancel'), id: z.uuid() });
 
 /** PRD 6.3: the title on the recorder, which is the save's title until Scribe is asked for another. */
 export const MAX_RECORDING_TITLE_CHARS = 120;
@@ -283,7 +299,7 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
@@ -296,6 +312,7 @@ export type CaptureRecordSegment = z.infer<typeof RecordSegment>;
 export type CaptureRecordStop = z.infer<typeof RecordStop>;
 export type CaptureCreate = z.infer<typeof Create>;
 export type CaptureShareSettle = z.infer<typeof ShareSettle>;
+export type CaptureShareCancel = z.infer<typeof ShareCancel>;
 
 export type CaptureReminder = { id: string; title: string; due_date: string | null; due_time: string | null };
 

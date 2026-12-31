@@ -24,7 +24,7 @@ import {
   useClock,
   type Undoable,
 } from '@/lib/reminders';
-import { addedAllToast, type SuggestionCard } from '@/lib/reminders-logic';
+import { addedAllToast, dismissedAllToast, type SuggestionCard } from '@/lib/reminders-logic';
 import { syncThisDevice } from '@/lib/share';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
@@ -68,6 +68,8 @@ type RemindersApi = {
   dismiss: (id: string) => void;
   /** Every suggestion still waiting becomes a reminder, with one toast for the lot. */
   acceptAll: (cards: readonly SuggestionCard[]) => void;
+  /** Every suggestion still waiting is put away, with one toast and one Undo for the lot (M17). */
+  dismissAll: (cards: readonly SuggestionCard[]) => void;
   openList: (view: ListView) => void;
   /**
    * For a reminder set somewhere else (a save's "Remind me"): the View button for its toast. The
@@ -87,7 +89,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id;
   const toast = useToast();
-  const { library, review, holdReviewCard, setReviewReminder, dropReviewReminder } = useCapture();
+  const { library, review, setReviewReminder, dropReviewReminder } = useCapture();
   const query = useReminders(userId);
   useRemindersRealtime(userId);
   const { today, now } = useClock();
@@ -192,7 +194,6 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     },
     openReview: () => {
       if (!review?.reminder) return;
-      holdReviewCard();
       const known = rows.find((entry) => entry.id === review.reminder?.id);
       // Not yet added: the sheet adds it. Already added: it is a reminder like any other.
       if (review.reminderAdded && known) return open(editSheet(known));
@@ -290,7 +291,25 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     },
     dismiss: (id) => {
       if (!userId) return;
-      void dismissSuggestion(userId, id).then((ok) => !ok && failed('Couldn’t dismiss that. Try again.'));
+      void dismissSuggestion(userId, id).then((result) => {
+        if (!result.ok) return failed('Couldn’t dismiss that. Try again.');
+        toast.show({ text: 'Suggestion dismissed', actions: [undoAction(result)] });
+      });
+    },
+    dismissAll: (cards) => {
+      if (!userId || cards.length === 0) return;
+      void Promise.all(cards.map((card) => dismissSuggestion(userId, card.id))).then((results) => {
+        const put = results.filter((result) => result.ok);
+        if (put.length === 0) return failed('Couldn’t dismiss them. Try again.');
+        const undo = {
+          label: 'Undo',
+          onPress: () => {
+            toast.dismiss();
+            void Promise.all(put.map((result) => result.undo())).then((back) => back.every(Boolean) || failed('Couldn’t undo that. Try again.'));
+          },
+        };
+        toast.show({ text: dismissedAllToast(put.length), actions: [undo] });
+      });
     },
     acceptAll: (cards) => {
       if (!userId || cards.length === 0) return;

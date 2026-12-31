@@ -1,0 +1,63 @@
+appId: com.percemato.scribe
+name: 142-language
+tags:
+  - profile
+---
+# M17: Profile has a Language row. It reads "Same as the source" until one is chosen, and keeps
+# the choice after Scribe is opened again.
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: profile-language
+    direction: DOWN
+    # Clear of the tab bar, which would take a tap low on the screen.
+    centerElement: true
+- assertVisible:
+    id: profile-language
+    text: '.*Same as the source.*'
+- tapOn:
+    id: profile-language
+- assertVisible:
+    id: language-th
+- tapOn:
+    id: language-th
+- assertVisible:
+    id: profile-language
+    text: '.*Thai.*'
+# What the screens show is written to the phone at most once a second. Give it that second before
+# Scribe is stopped, or it opens with the copy from before the pick (Maestro has no plain sleep:
+# waiting for text that never shows, with optional, is one).
+- extendedWaitUntil:
+    visible: 'never shown, a pause'
+    timeout: 2500
+    optional: true
+- launchApp:
+    stopApp: true
+# Ask opens with its keyboard up, over the tab bar: a tap on the greeting puts it away, as at sign-in.
+- extendedWaitUntil:
+    visible: 'explore your memory'
+    timeout: 15000
+- tapOn: 'explore your memory'
+- assertVisible:
+    id: capture-button
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: profile-language
+    direction: DOWN
+    # Clear of the tab bar, which would take a tap low on the screen.
+    centerElement: true
+- assertVisible:
+    id: profile-language
+    text: '.*Thai.*'
+# Back to the default, so the account is as it was.
+- tapOn:
+    id: profile-language
+- tapOn:
+    id: language-auto
+- assertVisible:
+    id: profile-language
+    text: '.*Same as the source.*'

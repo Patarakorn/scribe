@@ -6,6 +6,7 @@
 // Like every stage it names the owner in each read and write, and it can run twice: a proposal
 // that is already there is not made again.
 import { normalizeRelate, RELATE_CANDIDATES, RELATE_EXCERPT_CHARS, RELATE_MIN_SIMILARITY, type RelateSave } from '@scribe/shared/relate';
+import { languageOf } from '@scribe/shared/language';
 
 import { type Job, logStage } from './stages';
 import type { PipelineDeps } from './types';
@@ -88,7 +89,7 @@ export async function relate(job: Job, deps: PipelineDeps): Promise<{ proposed: 
     deps.db.select<SaveRow>('items', { id: order, ...owner, deleted_at: null, status: 'ready', hidden_in_areas: false }, { columns: COLUMNS }),
     deps.db.select<RelationRow>('item_relations', { ...owner, parent_item_id: job.item_id }, { columns: 'parent_item_id,child_item_id,kind,status' }),
     deps.db.select<RelationRow>('item_relations', { ...owner, child_item_id: job.item_id }, { columns: 'parent_item_id,child_item_id,kind,status' }),
-    deps.db.select<{ timezone: string | null }>('profiles', { id: job.user_id }, { columns: 'timezone', limit: 1 }),
+    deps.db.select<{ timezone: string | null; settings: { language?: unknown } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
   ]);
   // Anything already proposed, accepted or turned down between this save and another is settled.
   const mine = [...asParent, ...asChild];
@@ -100,7 +101,7 @@ export async function relate(job: Job, deps: PipelineDeps): Promise<{ proposed: 
   const openings = await deps.db.select<{ item_id: string; content: string | null }>('item_chunks', { ...owner, item_id: [save.id, ...candidates.map((row) => row.id)], ord: 0 }, { columns: 'item_id,content' });
   const withOpening = (row: SaveRow): RelateSave => ({ ...brief(row), excerpt: openings.find((chunk) => chunk.item_id === row.id)?.content?.replace(/\s+/g, ' ').trim().slice(0, RELATE_EXCERPT_CHARS) || null });
 
-  const answer = await deps.ai.relate({ save: withOpening(save), candidates: candidates.map(withOpening), timeZone: profiles[0]?.timezone ?? 'UTC' });
+  const answer = await deps.ai.relate({ save: withOpening(save), candidates: candidates.map(withOpening), timeZone: profiles[0]?.timezone ?? 'UTC', language: languageOf(profiles[0]?.settings) });
   const plan = normalizeRelate(answer.raw, save, candidates);
   let proposed = 0;
 

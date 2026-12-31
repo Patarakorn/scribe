@@ -210,7 +210,7 @@ async function apply(userId: string, entry: Queued): Promise<boolean> {
   if (entry.action === 'add' || entry.action === 'dismiss') {
     // Added, dismissed or deleted since the alert was sent: there is nothing left to do.
     if (!row || row.status !== 'suggested') return true;
-    return entry.action === 'add' ? (await acceptSuggestion(userId, row.id)).ok : dismissSuggestion(userId, row.id);
+    return entry.action === 'add' ? (await acceptSuggestion(userId, row.id)).ok : (await dismissSuggestion(userId, row.id)).ok;
   }
   // Finished, deleted or dismissed since the alert was made: there is nothing left to do.
   if (!row || row.status !== 'open') return true;

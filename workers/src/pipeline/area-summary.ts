@@ -11,6 +11,8 @@
 // Nothing here can fail the save: the caller treats this stage as a bonus.
 import { normalizeAreaSummary } from '@scribe/shared/area-summary';
 
+import { languageFor } from './language';
+
 import { type Job, logStage } from './stages';
 import type { PipelineDeps } from './types';
 
@@ -35,8 +37,9 @@ export async function areaSummaries(job: Job, deps: PipelineDeps): Promise<{ are
   const areas = await deps.db.select<AreaRow>('areas', { id: ids, user_id: job.user_id, deleted_at: null, summary_edited: false }, { columns: 'id,name,emoji,summary' });
 
   const save = { title, dek: item.dek?.trim() || null };
+  const language = await languageFor(deps, job.user_id);
   let written = 0;
-  for (const area of areas) written += await keepUp(job, deps, area, save, true);
+  for (const area of areas) written += await keepUp(job, deps, area, save, language, true);
   return { areas: written };
 }
 
@@ -47,9 +50,9 @@ export async function areaSummaries(job: Job, deps: PipelineDeps): Promise<{ are
  * the Area is read again and the model asked once more, from the newer line. A second miss gives
  * way: the other save's words stand, and the next save here catches up.
  */
-async function keepUp(job: Job, deps: PipelineDeps, area: AreaRow, save: { title: string; dek: string | null }, again: boolean): Promise<number> {
+async function keepUp(job: Job, deps: PipelineDeps, area: AreaRow, save: { title: string; dek: string | null }, language: string, again: boolean): Promise<number> {
   const started = Date.parse(deps.now());
-  const answer = await deps.ai.summarizeArea({ area: { name: area.name, emoji: area.emoji }, summary: area.summary ?? null, save });
+  const answer = await deps.ai.summarizeArea({ area: { name: area.name, emoji: area.emoji }, summary: area.summary ?? null, save, language });
   await logStage(job, deps, 'area-summary', started, answer.usage);
   const summary = normalizeAreaSummary(answer.raw);
   if (!summary) return 0;
@@ -59,5 +62,5 @@ async function keepUp(job: Job, deps: PipelineDeps, area: AreaRow, save: { title
   if (!again) return 0;
   // Not written: the person wrote their own (then no row comes back), or another save got there first.
   const [now] = await deps.db.select<AreaRow>('areas', mine, { columns: 'id,name,emoji,summary', limit: 1 });
-  return now ? keepUp(job, deps, now, save, false) : 0;
+  return now ? keepUp(job, deps, now, save, language, false) : 0;
 }

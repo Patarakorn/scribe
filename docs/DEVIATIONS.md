@@ -2395,6 +2395,51 @@ The two fixes are pull request 24, deployed from its branch before it was merged
 
 **The connect page (M16, V2)** is on AWS Amplify Hosting, as Perce chose: the app `scribe-connect` (`d2epe1517y65cj`, us-east-2), branch `main`, deployed by hand from a zip of `connect/oauth/consent/` (no git connection, no build). It answers at `https://main.d2epe1517y65cj.amplifyapp.com/oauth/consent`. Amplify does not read `_headers`, so the same six headers are set as the app's custom headers for every path, and a rewrite serves `/oauth/consent` without its slash (the query survives). `curl -sI` shows all six on the page and on each file; the scripts are served as `text/javascript`. In Chrome the page shows its sign-in form with nothing refused, and `?authorization_id=abc` gives "This address is not a request to connect an app." `config.js` now holds the publishable key, which the app ships already. Then, at Perce's request, the dashboard settings were made in Chrome: the OAuth server on with `/oauth/consent` and dynamic registration off (self-registration is refused with 403), the Site URL set to the Amplify address, and the public app "Claude" registered. **M16 acceptance on hosted** passed three times after two fixes: `mcp` now reads a body over 64 kB to its end before it answers 413 (cancelling it gave a 503 on hosted, the same platform behaviour as M15's card requests), and the script's count of the person's reminders leaves out one the real model only proposed. What is left is Claude itself connecting (V5) and V6, V10 to V13.
 
+## M17 Feedback fixes
+
+Perce's notes from using the app, settled in three rounds of questions on 31 Dec 2026 (plan: Claude's plan file, not in the repository). One milestone, one pull request; every test was written before the code.
+
+### What it set out to do, and where each stands
+
+- **The share card** has no timer. The link or picture is saved as soon as the card opens, as before; **Send** applies the chosen Areas, the note and a new Area, and **Cancel** takes the save back on the server (`share_cancel`) and says "Not saved". A tap beside the card is Send. The card offers up to three suggestions, then **More…** with every live Area (sent in the `create` answer, so it is never the stale cache of before) and **New Area…**, filled with the name Scribe proposed when there is one. Checked by the function tests, `acceptance-m17 --local` and the Swift type check; seen on a phone only once Perce makes a build (`docs/verify/m17.md`, V1).
+- **The review card** in the app stays until Done, a swipe or the next capture. When nobody chooses, Scribe still files the save and may still make the Area it proposed, as agreed.
+- **New or existing.** The New Area sheet, opened for a save, also lists "Or add to an Area you have"; a save's Area chips have "New Area…".
+- **Select in an Area**: Move to Area…, New Area from these, Combine into one and Delete, each ending in one toast with Undo. Move keeps a save's other Areas. Combine is refused, with its reason, below two saves, above twenty or with a guide.
+- **Language** in Profile, under Writing: "Same as the source" (the default), English, Thai, Chinese, Japanese, Korean, Spanish or French, kept as `profiles.settings.language`. Every prompt that writes for the person carries one rule from `@scribe/shared` (`languageRule`): the pipeline, capture's triage, merge and summaries, Ask and its titles and chips. Only new writing changes; transcripts and what is already written stay. No migration.
+- **Dismiss all** beside "Add all N", one toast "Dismissed N" with Undo; a single Dismiss has Undo too.
+
+### Decisions taken without Perce
+
+- **The batch card keeps its own 10-second close** (`BATCH_DISMISS_MS`). The notes were about the share card and the review card; the batch card (several captures at once) was not raised and stays as it was.
+- **The card offers up to five Areas** (`MAX_SHARE_AREAS`, was three), so that the three suggestions, one from More… and a new one fit together. The same number is checked by the server.
+- **A new Area named on the card** is made as the person's own (`created_by 'user'`); a live Area with the same name (as `findSimilarArea` reads it) is used instead of a second one.
+- **Cancel's reach.** The card's token could already settle its own save within ten minutes from the same device; Cancel has exactly the same limits, deletes softly (the save and the reminders it suggested), and is refused for a save the app made or a kind other than a link or picture. A Cancel the card could not send (no connection) is applied by the app when it next opens, through `removeSaves`, which has no ten-minute window: the save is the person's own.
+- **Undo after a move into a new Area** removes the Area again only if the move made it.
+
+### Found by the screen tests
+
+- **Rows under the tab bar.** In select mode a tap low on the screen landed on the floating tab bar. The flows scroll each row to the middle first (`centerElement`).
+- **Flow 142 (language) and the kept cache.** The choice was saved (the database had it), but the flow stopped Scribe within a second of the pick, before the copy of the screens kept on the phone was written again (at most once a second), and Scribe opened with the copy from before. A person does not quit that fast; the flow now waits 2.5 s first.
+- **After a relaunch** Ask opens with the keyboard up, over the tab bar; flow 142 taps the greeting first, as sign-in does.
+- **Flow 48 (notifications) and Profile's length.** After the system's notification question, Profile sometimes comes back scrolled to its end (its keyboard-aware scroll view; not M17's code). With the Writing section the page is longer, so the end leaves "Suggest reminders" half under the status bar, and Maestro's tap there hit the status bar, which scrolls to the top: the switch never changed (no save reached the server). On `main` the same flow passed twice, the page being too short for the jump to matter. The flow now brings the switch to the middle before the tap. Whether a person sees the jump on a phone is not known; it is worth a look the next time Profile changes.
+- **Flow 141 hung on what ran before it.** Its note ("Hot pot dinner…", the same as flow 07's) is one the stand-in model is unsure of, proposing "Hosting"; but flow 07 makes Hosting on the same account earlier in the run, and from then on the note is filed there without the question 141 waits for. It failed in both long runs and passed alone. The stand-in now has a second unsure topic, a picnic, proposing "Picnics", which no flow creates (141 adds the note to Fun instead); 07 then 141 pass in order.
+- **Flows 81 and 135** each failed once in a long run (135: the suggestions card's "more" row not yet shown) and passed when run again.
+
+### Walked by hand on the simulator (1 Jan 2027)
+
+As `walk`, on the Debug build against the local stack:
+
+- **Reminders.** "Dismiss all" sits beside "Add all 7"; it put the seven away with one toast, "7 suggestions dismissed", and Undo. A single Dismiss shows "Suggestion dismissed" with Undo. That toast comes once the server has answered, about a second after the tap, as Add's does; a tap in that second lands on what is behind.
+- **The share card from Safari.** No timer: the card waits. School came chosen, ticked again in More…, which lists every Area. Adding Fun and Send filed the link in School (Scribe's) and Fun (mine). Cancel showed "Not saved" and the link was deleted on the server. New Area… opened a name field above the keyboard; "Baking" and Send made a user Area, with 📁 since the local stand-in proposes no emoji, and the link was in it and in Areas at once.
+- **Select in Fun.** Select puts a circle on every row and the bar in the Ask pill's place, all dimmed until a save is picked; "2 selected", Move, then Baking in "Move to" (every Area but Fun) left 7 saves and the toast "Moved 2 saves to Baking" with Undo.
+- **Language.** The sheet lists "Same as the source" and the seven languages, with the line on what changes.
+- Two things changed after looking: Move had the Areas icon, a mirror of Combine's, and now has the arrow out of a box; the chosen language had a boxed check and now has the plain tick a settings list uses.
+
+### Known limits
+
+- The share card only reaches a phone with a new native build, which is Perce's to start.
+- With a language set, Area names Scribe proposes are written in it; Areas already there keep their names, so a library can hold both.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

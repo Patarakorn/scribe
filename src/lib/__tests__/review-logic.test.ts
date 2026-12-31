@@ -2,7 +2,6 @@ import type { CaptureResponse } from '@scribe/shared/capture';
 import { describe, expect, it } from 'vitest';
 
 import {
-  REVIEW_DISMISS_MS,
   addReminder,
   reminderEdited,
   applyCapture,
@@ -11,8 +10,6 @@ import {
   savedToast,
   areaCreated,
   correctionFor,
-  dismissAfter,
-  holdReview,
   reminderWhen,
   reviewChips,
   reviewSubtitle,
@@ -62,7 +59,6 @@ describe('the card while the save is on its way', () => {
     expect(reviewTitle(started, AREAS)).toBe('Saved');
     expect(reviewSubtitle(started)).toBe('Screenshot · just now');
     expect(reviewChips(started, AREAS)).toEqual([]);
-    expect(dismissAfter(started)).toBeNull();
   });
 });
 
@@ -92,12 +88,6 @@ describe('a save Scribe filed', () => {
     expect(both.areaIds).toEqual(['fun', 'school']);
     expect(toggleArea(both, 'fun').areaIds).toEqual(['school']);
     expect(toggleArea(filed, 'fun')).toBe(filed);
-  });
-
-  it('goes away by itself after ten seconds, unless it was touched', () => {
-    expect(REVIEW_DISMISS_MS).toBe(10_000);
-    expect(dismissAfter(filed)).toBe(10_000);
-    expect(dismissAfter(holdReview(filed))).toBeNull();
   });
 
   it('leaves nothing to settle when it closes', () => {
@@ -182,7 +172,6 @@ describe('a capture made offline', () => {
   });
 
   it('stays until it is dismissed, and shows no reminder', () => {
-    expect(dismissAfter(offline)).toBeNull();
     expect(offline.reminder).toBeNull();
   });
 });

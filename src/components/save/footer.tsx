@@ -38,7 +38,7 @@ const CHIP = { height: 36, borderRadius: 18, flexDirection: 'row', alignItems: '
  */
 export function AreaChips({ itemId }: { itemId: string }) {
   const { colors } = useTheme();
-  const { library } = useCapture();
+  const { library, openAreaForm } = useCapture();
   const userId = useAuth().session?.user.id;
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -56,6 +56,27 @@ export function AreaChips({ itemId }: { itemId: string }) {
       if (ids.length > 0) void offerFactFrom(userId, { kind: 'area', item_id: itemId }, toast.show);
     });
   };
+
+  // M17: a new Area made here takes this save, beside the Areas it is in already.
+  const newArea = (
+    <Press
+      haptic
+      onPress={() => {
+        setAdding(false);
+        openAreaForm({ hint: 'This save goes into it too.', onCreated: (area) => file([...memberIds.filter((id) => id !== area.id), area.id]) });
+      }}
+      hitSlop={{ top: 4, bottom: 4 }}
+      accessibilityRole="button"
+      accessibilityLabel="New Area"
+      accessibilityHint="Makes an Area and adds this save to it"
+      testID="save-new-area"
+      style={[CHIP, { gap: 5, paddingLeft: 10, paddingRight: 13, boxShadow: `inset 0 0 0 1.5px ${colors.line}` }]}>
+      <Icon name="plus" small color={colors.t2} />
+      <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '500', color: colors.t2 }}>
+        New Area…
+      </Text>
+    </Press>
+  );
 
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} testID="area-chips">
@@ -76,7 +97,7 @@ export function AreaChips({ itemId }: { itemId: string }) {
         </View>
       ))}
       {adding || members.length === 0 ? (
-        others.map((area) => (
+        [...others.map((area) => (
           <Press
             key={area.id}
             haptic
@@ -94,7 +115,7 @@ export function AreaChips({ itemId }: { itemId: string }) {
               {area.emoji} {area.name}
             </Text>
           </Press>
-        ))
+        )), <View key="new">{newArea}</View>]
       ) : others.length > 0 ? (
         <Press
           onPress={() => setAdding(true)}
@@ -106,7 +127,9 @@ export function AreaChips({ itemId }: { itemId: string }) {
           <Icon name="plus" small color={colors.t2} />
           <Text style={{ fontSize: 14, fontWeight: '500', color: colors.t2 }}>Add Area</Text>
         </Press>
-      ) : null}
+      ) : (
+        newArea
+      )}
     </View>
   );
 }

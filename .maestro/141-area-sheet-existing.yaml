@@ -1,0 +1,68 @@
+appId: com.percemato.scribe
+name: 141-area-sheet-existing
+tags:
+  - capture
+  - saves
+---
+# M17: the New Area sheet offers the Areas already there too. From the review card's proposal,
+# picking an existing Area files the save there and makes nothing new. From a save's own Area
+# chips, "New Area…" opens the same sheet. The note is one the stand-in is unsure of, with a
+# proposal ("Picnics") that no flow creates, so the question is asked whatever ran before.
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Picnic by the river with the team'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible: 'Saved. Where should it go\?'
+    timeout: 10000
+- tapOn: 'New Area: .*'
+- assertVisible:
+    id: area-name
+- assertVisible: 'Or add to an Area you have'
+- scrollUntilVisible:
+    element:
+      id: existing-area-fun
+    direction: DOWN
+- tapOn:
+    id: existing-area-fun
+- assertVisible: 'Saved to .*Fun'
+- tapOn:
+    id: review-done
+- tapOn:
+    id: tab-areas
+- tapOn:
+    id: area-fun
+- extendedWaitUntil:
+    visible: 'Picnic by the river with the team.*'
+    timeout: 20000
+- tapOn: 'Picnic by the river with the team.*'
+# Clear of the tab bar, which would take a tap low on the screen.
+- scrollUntilVisible:
+    element:
+      id: add-area
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: add-area
+- scrollUntilVisible:
+    element:
+      id: save-new-area
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-new-area
+- tapOn:
+    id: area-name
+- inputText: 'Dinners'
+- tapOn:
+    id: area-create
+- extendedWaitUntil:
+    visible:
+      id: member-dinners
+    timeout: 10000

@@ -1,0 +1,58 @@
+appId: com.percemato.scribe
+name: 139-select-delete
+tags:
+  - areas
+---
+# M17: Delete the saves picked, with one Undo for the lot.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-career
+- tapOn:
+    id: area-select
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MOCK}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_MOCK}
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_RESUME}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_RESUME}
+- tapOn:
+    id: bulk-delete
+- extendedWaitUntil:
+    visible: 'Deleted 2 saves'
+    timeout: 10000
+- assertNotVisible:
+    id: save-${ID_ITEM_MOCK}
+- assertNotVisible:
+    id: save-${ID_ITEM_RESUME}
+- tapOn: 'Undo'
+# Back where it was: above or below where the list is now.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MOCK}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MOCK}
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_RESUME}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_RESUME}
+    direction: DOWN
+    centerElement: true

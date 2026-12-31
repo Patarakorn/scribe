@@ -23,6 +23,7 @@ const TOPICS: { test: RegExp; area: Target }[] = [
   { test: /\b(agent|agents|ship|build|code|feature|api|prompt|deploy)\b/i, area: { name: 'Building', emoji: '🛠️', confidence: 0.88 } },
   { test: /\b(lecture|exam|class|homework|study|essay|office hours|problem set)\b/i, area: { name: 'School', emoji: '🎓', confidence: 0.85 } },
 ];
+const PICNIC = /\bpicnic\b/i;
 const HOSTING = /\b(hot pot|dinner|cook|cooking|host|hosting|recipe|party)\b/i;
 const FUN: Target = { name: 'Fun', emoji: '🎈', confidence: 0.72 };
 
@@ -108,6 +109,11 @@ const MEDIUM_SLIP = /\bscreenshot pile\b/i;
 
 function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
   if (MEDIUM_SLIP.test(text)) return { areas: [], new_area: { name: 'App Screenshots', emoji: '📸' }, reminder: null };
+  // Unsure too, with a proposal no flow ever creates, so a flow can rely on the question being asked (M17).
+  if (PICNIC.test(text)) {
+    const guess = keyOf(areas, 'Fun');
+    return { areas: guess ? [{ key: guess, confidence: 0.35 }] : [], new_area: { name: 'Picnics', emoji: '🧺' }, reminder: null };
+  }
   if (HOSTING.test(text)) {
     const guess = keyOf(areas, 'Fun');
     return {

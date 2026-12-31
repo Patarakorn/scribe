@@ -14,6 +14,7 @@
 // saves and reminders. Nothing the person saved is logged.
 import type { CaptureMoved, CaptureReminder } from '../_shared/shared/capture.ts';
 import { localDate } from '../_shared/shared/dates.ts';
+import { languageOf } from '../_shared/shared/language.ts';
 import type { ItemType } from '../_shared/shared/items.ts';
 import { remindersThatFollow } from '../_shared/shared/moved.ts';
 import { AREA_REF, areaRef, type Context, type Triage } from './handler.ts';
@@ -62,7 +63,7 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
   if (suggested.length === 0 || !written || now.length === 0) return json({ id, followed, suggestion: suggested.length > 0 ? 'kept' : 'none', reminder: null });
 
   const [areasResult, profileResult] = await Promise.all([user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`), user.select(`profiles?select=timezone,settings&id=eq.${userId}`)]);
-  const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean } } | undefined;
+  const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean; language?: unknown } } | undefined;
   if (profile?.settings?.suggestions_on === false) return json({ id, followed, suggestion: 'kept', reminder: null });
   const areas = areasResult.rows.map(areaRef);
   const text = [item.title, item.dek, typeof item.raw_text === 'string' ? item.raw_text.slice(0, TEXT_CHARS) : null].filter((part) => typeof part === 'string' && part.trim()).join('\n');
@@ -75,7 +76,7 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
       note: typeof item.context_note === 'string' ? item.context_note : null,
       filed: areas.filter((area) => now.includes(area.id)),
     },
-    { areas, goals: [], corrections: [], facts: [], today: localDate(deps.now(), profile?.timezone ?? 'UTC'), link: null },
+    { areas, goals: [], corrections: [], facts: [], today: localDate(deps.now(), profile?.timezone ?? 'UTC'), link: null, language: languageOf(profile?.settings) },
   );
   // Scribe could not be asked: what was suggested stays, rather than vanish for no reason the person can see.
   if (!outcome.result) return json({ id, followed, suggestion: 'kept', reminder: null });

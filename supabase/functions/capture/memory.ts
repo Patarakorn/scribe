@@ -33,6 +33,7 @@ import { MODELS } from '../_shared/shared/models.ts';
 import { type InputPart, respondJson } from '../_shared/shared/openai.ts';
 import { emojiPrompt, factPrompt, tagReminderPrompt } from '../_shared/shared/prompts.ts';
 import type { Context } from './handler.ts';
+import { userLanguage } from './language.ts';
 
 type Row = Record<string, unknown>;
 export type QueueGoal = (jobId: string, goalId: string, message: unknown) => Promise<boolean>;
@@ -158,7 +159,7 @@ export async function correction(context: Context, input: CaptureCorrection): Pr
     const known = await knownFacts(context);
     const raw = await ask(context, {
       name: 'fact',
-      prompt: factPrompt({ kind: 'answer', note, context: input.context ?? null, known }),
+      prompt: factPrompt({ kind: 'answer', note, context: input.context ?? null, known, language: await userLanguage(context) }),
       schema: FACT_JSON_SCHEMA,
       fake: () => fakeFactRaw({ kind: 'answer', note, known }),
       maxOutputTokens: 120,
@@ -199,7 +200,7 @@ export async function correction(context: Context, input: CaptureCorrection): Pr
 
   const raw = await ask(context, {
     name: 'fact',
-    prompt: factPrompt({ kind, examples, known }),
+    prompt: factPrompt({ kind, examples, known, language: await userLanguage(context) }),
     schema: FACT_JSON_SCHEMA,
     fake: () => fakeFactRaw({ kind, title: current, after: kind === 'area' ? moved : viewOf(made.after), known }),
     maxOutputTokens: 120,
