@@ -9,7 +9,7 @@ import { haptic } from '@/lib/haptics';
 import { itemAreaIds } from '@/lib/library-logic';
 import { useProfile } from '@/lib/profile';
 import type { ParsedReminder } from '@/lib/reminder-parse';
-import { editSheet, newSheet, toPayload, type SheetState } from '@/lib/reminder-sheet-logic';
+import { editSheet, newSheet, suggestionSheet, toPayload, type SheetState } from '@/lib/reminder-sheet-logic';
 import {
   acceptSuggestion,
   completeReminder,
@@ -55,6 +55,8 @@ type RemindersApi = {
   openEdit: (id: string) => void;
   /** The suggestion on the card after a capture, opened for changes. */
   openReview: () => void;
+  /** A suggestion waiting in Reminders, opened to change its title or its day before it is added (M12). */
+  openSuggestion: (id: string) => void;
   closeSheet: () => void;
   submitSheet: (sheet: SheetState, parsed: ParsedReminder | null) => void;
 
@@ -197,6 +199,11 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         ),
       );
     },
+    openSuggestion: (id) => {
+      const row = rows.find((entry) => entry.id === id && entry.status === 'suggested');
+      // Add files a reminder from a save under the save's Areas, so the sheet starts there.
+      if (row) open(suggestionSheet(row, row.source_item_id ? itemAreaIds(library, row.source_item_id) : []));
+    },
     closeSheet: () => setSheet(null),
     submitSheet: (state, parsed) => {
       if (!userId) return;
@@ -217,9 +224,13 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       const id = state.id;
       if (state.mode === 'review') {
         haptic('reminderCreated');
-        setReviewReminder({ id, title: payload.title, due_date: payload.due_date, due_time: payload.due_time });
+        // The card after a capture shows its own reminder as added. A suggestion opened from
+        // Reminders has no card to say so: the toast does, with Undo.
+        const onCard = review?.reminder?.id === id;
+        if (onCard) setReviewReminder({ id, title: payload.title, due_date: payload.due_date, due_time: payload.due_time });
         void updateReminder(userId, id, payload, { accept: true }).then((result) => {
           if (!result.ok) return failed('Couldn’t add the reminder. Try again.');
+          if (!onCard) toast.show({ text: addedToast(payload.due_date, payload.due_time, today), actions: [undoAction(result), viewAction(toastView(payload.due_date, today))], durationMs: ADDED_TOAST_MS });
           offerAlerts(payload.due_date);
         });
         return;

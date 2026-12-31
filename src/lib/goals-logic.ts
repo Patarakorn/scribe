@@ -5,8 +5,8 @@ import type { ReminderRow } from '@scribe/shared/reminders';
 
 import type { ItemRow, Library } from '@/lib/library-logic';
 
-/** A fact or a goal as Profile shows it. */
-export type MemoryLine = { id: string; emoji: string; text: string };
+/** A fact or a goal as Profile shows it. `sort` is a goal's place in the person's own order (`goals.sort`). */
+export type MemoryLine = { id: string; emoji: string; text: string; sort?: number };
 
 /** A goal's saves, newest first. A source that went into a guide is not listed (the guide is), nor is a save still being read. */
 export function goalSaves(library: Library, goalId: string): ItemRow[] {
@@ -54,4 +54,32 @@ export function removeLine(lines: readonly MemoryLine[], id: string): { lines: M
     lines: lines.filter((entry) => entry.id !== id),
     undo: (now) => (now.some((entry) => entry.id === id) ? [...now] : [...now.slice(0, at), gone, ...now.slice(at)]),
   };
+}
+
+// ---------------------------------------------------------------- the order of the goals (M12)
+
+/** Moves one line to a place in the list and numbers the list from 0 again. The place is kept inside the list. */
+export function moveLine(lines: readonly MemoryLine[], id: string, toIndex: number): MemoryLine[] {
+  const from = lines.findIndex((entry) => entry.id === id);
+  const to = Math.max(0, Math.min(lines.length - 1, Math.round(toIndex)));
+  if (from < 0 || from === to) return [...lines];
+  const next = lines.filter((entry) => entry.id !== id);
+  next.splice(to, 0, lines[from]);
+  return next.map((entry, sort) => ({ ...entry, sort }));
+}
+
+/** The rows to write after a move: only the lines whose number is not the one stored. */
+export function sortWrites(before: readonly MemoryLine[], after: readonly MemoryLine[]): { id: string; sort: number }[] {
+  const stored = new Map(before.map((entry) => [entry.id, entry.sort]));
+  return after.flatMap((entry) => (entry.sort !== undefined && stored.get(entry.id) !== entry.sort ? [{ id: entry.id, sort: entry.sort }] : []));
+}
+
+/** Where a row dragged `dy` points lands: half a row or more counts as the next place. */
+export function dragTarget(index: number, dy: number, rowHeight: number, count: number): number {
+  'worklet';
+  return Math.max(0, Math.min(count - 1, index + Math.round(dy / rowHeight)));
+}
+
+export function setLineEmoji(lines: readonly MemoryLine[], id: string, emoji: string): MemoryLine[] {
+  return lines.map((entry) => (entry.id === id ? { ...entry, emoji } : entry));
 }

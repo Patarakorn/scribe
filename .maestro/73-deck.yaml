@@ -58,25 +58,24 @@ tags:
 - assertNotVisible:
     id: deck-full
 
-# The article is one tap away, and the deck one tap back.
+# The article is its tab on the bar, and the deck the tab beside it.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - assertVisible:
-    id: headline
+    id: article-view
 - tapOn:
-    id: other-view
+    id: view-tab-deck
 - assertVisible:
     id: deck-view
 
-# "Show as…" offers the deck, the list and the article, and remembers the choice.
-- tapOn:
-    id: share-button
+# The bar has a tab for the deck, the list and the article. A tab is for this visit only;
+# "Make this the default" in the "…" menu is what the save remembers.
 - assertVisible:
-    id: show-as-deck
+    id: view-tab-deck
 - assertVisible:
-    id: show-as-article
+    id: view-tab-article
 - tapOn:
-    id: show-as-list
+    id: view-tab-list
 - assertVisible:
     id: list-view
 - tapOn:
@@ -84,10 +83,24 @@ tags:
 - tapOn:
     id: save-${ID_ITEM_BIO}
 - assertVisible:
+    id: deck-view
+- tapOn:
+    id: view-tab-list
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-default
+- tapOn:
+    id: save-back
+- tapOn:
+    id: save-${ID_ITEM_BIO}
+- assertVisible:
     id: list-view
 - tapOn:
-    id: share-button
+    id: view-tab-deck
 - tapOn:
-    id: show-as-deck
+    id: more-button
+- tapOn:
+    id: save-menu-default
 - assertVisible:
     id: deck-view

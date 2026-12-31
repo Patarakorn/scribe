@@ -41,7 +41,8 @@ tags:
     centerElement: true
     speed: 40
 
-# The same "Show as…" change made to a second save offers a fact too, in that save's name.
+# The same change of default view made to a second save offers a fact too, in that save's name.
+# Since M12 a tab only shows the view; "Make this the default" in the "…" menu is the change.
 - tapOn:
     id: tab-areas
 - tapOn:
@@ -49,17 +50,21 @@ tags:
 - tapOn:
     id: save-${ID_ITEM_GROCERY}
 - tapOn:
-    id: share-button
+    id: view-tab-article
 - tapOn:
-    id: show-as-article
+    id: more-button
+- tapOn:
+    id: save-menu-default
 - tapOn:
     id: save-back
 - tapOn:
     id: save-${ID_ITEM_CONCERT}
 - tapOn:
-    id: share-button
+    id: view-tab-article
 - tapOn:
-    id: show-as-article
+    id: more-button
+- tapOn:
+    id: save-menu-default
 - extendedWaitUntil:
     visible: '.*Likes saves like “Winter concert at Sanders Theatre” shown as an article'
     timeout: 20000

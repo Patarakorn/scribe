@@ -29,6 +29,8 @@ export type SaveItem = {
   status: string;
   title: string | null;
   title_edited: boolean;
+  /** The person edited the summary line or the article's words: a rewrite keeps them (M12). */
+  text_edited: boolean;
   dek: string | null;
   view: string | null;
   view_data: unknown;

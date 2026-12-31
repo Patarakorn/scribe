@@ -6,6 +6,7 @@ export * from './chunk';
 export * from './covers';
 export * from './dates';
 export * from './deck';
+export * from './edits';
 export * from './files';
 export * from './items';
 export * from './jobs';

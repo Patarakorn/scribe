@@ -1,0 +1,46 @@
+# The demo library is shared by every flow of a lane, in number order. It is seeded with seven
+# suggestions and flows 17, 19, 44 and 88 use six of them, so this flow needs only that one is
+# left, and says nothing about what is left after it.
+appId: com.percemato.scribe
+name: 109-suggestion-changed-before-add
+tags:
+  - reminders
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- extendedWaitUntil:
+    visible:
+      text: 'Dismiss'
+      index: 0
+    timeout: 15000
+
+# A tap on the suggestion's words opens the reminder sheet filled in with what Scribe suggested.
+# (Which card is first depends on the day, so its words are read from the screen.)
+- tapOn:
+    text: '.* from your .*'
+    index: 0
+- assertVisible: 'Reminder details'
+- assertVisible:
+    id: reminder-save
+    text: 'Add reminder'
+
+# The title is changed, and Add from the sheet makes the suggestion itself the reminder.
+- tapOn:
+    id: reminder-title
+- inputText: ' with Ana'
+- tapOn:
+    id: reminder-save
+- assertVisible: 'Added.*'
+- tapOn: 'View'
+- assertVisible:
+    id: reminders-list-title
+- scrollUntilVisible:
+    element: '.* with Ana.*'
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- tapOn:
+    id: reminders-back
+- assertVisible:
+    id: tile-all

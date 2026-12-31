@@ -67,9 +67,9 @@ tags:
     direction: DOWN
     speed: 80
 
-# The same save as an article.
+# The same save as an article: its tab on the bar.
 - tapOn:
-    id: other-view
+    id: view-tab-article
 - scrollUntilVisible:
     element: 'Eight things, sorted the way the store is laid out.'
     direction: UP

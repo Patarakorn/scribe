@@ -7,6 +7,7 @@ export * from './chunk.ts';
 export * from './covers.ts';
 export * from './dates.ts';
 export * from './deck.ts';
+export * from './edits.ts';
 export * from './files.ts';
 export * from './items.ts';
 export * from './jobs.ts';

@@ -1,0 +1,88 @@
+# The demo library is shared by every flow of a lane, in number order, and flow 21 comes first:
+# it renames this save, adds to its note and has it written again, so the first paragraph and
+# the note are not the seeded ones by then. This flow asserts only what it typed itself.
+appId: com.percemato.scribe
+name: 104-edit-mode-article
+tags:
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-travel
+- tapOn:
+    id: save-${ID_ITEM_TOKYO2}
+- assertVisible:
+    id: article-view
+
+# "…" › Edit turns the summary line and the paragraphs into fields; the bar holds only Done.
+- tapOn:
+    id: more-button
+- tapOn:
+    id: save-menu-edit
+- assertVisible:
+    id: headline-done
+- assertNotVisible:
+    id: more-button
+- assertVisible:
+    id: edit-dek
+- scrollUntilVisible:
+    element:
+      id: edit-block-0
+    direction: DOWN
+    centerElement: true
+    speed: 40
+# The field has the keyboard as it opens, with the caret at the end; a tap on it would move the caret.
+- tapOn:
+    id: edit-block-0
+- assertVisible:
+    id: edit-input-block-0
+- inputText: ' Zanzibar counter.'
+- tapOn:
+    id: headline-done
+- assertVisible: 'Changes saved'
+- assertVisible: '.* Zanzibar counter\.'
+
+# The edit is kept when the article is written again around a changed context note.
+- scrollUntilVisible:
+    element:
+      id: context-card
+    direction: UP
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: context-card
+- assertVisible:
+    id: context-input
+- inputText: ' Bring cash.'
+- tapOn:
+    id: context-save
+- extendedWaitUntil:
+    visible:
+      id: rewriting
+    timeout: 10000
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: rewriting
+    timeout: 30000
+- scrollUntilVisible:
+    element: '.* Zanzibar counter\.'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+# The article was not written around the new note: the person's words are in its place.
+- assertNotVisible: 'With your note in mind: .* Bring cash\.'
+
+# "Rewrite from the original" puts Scribe's words back, written around the note as it now is.
+- tapOn:
+    id: more-button
+- assertVisible: 'Rewrite from the original'
+- tapOn:
+    id: save-menu-rewrite
+- extendedWaitUntil:
+    visible: 'With your note in mind: .* Bring cash\.'
+    timeout: 30000
+- assertNotVisible: '.* Zanzibar counter\.'
+- tapOn:
+    id: more-button
+- assertNotVisible: 'Rewrite from the original'
