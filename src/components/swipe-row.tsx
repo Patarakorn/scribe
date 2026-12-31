@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { Press } from '@/components/press';
 import { haptic } from '@/lib/haptics';
@@ -45,6 +46,12 @@ export function rowOpens(): boolean {
   return tap === 'open';
 }
 
+/** On glass nothing hides the button behind the row, so it fades in as the row is swiped. */
+function Reveal({ progress, children }: { progress: SharedValue<number>; children: ReactNode }) {
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get() * 1.5)) }));
+  return <Animated.View style={[{ flex: 1 }, style]}>{children}</Animated.View>;
+}
+
 type SwipeRowProps = {
   children: ReactNode;
   /** "Delete" on saves, "Remove" on list items. */
@@ -54,6 +61,8 @@ type SwipeRowProps = {
   enabled?: boolean;
   /** What the row sits on, so it covers the button until it is swiped. The page, unless the row is in a card. */
   surface?: string;
+  /** The row sits on glass (the Places sheet): it stays see-through, and the button shows only while it is swiped. */
+  clear?: boolean;
   testID?: string;
 };
 
@@ -61,7 +70,7 @@ type SwipeRowProps = {
  * A row that swipes left to a red button (PRD 6.4). The swipe only reveals the button; the tap on
  * it does the deleting, and Undo is offered afterwards. VoiceOver gets the same as a row action.
  */
-export function SwipeRow({ children, label, onAction, enabled = true, surface, testID }: SwipeRowProps) {
+export function SwipeRow({ children, label, onAction, enabled = true, surface, clear = false, testID }: SwipeRowProps) {
   const { colors } = useTheme();
   const row = useRef<SwipeableMethods>(null);
   // The button sits behind the row until it is swiped; a screen reader uses the row's own action instead.
@@ -95,9 +104,8 @@ export function SwipeRow({ children, label, onAction, enabled = true, surface, t
         if (openRow === row.current) openRow = null;
         setOpen(false);
       }}
-      renderRightActions={() => (
-        // Its own rounded shape a little apart from the row and from the screen's edge, so no corner is cut.
-        <View style={{ width: BUTTON_WIDTH + BUTTON_GAP, paddingHorizontal: BUTTON_GAP, paddingVertical: 3 }}>
+      renderRightActions={(progress) => {
+        const button = (
           <Press
             onPress={act}
             accessibilityRole="button"
@@ -108,14 +116,18 @@ export function SwipeRow({ children, label, onAction, enabled = true, surface, t
             style={{ flex: 1, borderRadius: BUTTON_RADIUS, borderCurve: 'continuous', backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 14.5, fontWeight: '600', color: '#fff' }}>{label}</Text>
           </Press>
-        </View>
-      )}>
+        );
+        return (
+          // Its own rounded shape a little apart from the row and from the screen's edge, so no corner is cut.
+          <View style={{ width: BUTTON_WIDTH + BUTTON_GAP, paddingHorizontal: BUTTON_GAP, paddingVertical: 3 }}>{clear ? <Reveal progress={progress}>{button}</Reveal> : button}</View>
+        );
+      }}>
       <View
         accessibilityActions={[{ name: 'delete', label }]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === 'delete') act();
         }}
-        style={{ backgroundColor: surface ?? colors.bg }}>
+        style={{ backgroundColor: clear ? 'transparent' : (surface ?? colors.bg) }}>
         {children}
       </View>
     </Swipeable>

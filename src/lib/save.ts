@@ -36,7 +36,7 @@ const SAVE_COLUMNS =
   'id,type,status,title,title_edited,dek,view,view_data,article,context_note,rewriting,source_line,source_url,source_platform,source_author,duration_seconds,original_path,original_name,original_mime,thumb_path,raw_text,captured_at,calendar_added_at,audio_delete_after,audio_deleted_at,recovered_seconds';
 const ACTIONABLE_COLUMNS = 'id,ord,text,detail,url,reminder_title,done,user_edited,reminder_id';
 const REMINDER_COLUMNS = 'id,title,due_date,due_time,status,created_via';
-const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds';
+const PLACE_COLUMNS = 'id,ord,name,neighborhood,address,note,lat,lng,geocode_status,t_seconds,merge_id,user_edited';
 
 type SegmentRow = { ord: number; t_start_seconds: number | null; t_end_seconds: number | null; overlap_seconds: number | null; audio_path: string | null };
 
@@ -60,7 +60,8 @@ async function fetchSave(itemId: string): Promise<SaveDetail | null> {
     supabase.from('items').select(SAVE_COLUMNS).eq('id', itemId).is('deleted_at', null).maybeSingle(),
     supabase.from('actionables').select(ACTIONABLE_COLUMNS).eq('item_id', itemId).order('ord'),
     supabase.from('reminders').select(REMINDER_COLUMNS).eq('source_item_id', itemId).is('deleted_at', null),
-    supabase.from('places').select(PLACE_COLUMNS).eq('item_id', itemId).order('ord'),
+    // A place the person took off the map is not part of the save's map or its count (M11).
+    supabase.from('places').select(PLACE_COLUMNS).eq('item_id', itemId).is('removed_at', null).order('ord'),
   ]);
   if (item.error) throw item.error;
   if (actionables.error) throw actionables.error;

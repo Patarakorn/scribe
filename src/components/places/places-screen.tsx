@@ -126,6 +126,9 @@ export function PlacesScreen() {
           testID="places-screen"
           sheet={sheet}
           saves={library.items}
+          areas={library.areas}
+          links={library.links}
+          areaId={chosen}
           locating={locating}
           coverTop={frame.top(150)}
           zoomOutTop={frame.top(156)}

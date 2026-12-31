@@ -12,6 +12,7 @@ export * from './items.ts';
 export * from './jobs.ts';
 export * from './links.ts';
 export * from './memory.ts';
+export * from './places.ts';
 export * from './recording.ts';
 export * from './models.ts';
 export * from './push.ts';

@@ -11,6 +11,7 @@ export * from './items';
 export * from './jobs';
 export * from './links';
 export * from './memory';
+export * from './places';
 export * from './recording';
 export * from './models';
 export * from './push';

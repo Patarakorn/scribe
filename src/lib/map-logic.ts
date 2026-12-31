@@ -14,11 +14,17 @@ export type MapPlace = {
   geocode_status: string;
   /** When the video names it, in seconds. */
   t_seconds: number | null;
+  /** The real place this row is: rows of the same place from different saves share it (M11). */
+  merge_id?: string | null;
+  /** The person renamed the place or moved its pin. */
+  user_edited?: boolean;
 };
 
 export type Pin = {
   id: string;
-  /** Counted over the places that are on the map, from 1. */
+  /** The real place: what a rename, a move or a removal is written to, for every save it came from. */
+  merge_id: string;
+  /** Its row's place in the list, from 1. No longer drawn on the pin (M11): rows and tests are named by it. */
   number: number;
   name: string;
   neighborhood: string | null;
@@ -38,6 +44,7 @@ export function pinsOf(places: readonly MapPlace[]): Pin[] {
     .filter(onMap)
     .map((place, index) => ({
       id: place.id,
+      merge_id: place.merge_id || place.id,
       number: index + 1,
       name: place.name,
       neighborhood: place.neighborhood,

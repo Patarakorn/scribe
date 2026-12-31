@@ -8,7 +8,7 @@ import type { Segment } from '@/components/segmented';
 import { useFrame } from '@/lib/frame';
 import type { AreaRow } from '@/lib/library-logic';
 import { useLocatePlaces, usePlaces } from '@/lib/places';
-import { placesInArea, placesSheet, shownPlaces } from '@/lib/places-logic';
+import { placesInArea, placesSheet, savesInArea, shownPlaces } from '@/lib/places-logic';
 import { useAuth } from '@/providers/auth';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -34,7 +34,8 @@ export function AreaMap<T extends string>({ area, segments, showing, onShow, onB
   const query = usePlaces(userId);
   const places = placesInArea(shownPlaces(query.data ?? [], library.items), library.links, area.id);
   const locating = useLocatePlaces(userId, places);
-  const sheet = placesSheet(places, library.items, { kind: 'area', name: area.name });
+  // A place that came from several saves is listed under one of this Area's.
+  const sheet = placesSheet(places, library.items, { kind: 'area', name: area.name, saveIds: savesInArea(library.links, area.id) });
   const failed = query.isError && query.data === undefined;
 
   // The controls lie over the map and under the sheet, as on the board.
@@ -62,7 +63,7 @@ export function AreaMap<T extends string>({ area, segments, showing, onShow, onB
           {controls}
         </View>
       ) : (
-        <PlacesMap testID="area-map" sheet={sheet} saves={library.items} locating={locating} coverTop={frame.top(110)} zoomOutTop={frame.top(110)} listKey={area.id} groupHint="Opens the save">
+        <PlacesMap testID="area-map" sheet={sheet} saves={library.items} areas={library.areas} links={library.links} areaId={area.id} locating={locating} coverTop={frame.top(110)} zoomOutTop={frame.top(110)} listKey={area.id} groupHint="Opens the save">
           {controls}
         </PlacesMap>
       )}

@@ -5,15 +5,17 @@ import Animated from 'react-native-reanimated';
 
 import { CircleButton } from '@/components/circle-button';
 import { EdgeFade } from '@/components/edge-fade';
-import { bubbleAnnotation, pinAnnotation, usePinPictures } from '@/components/places/pins';
+import { mapPins, selectPin, usePinPictures } from '@/components/places/pins';
 import { PlaceCard } from '@/components/places/place-card';
+import { usePlaceEditor } from '@/components/places/place-edit';
 import { PlacesSheet, type PlacesSheetHandle, type SheetGroup } from '@/components/places/places-sheet';
 import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
 import { haptic } from '@/lib/haptics';
-import type { ItemRow } from '@/lib/library-logic';
+import type { AreaRow, ItemRow } from '@/lib/library-logic';
 import { focusCamera, type Camera } from '@/lib/map-logic';
 import { FADE_IN, FADE_OUT } from '@/lib/motion';
+import { NO_AREA_EMOJI, pinEmojis, tappedPin } from '@/lib/pin-logic';
 import { toggleSavedPlaceReminder, usePlaceReminder } from '@/lib/places';
 import { canZoomOut, clusterCamera, clusterPins, nearCamera, placesCamera, saveHeading, spanAt, zoomOutCamera, type At, type PlacePin, type PlacesSheet as SheetModel } from '@/lib/places-logic';
 import { useOpenSave } from '@/lib/routes';
@@ -28,11 +30,16 @@ const WORLD: Camera = { coordinates: { latitude: 20, longitude: 0 }, zoom: 1 };
 
 type Save = Pick<ItemRow, 'id' | 'title' | 'type'>;
 
-/** A chosen place on a map of many saves: its card names the save, and its reminder is kept without the save's page. */
-function SavedPlaceCard({ pin, save, onClose }: { pin: PlacePin; save: Save | undefined; onClose: () => void }) {
+/**
+ * A chosen place on a map of many saves: its card names every save it came from (the one it is
+ * listed under first), and its reminder is kept on that save without the save's page.
+ */
+function SavedPlaceCard({ pin, saves, onClose, onMore }: { pin: PlacePin; saves: readonly Save[]; onClose: () => void; onMore: () => void }) {
   const toast = useToast();
   const openSave = useOpenSave();
   const reminder = usePlaceReminder(pin.item_id, pin.name);
+  const from = [pin.item_id, ...pin.item_ids.filter((id) => id !== pin.item_id)].flatMap((id) => saves.find((save) => save.id === id) ?? []);
+  const listed = from.find((save) => save.id === pin.item_id);
   const remind = () => {
     void toggleSavedPlaceReminder(pin.item_id, pin.name).then((result) => {
       if (!result.ok) toast.show({ text: 'Couldn’t change the reminder. Try again.' });
@@ -42,13 +49,14 @@ function SavedPlaceCard({ pin, save, onClose }: { pin: PlacePin; save: Save | un
   return (
     <PlaceCard
       pin={pin}
-      itemType={save?.type ?? ''}
+      itemType={listed?.type ?? ''}
       reminder={reminder}
       onRemind={remind}
       onClose={onClose}
+      onMore={onMore}
       // The video is on the save's article, under "Original", and plays there from this moment.
       time={{ label: (time) => time, hint: 'Opens the save and plays from here', onPress: (seconds) => openSave(pin.item_id, 'article', seconds) }}
-      save={save ? { title: saveHeading(save), icon: typeIcon(save.type), itemId: pin.item_id } : undefined}
+      saves={from.map((save) => ({ title: saveHeading(save), icon: typeIcon(save.type), itemId: save.id }))}
     />
   );
 }
@@ -57,8 +65,13 @@ type PlacesMapProps = {
   testID: string;
   /** The list, and with it the pins: a pin's number is its row's. */
   sheet: SheetModel;
-  /** The saves the places come from, to name one on a place's card. */
+  /** The saves the places come from, to name them on a place's card. */
   saves: readonly Save[];
+  /** The Areas and which saves are in them: a place's pin carries its Area's emoji. */
+  areas: readonly Pick<AreaRow, 'id' | 'emoji' | 'sort' | 'created_at'>[];
+  links: readonly { item_id: string; area_id: string }[];
+  /** On one Area's map, the Area: a place in it carries its emoji whatever other Areas it is in. */
+  areaId?: string | null;
   /** Places are still being looked for. */
   locating: boolean;
   /** How far down the controls at the top reach; the pins are fitted below them. */
@@ -78,11 +91,11 @@ type PlacesMapProps = {
 };
 
 /**
- * A map of places from more than one save (PRD 7.9): an Area's map, and Places. A numbered pin
- * for each place, one bubble with a count where pins would lie on top of each other, the list in
- * a sheet, and a place's card when one is chosen.
+ * A map of places from more than one save (PRD 7.9): an Area's map, and Places. One pin with its
+ * Area's emoji for each real place (M11), one bubble with a count where pins would lie on top of
+ * each other, the list in a sheet, and a place's card when one is chosen.
  */
-export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop, showsMe = false, near = null, listKey, groupHint, children }: PlacesMapProps) {
+export function PlacesMap({ testID, sheet, saves, areas, links, areaId = null, locating, coverTop, zoomOutTop, showsMe = false, near = null, listKey, groupHint, children }: PlacesMapProps) {
   const { colors, reduceMotion } = useTheme();
   const frame = useFrame();
   const screen = useWindowDimensions();
@@ -118,10 +131,16 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
   // when that changes and not while the map is only moved.
   const [span, setSpan] = useState(() => spanAt(start.zoom));
   const drawn = clusterPins(pins, { width: size.width, longitudeDelta: span }, chosen?.id ?? null);
-  const pictures = usePinPictures(
-    pins,
-    drawn.clusters.map((cluster) => cluster.count),
-  );
+  const pictures = usePinPictures(drawn.clusters.map((cluster) => cluster.count));
+  const emojis = pinEmojis(pins, links, areas, areaId);
+  const emojiOf = (id: string) => emojis.get(id) ?? NO_AREA_EMOJI;
+
+  // The map is told which place is chosen after it has been drawn alone: a place chosen from the
+  // list may have been inside a bubble until now. A pin that was moved is chosen again where it is.
+  const chosenSpot = chosen ? `${chosen.lat},${chosen.lng}` : null;
+  useEffect(() => {
+    selectPin(map.current, chosenSpot === null ? null : chosenId);
+  }, [chosenId, chosenSpot]);
   const far = canZoomOut(Math.log2(360 / span), fit);
 
   const choose = (id: string | null) => {
@@ -129,8 +148,18 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
     const pin = id ? pins.find((entry) => entry.id === id) : null;
     if (pin) void map.current?.setCameraPosition(focusCamera(pin, view.current.zoom, size, { top: cover.top, bottom: CARD_COVER }));
     // The map keeps its own idea of what is selected; without clearing it, a second tap on the same pin says nothing.
-    else map.current?.selectAnnotation(undefined);
+    else selectPin(map.current, null);
   };
+  const editor = usePlaceEditor({
+    // A removed place's card closes with it.
+    onRemoved: (place) => {
+      if (place.id === chosenId) choose(null);
+    },
+    // A moved pin is followed, so the card stays over the place it is about.
+    onMoved: (place, at) => {
+      if (place.id === chosenId) void map.current?.setCameraPosition(focusCamera(at, view.current.zoom, size, { top: cover.top, bottom: CARD_COVER }));
+    },
+  });
   const tick = () => haptic('picked');
   const tapped = (id: string) => {
     const cluster = drawn.clusters.find((entry) => entry.id === id);
@@ -139,14 +168,14 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
     tick();
     setChosenId(null);
     void map.current?.setCameraPosition(clusterCamera(cluster.members, view.current.zoom, size, cover));
-    map.current?.selectAnnotation(undefined);
+    selectPin(map.current, null);
   };
   const zoomOut = () => {
     const next = zoomOutCamera(view.current, fit);
     if (!next) return;
     tick();
     setChosenId(null);
-    map.current?.selectAnnotation(undefined);
+    selectPin(map.current, null);
     void map.current?.setCameraPosition(next);
   };
   const openGroup = (group: SheetGroup) => {
@@ -159,12 +188,7 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
     list.current?.settle();
   };
 
-  // The chosen pin is drawn last, so it lies on top of its neighbours.
-  const annotations = [
-    ...drawn.clusters.map((cluster) => bubbleAnnotation(cluster, pictures, colors)),
-    ...drawn.singles.filter((pin) => pin.id !== chosenId).map((pin) => pinAnnotation(pin, false, pictures, colors)),
-    ...(chosen ? [pinAnnotation(chosen, true, pictures, colors)] : []),
-  ];
+  const lostPlace = (id: string) => sheet.lost.find((place) => place.id === id);
 
   return (
     <View style={StyleSheet.absoluteFill} testID={testID}>
@@ -174,9 +198,16 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
           style={StyleSheet.absoluteFill}
           colorScheme={AppleMaps.MapColorScheme.DARK}
           cameraPosition={start}
-          annotations={annotations}
+          {...mapPins({ singles: drawn.singles, clusters: drawn.clusters, chosenId, emojiOf, pictures, colors })}
           uiSettings={{ compassEnabled: false, myLocationButtonEnabled: false, scaleBarEnabled: false, togglePitchEnabled: false }}
           properties={{ selectionEnabled: false, isMyLocationEnabled: showsMe }}
+          // A place that stands alone is a marker, a bubble an annotation. The map also reports a
+          // marker it was told to select, which is not a tap, and names the first marker at that
+          // spot, which may be another place (`tappedPin`).
+          onMarkerClick={(event) => {
+            const id = tappedPin(event, chosen);
+            if (id) tapped(id);
+          }}
           onAnnotationClick={(event) => {
             if (event.id) tapped(event.id);
           }}
@@ -214,13 +245,27 @@ export function PlacesMap({ testID, sheet, saves, locating, coverTop, zoomOutTop
           chosenId={chosenId}
           hidden={chosen !== null}
           onChoose={choose}
+          emojiOf={emojiOf}
+          onRemove={(row) => {
+            const pin = pins.find((entry) => entry.id === row.id);
+            if (pin) editor.remove(pin);
+          }}
+          onEditLost={(place) => {
+            const lost = lostPlace(place.id);
+            if (lost) editor.edit(lost);
+          }}
+          onRemoveLost={(place) => {
+            const lost = lostPlace(place.id);
+            if (lost) editor.remove(lost);
+          }}
           onOpenGroup={openGroup}
           groupHint={groupHint}
           distances={near !== null}
           listKey={listKey}
         />
       ) : null}
-      {chosen ? <SavedPlaceCard key={chosen.id} pin={chosen} save={saves.find((save) => save.id === chosen.item_id)} onClose={() => choose(null)} /> : null}
+      {chosen ? <SavedPlaceCard key={chosen.id} pin={chosen} saves={saves} onClose={() => choose(null)} onMore={() => editor.edit(chosen)} /> : null}
+      {editor.sheet}
     </View>
   );
 }

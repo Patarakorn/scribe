@@ -3,8 +3,12 @@
 // looks. Pure, so it is tested without a phone.
 import { cameraAt, countLabel, fitCamera, isOnMap, type Camera, type MapPlace, type Pin } from '@/lib/map-logic';
 
-/** A saved place with the save it came from and the city its source names. */
-export type SavedPlace = MapPlace & { item_id: string; city: string | null };
+/**
+ * A saved place with the save it came from and the city its source names. Once rows of the same
+ * real place are joined (`realPlaces`), `item_ids` is every save it came from, newest first, and
+ * `item_id` the one it is listed under.
+ */
+export type SavedPlace = MapPlace & { item_id: string; city: string | null; item_ids?: readonly string[] };
 /** What the maps need to know of a save: its heading, its kind, when it was saved, and whether it stepped back into a guide. */
 export type PlaceSave = { id: string; title: string | null; type: string; captured_at: string; hidden_in_areas: boolean };
 type Link = { item_id: string; area_id: string };
@@ -61,11 +65,52 @@ export function shownPlaces(places: readonly SavedPlace[], saves: readonly Pick<
   return places.filter((place) => there.has(place.item_id));
 }
 
-/** A place belongs to every Area its save is in. With no Area chosen, every place is shown. */
+/** The real place a row is. A row without a merge_id (read before M11) is a place of its own. */
+export const mergeKey = (place: Pick<MapPlace, 'id' | 'merge_id'>): string => place.merge_id || place.id;
+
+/** The saves in an Area. */
+export const savesInArea = (links: readonly Link[], areaId: string): Set<string> => new Set(links.filter((link) => link.area_id === areaId).map((link) => link.item_id));
+
+/**
+ * A place belongs to every Area any of its saves is in: all the rows of such a real place are
+ * kept, from whichever save, so its card can name every save. With no Area chosen, every place is shown.
+ */
 export function placesInArea(places: readonly SavedPlace[], links: readonly Link[], areaId: string | null): SavedPlace[] {
   if (areaId === null) return [...places];
-  const here = new Set(links.filter((link) => link.area_id === areaId).map((link) => link.item_id));
-  return places.filter((place) => here.has(place.item_id));
+  const here = savesInArea(links, areaId);
+  const real = new Set(places.filter((place) => here.has(place.item_id)).map(mergeKey));
+  return places.filter((place) => real.has(mergeKey(place)));
+}
+
+/**
+ * One entry for each real place (M11): rows that share a merge_id become one place.
+ *   - It is where its best row is (the one the person placed, else one that was found, else one
+ *     placed by its neighbourhood) and is named as that row is.
+ *   - `item_ids` is every save it came from, newest first. It is listed under the newest, or under
+ *     the newest of `listedUnder` (the saves of the Area a map shows) when one of its saves is there.
+ *   - Its id is the same whichever of its rows is found first, so a chosen pin stays chosen.
+ * A place with one row is that row. Asking twice gives the same answer.
+ */
+export function realPlaces(places: readonly SavedPlace[], saves: readonly Pick<PlaceSave, 'id' | 'captured_at'>[], listedUnder?: ReadonlySet<string>): SavedPlace[] {
+  const when = new Map(saves.map((save) => [save.id, save.captured_at]));
+  const newestFirst = (a: string, b: string) => (when.get(b) ?? '').localeCompare(when.get(a) ?? '') || a.localeCompare(b);
+  const groups = new Map<string, SavedPlace[]>();
+  for (const place of places) {
+    const key = mergeKey(place);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(place);
+  }
+  const rank = (place: SavedPlace) => (place.user_edited ? 4 : 0) + (isOnMap(place) ? (place.geocode_status === 'found' ? 2 : 1) : 0);
+  return [...groups.values()].map((rows) => {
+    const itemIds = [...new Set(rows.flatMap((row) => row.item_ids ?? [row.item_id]))].sort(newestFirst);
+    if (rows.length === 1) return { ...rows[0]!, item_ids: itemIds };
+    // Of rows that rank the same, the one from the newest save leads. The sort is stable.
+    const ordered = [...rows].sort((a, b) => newestFirst(a.item_id, b.item_id) || a.ord - b.ord);
+    const lead = [...ordered].sort((a, b) => rank(b) - rank(a))[0]!;
+    const itemId = itemIds.find((id) => listedUnder?.has(id)) ?? itemIds[0]!;
+    const listed = ordered.find((row) => row.item_id === itemId) ?? lead;
+    return { ...lead, id: rows.map((row) => row.id).sort()[0]!, item_id: itemId, item_ids: itemIds, ord: listed.ord, t_seconds: listed.t_seconds };
+  });
 }
 
 /** The filter chips on Places: each Area that has a place, in the order the Areas screen shows them. */
@@ -141,11 +186,17 @@ export function groupByCity(places: readonly SavedPlace[], saves: readonly Place
 
 // ---------------------------------------------------------------- the sheet
 
-/** What the sheet lists: an Area's places, every place, or every place by how far it is from the person. */
-export type SheetMode = { kind: 'area'; name: string } | { kind: 'all' } | { kind: 'near'; here: At };
+/**
+ * What the sheet lists: an Area's places, every place, or every place by how far it is from the
+ * person. `saveIds` are the Area's saves: a place that came from several saves is listed under one of those.
+ */
+export type SheetMode = { kind: 'area'; name: string; saveIds?: ReadonlySet<string> } | { kind: 'all' } | { kind: 'near'; here: At };
 
-/** A place's pin on these maps: as on a save's map, with its save, its city and how far it is when that is known. */
-export type PlacePin = Pin & { item_id: string; city: string | null; km: number | null };
+/**
+ * A place's pin on these maps: as on a save's map, with the save it is listed under, every save
+ * it came from (newest first), its city and how far it is when that is known.
+ */
+export type PlacePin = Pin & { item_id: string; item_ids: readonly string[]; city: string | null; km: number | null };
 export type PlaceGroup = { key: string; label: string | null; itemId: string | null; rows: PlacePin[] };
 export type PlacesSheet = {
   title: string;
@@ -165,10 +216,15 @@ export function sheetTitle(mode: SheetMode): string {
 /**
  * The sheet and the pins from one list, so a pin's number is always its row's. Only places of the
  * saves given are listed; the caller has already left out what should not show (`shownPlaces`).
+ * Rows of the same real place are one row and one pin (`realPlaces`).
  */
 export function placesSheet(places: readonly SavedPlace[], saves: readonly PlaceSave[], mode: SheetMode): PlacesSheet {
   const known = new Set(saves.map((save) => save.id));
-  const mine = places.filter((place) => known.has(place.item_id));
+  const mine = realPlaces(
+    places.filter((place) => known.has(place.item_id)),
+    saves,
+    mode.kind === 'area' ? mode.saveIds : undefined,
+  );
   const located = mine.filter(isOnMap);
   const lost = bySave(mine.filter((place) => !isOnMap(place)), saves);
 
@@ -190,6 +246,7 @@ export function placesSheet(places: readonly SavedPlace[], saves: readonly Place
         number += 1;
         return {
           id: place.id,
+          merge_id: mergeKey(place),
           number,
           name: place.name,
           neighborhood: place.neighborhood,
@@ -199,6 +256,7 @@ export function placesSheet(places: readonly SavedPlace[], saves: readonly Place
           approximate: place.geocode_status === 'approximate',
           t_seconds: place.t_seconds,
           item_id: place.item_id,
+          item_ids: place.item_ids ?? [place.item_id],
           city: place.city,
           km: mode.kind === 'near' ? distanceKm(mode.here, place) : null,
         };
@@ -381,10 +439,11 @@ export type PlaceChange = { eventType: 'INSERT' | 'UPDATE' | 'DELETE'; new: Reco
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 const number = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-/** A row heard from the server, with only the columns the maps show. Null when it is not a place. */
+/** A row heard from the server, with only the columns the maps show. Null when it is not a place, or is one the person removed. */
 export function toSavedPlace(row: Record<string, unknown>): SavedPlace | null {
   const { id, item_id, name } = row;
   if (typeof id !== 'string' || typeof item_id !== 'string' || typeof name !== 'string') return null;
+  if (text(row.removed_at)) return null;
   return {
     id,
     item_id,
@@ -398,6 +457,8 @@ export function toSavedPlace(row: Record<string, unknown>): SavedPlace | null {
     geocode_status: text(row.geocode_status) ?? 'pending',
     t_seconds: number(row.t_seconds),
     city: text(row.city),
+    merge_id: text(row.merge_id) ?? id,
+    user_edited: row.user_edited === true,
   };
 }
 
@@ -407,6 +468,9 @@ export function applyPlaceChange(places: readonly SavedPlace[], change: PlaceCha
     const id = change.old.id;
     return typeof id === 'string' && places.some((place) => place.id === id) ? places.filter((place) => place.id !== id) : places;
   }
+  // A row the person removed from the map is heard as a change to it: it goes from the list.
+  const gone = typeof change.new.id === 'string' && text(change.new.removed_at) ? change.new.id : null;
+  if (gone) return places.some((entry) => entry.id === gone) ? places.filter((entry) => entry.id !== gone) : places;
   const place = toSavedPlace(change.new);
   if (!place) return places;
   return places.some((entry) => entry.id === place.id) ? places.map((entry) => (entry.id === place.id ? place : entry)) : [...places, place];
