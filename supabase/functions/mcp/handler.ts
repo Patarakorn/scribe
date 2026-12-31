@@ -124,26 +124,30 @@ function readCaller(token: string, settings: Settings, now: Date): Caller | null
   return { userId: claims.sub.toLowerCase(), clientId: clientId.toLowerCase() };
 }
 
-/** The request's body as text, or null when it is larger than a question can be. */
+/**
+ * The request's body as text, or null when it is larger than a question can be. A body that is
+ * too large is still read to its end, and dropped: on the hosted platform a body cancelled or
+ * left unread kept the worker, and the answer became a 503 after a long wait (M15, M16 on hosted).
+ */
 async function readBody(request: Request): Promise<string | null> {
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
-    await request.body?.cancel();
-    return null;
-  }
   const reader = request.body?.getReader();
   if (!reader) return '';
+  let tooLarge = Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES;
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (tooLarge) continue;
     size += value.byteLength;
     if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
-      return null;
+      tooLarge = true;
+      chunks.length = 0;
+      continue;
     }
     chunks.push(value);
   }
+  if (tooLarge) return null;
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {

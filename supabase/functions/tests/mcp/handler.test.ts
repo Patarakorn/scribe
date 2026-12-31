@@ -234,6 +234,30 @@ Deno.test('mcp: a body too large to be a question is refused, and settings that 
   assertEquals(large.status, 413);
   assertEquals(b.to('/rest/v1/').length, 0);
 
+  // The refused body is read to its end, never cancelled: on the hosted platform a body left
+  // unread, or cancelled, kept the worker and the answer became a 503 (as in capture, M15).
+  for (const told of [true, false]) {
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new TextEncoder().encode('x'.repeat(16 * 1024));
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled === 8) return controller.close();
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const sent = request('', { token: b.tokens.a, headers: told ? { 'Content-Length': String(8 * chunk.byteLength) } : {} });
+    const streamed = new Request(sent.url, { method: 'POST', headers: sent.headers, body: stream, duplex: 'half' } as RequestInit);
+    const refused = await handleMcp(streamed, b.deps);
+    assertEquals(refused.status, 413, told ? 'with its length told' : 'with no length');
+    assertFalse(cancelled, told ? 'with its length told, the body is not cancelled' : 'with no length, the body is not cancelled');
+    assertEquals(pulled, 8, told ? 'with its length told, the body is read to its end' : 'with no length, the body is read to its end');
+  }
+
   const bare = backend({ env: { SUPABASE_URL: HOSTED_URL } });
   const { result, output } = await withConsole(() => handleMcp(rpc('tools/list', undefined, bare.tokens.a), bare.deps));
   assertEquals(result.status, 500);
