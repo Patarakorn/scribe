@@ -6,7 +6,7 @@ const matches = (row: Row, filter: Filter) =>
   Object.entries(filter).every(([column, wanted]) => {
     const value = row[column] ?? null;
     if (Array.isArray(wanted)) return wanted.includes(value as string);
-    if (wanted !== null && typeof wanted === 'object') return value !== null && String(value) < (wanted as { lt: string }).lt;
+    if (wanted !== null && typeof wanted === 'object') return value !== null && ('gt' in wanted ? String(value) > (wanted as { gt: string }).gt : String(value) < (wanted as { lt: string }).lt);
     return value === wanted;
   });
 
@@ -28,6 +28,8 @@ export function memory(seed: Record<string, Row[]> = {}, files: Record<string, U
     async select(name, filter, options = {}) {
       log.push({ op: 'select', table: name, filter });
       const rows = table(name).filter((row) => matches(row, filter));
+      const by = options.order;
+      if (by) rows.sort((a, b) => String(a[by]).localeCompare(String(b[by])));
       return rows.slice(0, options.limit ?? rows.length).map((row) => ({ ...row })) as never;
     },
     async insert(name, rows, options = {}) {

@@ -396,6 +396,8 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   const note = (link && input.url !== undefined) || paths ? input.text?.trim() || null : null;
   /** Photos saved together share a context: this one is a page of the save they become. */
   const shared = paths ? input.context?.trim() || null : null;
+  /** A page of a save, to come or already there (M14, "Add to this save"): out of its Area, and suggested nothing. */
+  const page = Boolean(shared) || input.joins !== undefined;
 
   const row: Row = {
     id: input.id,
@@ -408,7 +410,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   else if (isText) row.raw_text = input.text;
   else if (note) row.context_note = note;
   // A page of a save to come never shows in its Area as a save of its own.
-  if (shared) row.hidden_in_areas = true;
+  if (page) row.hidden_in_areas = true;
   if (input.original && paths) {
     Object.assign(row, {
       original_path: paths.original,
@@ -466,7 +468,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
   });
   // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
-  const result: TriageResult | null = outcome.result && (!suggestions || shared) ? { ...outcome.result, reminder: null } : outcome.result;
+  const result: TriageResult | null = outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result;
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
@@ -1061,7 +1063,8 @@ async function recordStart(context: Context, input: CaptureRecordStart): Promise
   const [inserted, profileResult] = await Promise.all([
     user.insert(
       'items',
-      { id: input.id, user_id: userId, type: 'recording', status: 'recording', title: input.title, title_edited: input.title_edited ?? false, captured_at: input.captured_at },
+      // A voice note recorded to be added to a save (M14) is a page of it: out of its Area from the first second.
+      { id: input.id, user_id: userId, type: 'recording', status: 'recording', title: input.title, title_edited: input.title_edited ?? false, captured_at: input.captured_at, ...(input.joins ? { hidden_in_areas: true } : {}) },
       { ignoreDuplicates: 'id', returning: true },
     ),
     user.select(`profiles?select=timezone&id=eq.${userId}`),
@@ -1252,8 +1255,12 @@ async function retranscribe(context: Context, id: string): Promise<Response> {
   const item = found.rows[0];
   if (!item) return json({ error: 'not found' }, 404);
   if (item.type !== 'recording') return json({ error: 'not_a_recording' }, 409);
-  // A second tap while it runs starts nothing new.
-  if (item.rewriting === true) return json({ id, status: 'transcribing' });
+  if (item.rewriting === true) {
+    // A second tap while it runs starts nothing new. Written for another reason (something is
+    // being added to it, M14), it cannot be transcribed now, and saying "transcribing" would be untrue.
+    const running = await user.select(`job_log?select=id&item_id=eq.${id}&stage=eq.retranscribe&status=in.(queued,running)&limit=1`);
+    return running.rows.length > 0 ? json({ id, status: 'transcribing' }) : json({ error: 'busy' }, 409);
+  }
   if (item.status !== 'ready') return json({ error: 'not_ready' }, 409);
   // Audio with no day to go is kept for good (M10); with one, it is there until that day.
   const kept = !item.audio_deleted_at && (typeof item.audio_delete_after !== 'string' || Date.parse(item.audio_delete_after) > deps.now().getTime());
@@ -1261,7 +1268,7 @@ async function retranscribe(context: Context, id: string): Promise<Response> {
 
   // One statement marks the save, so two taps cannot queue two passes. The save stays readable meanwhile.
   const claimed = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
-  if (claimed.rows.length === 0) return json({ id, status: 'transcribing' });
+  if (claimed.rows.length === 0) return json({ error: 'busy' }, 409);
 
   const jobId = deps.uuid();
   // Each segment keeps its text until the new one is in.

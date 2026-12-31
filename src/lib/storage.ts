@@ -13,4 +13,6 @@ export const storageKeys = {
   recordings: (userId: string) => `recordings:${userId}`,
   /** Photos saved together that are still to be made into one save (M13). */
   together: (userId: string) => `together:${userId}`,
+  /** Things added to a save that the server has still to be asked about (M14). */
+  adds: (userId: string) => `adds:${userId}`,
 };

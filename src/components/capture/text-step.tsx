@@ -12,7 +12,7 @@ const COPY = {
 } as const;
 
 /** The typing step of the capture sheet: a note, or a pasted AI chat. */
-export function TextStep({ type, text, onChangeText, onSave }: { type: 'note' | 'chat'; text: string; onChangeText: (text: string) => void; onSave: () => void }) {
+export function TextStep({ type, text, onChangeText, onSave, saveLabel = 'Save' }: { type: 'note' | 'chat'; text: string; onChangeText: (text: string) => void; onSave: () => void; /** "Add" when the note is added to a save (M14). */ saveLabel?: string }) {
   const { colors } = useTheme();
   const { setStep } = useCapture();
   const copy = COPY[type];
@@ -48,7 +48,7 @@ export function TextStep({ type, text, onChangeText, onSave }: { type: 'note' | 
       />
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
         <SheetButton label="Back" width={110} onPress={() => setStep('home')} testID="sheet-back" />
-        <PrimaryButton label="Save" dimmed={!ready} onPress={onSave} style={{ flex: 1 }} testID="text-save" />
+        <PrimaryButton label={saveLabel} dimmed={!ready} onPress={onSave} style={{ flex: 1 }} testID="text-save" />
       </View>
     </View>
   );

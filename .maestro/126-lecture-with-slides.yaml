@@ -1,0 +1,99 @@
+# A lecture recorded with its slides attached (M14): the recording gets a Slides tab, a slide
+# says what was said while it was up, and its time opens the transcript, which marks where each
+# slide came up. Never run where it was written (docs/verify/m14.md, V4).
+#
+# The slides attached are fixtures/m14/table-of-answers-slides.pdf, whose titles are phrases of
+# the lecture the stand-in hears, so the first slide always has words. The recording's title is
+# this flow's own. It leaves that recording in School with the slides attached.
+appId: com.percemato.scribe
+name: 126-lecture-with-slides
+tags:
+  - recording
+  - saves
+---
+- runFlow: common/sign-in.yaml
+
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- tapOn:
+    id: recorder-title
+- inputText: 'Dynamic tables lecture'
+- pressKey: Enter
+- tapOn:
+    id: e2e-attach-slides
+- extendedWaitUntil:
+    visible: 'PDF · \d+:\d\d'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: 'That closes minute \d+ of the lecture\.'
+    timeout: 30000
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*School'
+    timeout: 15000
+- tapOn:
+    id: review-done
+
+- tapOn:
+    id: tab-areas
+- tapOn: 'School'
+- extendedWaitUntil:
+    visible: 'Dynamic tables lecture, A short recording, transcribed\..*'
+    timeout: 60000
+- tapOn: 'Dynamic tables lecture, A short recording, transcribed\..*'
+- assertVisible:
+    id: transcript-view
+
+# The Slides tab comes once the slides have been read and matched; the recording opens on its transcript.
+- extendedWaitUntil:
+    visible:
+      id: view-tab-deck
+    timeout: 90000
+- tapOn:
+    id: view-tab-deck
+- extendedWaitUntil:
+    visible:
+      id: deck-view
+    timeout: 20000
+
+# The first page is the Summary. One swipe up is the first slide, with what was said while it was up.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
+- extendedWaitUntil:
+    visible:
+      id: deck-page-1
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: deck-said-1
+    direction: DOWN
+    timeout: 20000
+    speed: 30
+- assertVisible: 'What was said'
+
+# Its time opens the transcript, where the slide is marked.
+- tapOn:
+    id: deck-said-time-1
+- assertVisible:
+    id: transcript-view
+- scrollUntilVisible:
+    element:
+      id: transcript-slide-1
+    direction: DOWN
+    timeout: 60000
+    speed: 60
+- assertVisible: 'Slide 1'
+
+# The mark opens the slides at that slide.
+- tapOn:
+    id: transcript-slide-1
+- extendedWaitUntil:
+    visible:
+      id: deck-page-1
+    timeout: 20000

@@ -2,6 +2,9 @@
 //   * deletes the audio of recordings whose day to go has come (audio is kept unless it was
 //     given one, M10), keeping their transcripts, and finishes recordings that were never stopped (the app was removed, the
 //     phone was lost) as far as their audio got;
+//   * shows again any save that is out of the Areas behind nothing (M14): one that was saved to
+//     be added to another and never was, a page of a save that is gone, and a page whose own read
+//     was lost. Nothing on the phone has to remember it;
 //   * finishes an account deletion whose own job never ran;
 //   * removes for good what was deleted more than an hour ago (saves, Areas, reminders,
 //     conversations) with the files they had;
@@ -17,6 +20,7 @@ import { JOB_VERSION, type IngestJob } from '@scribe/shared/jobs';
 import { audioDeleteAfterFor, BUCKET_AUDIO } from '@scribe/shared/recording';
 
 import { discardUnder, filesUnder, purgeAccount } from './pipeline/account';
+import { fileShown } from './pipeline/filing';
 import type { Db } from './pipeline/types';
 
 export type SweepDeps = {
@@ -30,6 +34,8 @@ export type SweepResult = {
   audio_deleted: number;
   closed: number;
   removed: number;
+  /** Saves that were out of the Areas behind nothing, and are shown again. */
+  shown: number;
   /** Account deletions finished here because their own job never ran. */
   accounts: number;
   /** Saves, Areas, reminders and conversations removed for good. */
@@ -46,6 +52,18 @@ export const ABANDONED_AFTER_HOURS = 48;
 export const PURGE_AFTER_MINUTES = 60;
 /** A phone that nothing has used for this long is forgotten: its share token and its push token. */
 export const DEVICE_STALE_DAYS = 90;
+/**
+ * A save that is out of the Areas and a page of nothing is shown again after this long. The time
+ * is counted from when it was saved, and for a page of a deleted save from when that save was
+ * deleted (which is also how long Undo and the purge wait, so the page is given back in the same
+ * pass that removes the save, while it still says where it was filed). Showing one too early
+ * does no harm: a request to add it that arrives later takes it out of its Area again.
+ */
+export const STRANDED_AFTER_MINUTES = 60;
+/** A page that has still not been read this long after it was saved will not be: its read was lost. */
+export const STUCK_PAGE_AFTER_HOURS = 24;
+/** How many batches of hidden saves one pass looks through. */
+const STRANDED_PAGES = 50;
 /** A file with no row is left alone this long: a capture's file can arrive before its row does. */
 const ORPHAN_AFTER_HOURS = 24;
 const BATCH = 200;
@@ -58,7 +76,7 @@ type Owned = { id: string; user_id: string };
 export async function sweep(deps: SweepDeps): Promise<SweepResult> {
   const { db } = deps;
   const now = deps.now();
-  const result: SweepResult = { audio_deleted: 0, closed: 0, removed: 0, accounts: 0, purged: 0, files: 0, devices: 0 };
+  const result: SweepResult = { audio_deleted: 0, closed: 0, removed: 0, shown: 0, accounts: 0, purged: 0, files: 0, devices: 0 };
 
   // ------------------------------------------------------------ audio past its day
   // Audio is kept unless it was given a day to go: seven days after the recording when "Keep
@@ -75,6 +93,20 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
     result.audio_deleted += 1;
   }
 
+  /** The Areas a save is in. */
+  const areasOf = async (item: Owned) => (await db.select<{ area_id: string }>('item_areas', { item_id: item.id, user_id: item.user_id }, { columns: 'area_id' })).map((link) => link.area_id);
+  /**
+   * Shows a save in its Areas again and takes it off whatever lists it as a page. One that was
+   * never filed is filed: where `prefer` says (the save it was a page of), or by what triage made
+   * of it. Only a save that is hidden and not deleted is touched, so a second pass changes nothing.
+   */
+  const show = async (item: Owned, prefer: readonly string[]) => {
+    await db.remove('item_relations', { user_id: item.user_id, child_item_id: item.id, kind: 'combined', in_guide: true });
+    if ((await db.update('items', { id: item.id, user_id: item.user_id, hidden_in_areas: true, deleted_at: null }, { hidden_in_areas: false })) === 0) return;
+    await fileShown({ item_id: item.id, user_id: item.user_id }, { db }, prefer);
+    result.shown += 1;
+  };
+
   // ------------------------------------------------------------ recordings that were never stopped
   const before = new Date(Date.parse(now) - ABANDONED_AFTER_HOURS * 60 * 60 * 1000).toISOString();
   const abandoned = await db.select<Owned>('items', { type: 'recording', status: 'recording', deleted_at: null, captured_at: { lt: before } }, { columns: 'id,user_id', limit: BATCH });
@@ -82,8 +114,12 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
     const open = { id: item.id, user_id: item.user_id, status: 'recording' };
     const segments = await db.select<{ t_end_seconds: number | null }>('recording_segments', { item_id: item.id, user_id: item.user_id }, { columns: 't_end_seconds' });
     if (segments.length === 0) {
-      // Nothing was ever recorded: there is nothing to keep.
+      // Nothing was ever recorded: there is nothing to keep. What was attached to it while it ran
+      // (M14) is kept: each is a save of its own, where the recording was filed if anywhere.
+      const where = await areasOf(item);
+      const attached = await db.select<{ child_item_id: string }>('item_relations', { user_id: item.user_id, parent_item_id: item.id, kind: 'combined', in_guide: true }, { columns: 'child_item_id' });
       result.removed += await db.update('items', open, { deleted_at: now });
+      for (const row of attached) await show({ id: row.child_item_id, user_id: item.user_id }, where);
       continue;
     }
     const seconds = Math.round(segments.reduce((latest, segment) => Math.max(latest, Number(segment.t_end_seconds) || 0), 0));
@@ -99,6 +135,55 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
   }
 
   const hourAgo = new Date(Date.parse(now) - PURGE_AFTER_MINUTES * 60 * 1000).toISOString();
+
+  // ------------------------------------------------------------ saves out of the Areas behind nothing
+  // A save is out of its Areas because it is a page of another (M13, M14). Three things can leave
+  // one hidden with nothing to show it: it was saved to be added to another save and the request
+  // that adds it never came (the app was removed, or closed for good); the save it is a page of
+  // was deleted by something that did not take its pages along; or its own read was lost, so
+  // nothing ever took it in. This is the give-back that does not depend on the phone. It runs
+  // before the purge below, while a deleted save still says where it was filed.
+  //
+  // What is never touched: a page that has been read and whose save is there, a voice note
+  // that is still being recorded, anything deleted, and a page of a save deleted so recently
+  // that Undo can still bring both back together.
+  const dayAgoIso = new Date(Date.parse(now) - STUCK_PAGE_AFTER_HOURS * 60 * 60 * 1000).toISOString();
+  const strandedBefore = new Date(Date.parse(now) - STRANDED_AFTER_MINUTES * 60 * 1000).toISOString();
+  type Hidden = Owned & { status: string; created_at: string };
+  let after: string | null = null;
+  for (let page = 0; page < STRANDED_PAGES; page++) {
+    // By id, so that the many pages that are where they should be cannot keep the pass from the rest.
+    const hidden: Hidden[] = await db.select<Hidden>(
+      'items',
+      { hidden_in_areas: true, deleted_at: null, created_at: { lt: strandedBefore }, ...(after ? { id: { gt: after } } : {}) },
+      { columns: 'id,user_id,status,created_at', limit: BATCH, order: 'id' },
+    );
+    if (hidden.length === 0) break;
+    after = hidden[hidden.length - 1].id;
+    for (let at = 0; at < hidden.length; at += 100) {
+      const some = hidden.slice(at, at + 100).filter((item) => item.status !== 'recording');
+      if (some.length === 0) continue;
+      const rows = await db.select<{ parent_item_id: string; child_item_id: string; user_id: string }>(
+        'item_relations',
+        { child_item_id: some.map((item) => item.id), kind: 'combined', status: 'accepted', in_guide: true },
+        { columns: 'parent_item_id,child_item_id,user_id' },
+      );
+      const parents = rows.length === 0 ? [] : await db.select<Owned & { deleted_at: string | null }>('items', { id: [...new Set(rows.map((row) => row.parent_item_id))] }, { columns: 'id,user_id,deleted_at' });
+      for (const item of some) {
+        const row = rows.find((entry) => entry.child_item_id === item.id && entry.user_id === item.user_id);
+        const parent = row ? parents.find((entry) => entry.id === row.parent_item_id && entry.user_id === item.user_id) : undefined;
+        if (parent && parent.deleted_at === null) {
+          // A page of a save that is there. It stays one, unless it could not be read or never will be.
+          const unread = item.status === 'failed' || (item.status !== 'ready' && item.created_at < dayAgoIso);
+          if (!unread) continue;
+        } else if (parent && parent.deleted_at !== null && parent.deleted_at >= strandedBefore) {
+          continue;
+        }
+        await show(item, parent ? await areasOf(parent) : []);
+      }
+    }
+    if (hidden.length < BATCH) break;
+  }
 
   // ------------------------------------------------------------ account deletions nobody finished
   // The job normally does this within a minute. One still here an hour later was lost on the way.

@@ -8,6 +8,7 @@ import { GOAL_MATCH_JSON_SCHEMA } from '@scribe/shared/memory';
 import { chapterPrompt, CHAPTERS_JSON_SCHEMA, deckNotesPrompt, EXTRACT_IMAGE_INSTRUCTIONS, EXTRACT_PDF_INSTRUCTIONS, goalMatchPrompt, relatePrompt, triagePrompt, understandPrompt, weekdayName } from '@scribe/shared/prompts';
 import { SEGMENT_MIME } from '@scribe/shared/recording';
 import { RELATE_JSON_SCHEMA } from '@scribe/shared/relate';
+import { SLIDE_MATCH_JSON_SCHEMA, SLIDE_MATCH_OUTPUT_TOKENS, slideMatchPrompt } from '@scribe/shared/slides';
 import { TRIAGE_JSON_SCHEMA } from '@scribe/shared/triage';
 import { UNDERSTAND_JSON_SCHEMA } from '@scribe/shared/understand';
 
@@ -101,6 +102,14 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
       settled(async () => {
         const prompt = chapterPrompt(input);
         const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'chapters', schema: CHAPTERS_JSON_SCHEMA }, effort: 'low' });
+        return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
+      }),
+
+    // Which slide was up when (M14): one small call for a lecture with its slides attached.
+    matchSlides: (input) =>
+      settled(async () => {
+        const prompt = slideMatchPrompt(input);
+        const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: [{ type: 'input_text', text: prompt.text }], schema: { name: 'slide_match', schema: SLIDE_MATCH_JSON_SCHEMA }, effort: 'low', maxOutputTokens: SLIDE_MATCH_OUTPUT_TOKENS });
         return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
       }),
 

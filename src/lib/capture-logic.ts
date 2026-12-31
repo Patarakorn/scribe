@@ -142,6 +142,8 @@ export type CaptureInput = {
   note?: string;
   /** Photos saved together: the context they share, sent with each of them (M13). */
   context?: string;
+  /** "Add to this save" (M14): the save this one is added to. It is hidden from the start and no reminder is suggested from it. */
+  joins?: string;
 };
 
 /** Whether a capture's note is sent with its `create`: a link's and a file's are, a typed note has only its own words. */
@@ -186,5 +188,6 @@ export function buildCreate(input: CaptureInput, triageImage: string | null): Ca
   if (input.batchId) request.batch_id = input.batchId;
   if (input.batchId && input.file && input.context?.trim()) request.context = input.context.trim();
   if (input.areaIds?.length) request.area_ids = input.areaIds;
+  if (input.joins) request.joins = input.joins;
   return request;
 }

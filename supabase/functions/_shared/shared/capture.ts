@@ -49,8 +49,15 @@ const Create = z
     context: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional(),
     /** Areas the person already picked (an offline capture). Triage then only looks for a reminder. */
     area_ids: z.array(z.uuid()).max(5).optional(),
+    /**
+     * "Add to this save" (M14): the save this capture is on its way to join. It stays out of its
+     * Area and is suggested no reminder, since it is a page of that save; `combine` with `into`
+     * is what joins them.
+     */
+    joins: z.uuid().optional(),
   })
   .superRefine((value, context) => {
+    if (value.joins === value.id) context.addIssue({ code: 'custom', path: ['joins'], message: 'a save does not join itself' });
     if (value.url !== undefined || isLinkType(value.type)) {
       if (!(LINK_TYPES as readonly string[]).includes(value.type)) context.addIssue({ code: 'custom', path: ['url'], message: 'this type has no link' });
       else if (!value.url || !parseLink(value.url)) context.addIssue({ code: 'custom', path: ['url'], message: 'a web link is required' });
@@ -113,7 +120,9 @@ const RecordStart = z.object({
   timezone: z.string().min(1).max(64),
   title: RecordingTitle,
   title_edited: z.boolean().optional(),
-});
+  /** A voice note recorded to be added to a save (M14): it stays out of its Area, as a capture that joins one does. */
+  joins: z.uuid().optional(),
+}).refine((value) => value.joins !== value.id, { path: ['joins'], message: 'a save does not join itself' });
 
 /**
  * One segment's audio is in storage. Times are seconds on the recording's own clock, which stops
@@ -161,9 +170,18 @@ const Relation = z
     kind: z.enum(RELATION_KINDS),
     item_id: z.uuid(),
     other_id: z.uuid().optional(),
+    /**
+     * Undo of something added (M14): the pages to take out of the save `item_id`. Each is a save
+     * of its own again and the save is written without them. Without it, the whole guide is undone.
+     */
+    other_ids: z.array(z.uuid()).min(1).max(20).optional(),
   })
   .superRefine((value, context) => {
     if (value.kind === 'linked' && !value.other_id) context.addIssue({ code: 'custom', path: ['other_id'], message: 'a link names both saves' });
+    if (value.other_ids === undefined) return;
+    if (value.kind !== 'combined' || value.op !== 'undo') context.addIssue({ code: 'custom', path: ['other_ids'], message: 'pages are named only to take them out' });
+    if (new Set(value.other_ids).size !== value.other_ids.length) context.addIssue({ code: 'custom', path: ['other_ids'], message: 'a page is named once' });
+    if (value.other_ids.includes(value.item_id)) context.addIssue({ code: 'custom', path: ['other_ids'], message: 'a save is not its own page' });
   });
 
 /** The most saves one guide is made from at once: what the photo picker allows. */
@@ -174,6 +192,9 @@ export const MAX_COMBINE_ITEMS = 20;
  *     so sending it twice makes one guide). `note` is the context they share.
  *   * `into` an ordinary save: a new guide, `id`, over that save and `item_ids`.
  *   * `into` a guide: `item_ids` join it and it is written again; `id` is not used.
+ *   * `into` a recording (M14): it stays a recording. `item_ids` are listed as what was added to
+ *     it, each with the second of the recording it was attached at (`at_seconds`, null for one
+ *     added afterwards), and it is written again with them; `id` is not used.
  */
 const Combine = z
   .object({
@@ -182,8 +203,11 @@ const Combine = z
     item_ids: z.array(z.uuid()).min(1).max(MAX_COMBINE_ITEMS),
     into: z.uuid().optional(),
     note: z.string().max(MAX_CONTEXT_NOTE_CHARS).optional(),
+    /** For each of `item_ids`, in order: the second on the recording's clock it was attached at, or null. */
+    at_seconds: z.array(z.number().min(0).max(LATEST_SECOND).nullable()).max(MAX_COMBINE_ITEMS).optional(),
   })
   .superRefine((value, context) => {
+    if (value.at_seconds !== undefined && (value.into === undefined || value.at_seconds.length !== value.item_ids.length)) context.addIssue({ code: 'custom', path: ['at_seconds'], message: 'one second for each save added to a recording' });
     if (new Set(value.item_ids).size !== value.item_ids.length) context.addIssue({ code: 'custom', path: ['item_ids'], message: 'a save is named once' });
     if (value.item_ids.includes(value.id)) context.addIssue({ code: 'custom', path: ['id'], message: 'a guide is not its own source' });
     if (value.into !== undefined && (value.item_ids.includes(value.into) || value.into === value.id)) context.addIssue({ code: 'custom', path: ['into'], message: 'the save added to is not one of the saves added' });
@@ -290,7 +314,18 @@ export type RelationResponse =
  * is there, so it stays a save of its own, and `id` is that save. `added`: the saves joined the
  * guide named in `into`. Shaped like a capture's answer, so the review card can show it.
  */
-export type CombineResponse = CaptureResponse & { combined: 'combining' | 'single' | 'added'; guide_id: string | null };
+export type CombineResponse = CaptureResponse & {
+  combined: 'combining' | 'single' | 'added';
+  guide_id: string | null;
+  /** Which of the saves named are pages now (M14). The save that was added to is not among them. */
+  added_ids?: string[];
+  /**
+   * Which of the saves named this request gave back as saves of their own: one that is not there to
+   * be read yet. A refusal carries this too. One that could not be read was shown again when its
+   * read failed, so it is not here: what was left out is what was named and is not in `added_ids`.
+   */
+  released_ids?: string[];
+};
 /** The photos that are saves of their own again. One that was combined after all, or was never hidden, is not among them. */
 export type ApartResponse = { released: string[] };
 /** `suggestion`: what became of a reminder that was still only suggested. `followed`: how many added reminders took the save's new Areas. */
