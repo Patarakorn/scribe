@@ -2393,6 +2393,8 @@ The hosted acceptance with the real models, three runs each:
 
 The two fixes are pull request 24, deployed from its branch before it was merged so that the runs above tested them.
 
+**The connect page (M16, V2)** is on AWS Amplify Hosting, as Perce chose: the app `scribe-connect` (`d2epe1517y65cj`, us-east-2), branch `main`, deployed by hand from a zip of `connect/oauth/consent/` (no git connection, no build). It answers at `https://main.d2epe1517y65cj.amplifyapp.com/oauth/consent`. Amplify does not read `_headers`, so the same six headers are set as the app's custom headers for every path, and a rewrite serves `/oauth/consent` without its slash (the query survives). `curl -sI` shows all six on the page and on each file; the scripts are served as `text/javascript`. In Chrome the page shows its sign-in form with nothing refused, and `?authorization_id=abc` gives "This address is not a request to connect an app." `config.js` now holds the publishable key, which the app ships already. Left for Perce: V1, and the Site URL of V2.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
