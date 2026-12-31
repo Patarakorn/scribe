@@ -2440,6 +2440,10 @@ As `walk`, on the Debug build against the local stack:
 - The share card only reaches a phone with a new native build, which is Perce's to start.
 - With a language set, Area names Scribe proposes are written in it; Areas already there keep their names, so a library can hold both.
 
+### Run on the hosted project (1 Jan 2027)
+
+After pull request 27 was merged, in the order of `docs/verify/m17.md`: the workers with SAM (`scribe-workers`, no new AWS resource; the `aws login` session still worked), then `supabase functions deploy capture --yes` and `chat --yes`. No migration. **The M17 acceptance on hosted passed three times in a row** (V2): the card's Send with a new Area, Cancel with the reminder it suggested, the refusals, and with Thai chosen an English note's title, summary and reminder in Thai and Ask answering in Thai. In run 2 the real model filed the note into an Area the account already had, so there was no new Area name to check; runs 1 and 3 had one, in Thai. Not done, because it is Perce's: a build of the app, without which the new card is not on a phone (V1).
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
