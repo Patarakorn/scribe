@@ -39,7 +39,7 @@ Good to know:
 2. **Add Action** › search **Take Screenshot** › choose it.
 3. Search **Save to Scribe** in the bar at the bottom and choose it. Its **Picture** should already say **Screenshot**; if it does not, tap it and pick **Screenshot**.
 4. Optional: tap the arrow on the "Save to Scribe" action and fill in **Context** with words you want every one of these saves to start with, for example `Friction log for my app Scribe`. You can change or delete them in Scribe each time.
-5. Search **Open URLs**, choose it, and type `scribe://capture` as the URL.
+5. Search **Open URLs** and choose it. Shortcuts fills its URL with **Screenshot** by itself: tap that, choose **Clear Variable**, and type `scribe://capture` as the URL.
 6. Rename the Shortcut **Screenshot to Scribe** and tap **Done**.
 
 Run it once from the Shortcuts app. iOS may ask whether the Shortcut may pass the screenshot to Scribe; choose **Always Allow**, or it will ask every time.
@@ -48,7 +48,7 @@ What happens: the screenshot is taken, Scribe comes forward, and the compose she
 
 Why the last step is there: when Scribe is already on screen, which is the case when you screenshot Scribe itself, "Save to Scribe" has nothing to bring forward and Scribe would not notice the picture until later. The link tells it to look now. When Scribe was not on screen the step changes nothing.
 
-If you run the Shortcut several times before finishing in Scribe, the screenshots wait and open together in one compose sheet, in the order taken. A screenshot nobody opens is removed after a day, and all of them are removed when you sign out.
+If you run the Shortcut again while a compose sheet is open, the open one is left as it is and the new screenshots wait; once you save or cancel it, they open together in one compose sheet, in the order taken (up to twenty at a time). A screenshot nobody opens is removed after a day, and all of them are removed when you sign out.
 
 ## 3. Bind them to Back Tap
 
