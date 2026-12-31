@@ -1,5 +1,7 @@
 # Still to check on the Mac
 
+> **Since 31 Dec 2026:** everything here that could run on the Mac has been done on the merged tree, and each milestone's results are in `docs/DEVIATIONS.md`. The files `m11.md` to `m16.md` were cut down to the items that need the hosted project, a phone or Perce, and the deploy steps. What follows is how they were worked through.
+
 M11 to M16 (`docs/PLAN-M10-M16.md`) were built in a Claude Code cloud session: a Linux container with no simulator, no phone, no hosted project and no real model. Each milestone has a file here, `m11.md` to `m16.md`, that lists what the cloud session could not check, written for the agent that opens the branch on Perce's Mac.
 
 ## What the cloud session did and did not check
