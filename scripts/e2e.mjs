@@ -46,7 +46,8 @@ if (unknownFlags.length > 0) throw new Error(`Unknown option ${unknownFlags.join
 
 const allFlows = readdirSync(flowsDir)
   .filter((file) => /^\d+-.*\.yaml$/.test(file))
-  .sort()
+  // By number, so that flow 100 comes after flow 99 and not before flow 11.
+  .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
   .map((file) => {
     const text = readFileSync(`${flowsDir}/${file}`, 'utf8');
     const head = text.slice(0, text.indexOf('\n---'));
@@ -94,7 +95,7 @@ function dealOut(flows, laneCount) {
     give(lanes.reduce((least, lane) => (lane.seconds < least.seconds ? lane : least)), flow);
   }
   return lanes
-    .map((lane, index) => ({ ...lane, account: DEMO_ACCOUNTS[index], flows: lane.flows.sort((a, b) => a.name.localeCompare(b.name)) }))
+    .map((lane, index) => ({ ...lane, account: DEMO_ACCOUNTS[index], flows: lane.flows.sort((a, b) => parseInt(a.name, 10) - parseInt(b.name, 10)) }))
     .filter((lane) => lane.flows.length > 0);
 }
 
@@ -250,7 +251,7 @@ for (const { index, lane, dir } of finished) {
     results.push({ lane: index + 1, ...(reported.get(flow.name) ?? { name: flow.name, ok: false, seconds: 0, message: 'did not run' }) });
   }
 }
-results.sort((a, b) => a.name.localeCompare(b.name));
+results.sort((a, b) => parseInt(a.name, 10) - parseInt(b.name, 10));
 writeFileSync(lastRunFile, `${JSON.stringify({ at: new Date().toISOString(), flows: results }, null, 2)}\n`);
 const times = readJson(timesFile, {});
 for (const result of results) if (result.ok) times[result.name] = Math.round(result.seconds);

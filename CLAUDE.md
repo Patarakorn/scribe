@@ -31,6 +31,8 @@ Run the cheapest check that can catch the mistake, and the full screen-test suit
 - Test by hand as the `walk` account (`npm run seed:walk`): the screen tests never touch it, so a run in the background does not change what is on screen. The `prep` account (`npm run seed:prep`) holds the offers to combine and to link; the screen tests seed it again when they use it. The `capped`, `longday` and `leaver` accounts (`npm run seed:edge`) are at the day's capture limit, at the day's recording limit, and there to be deleted.
 - After `npm run seed:walk` or `seed:edge`, sign out and in again on the development simulator: seeding sets the password again, which ends that account's sessions, and Ask, capture and account deletion then answer 401 until you do.
 - Release: `eas.json` and `docs/RELEASE.md`. No EAS build is started without Perce asking for it.
+- **M11 to M16 were built in a cloud session** (plan: `docs/PLAN-M10-M16.md`), with no simulator, phone, real model or hosted project. On one of their branches, or when asked to test one, read `docs/verify/README.md` first and work through that milestone's file there before anything else.
+- In a cloud session (Linux, no simulator): `scripts/cloud-stack.sh setup` once, then `scripts/cloud-stack.sh db -- supabase test db` and `scripts/cloud-stack.sh run -- node scripts/acceptance-m7.mjs --local`. What cannot be checked there is written down in `docs/verify/`, as its README says.
 
 ## Rules
 - Never commit secrets. Keep keys in `.env` (gitignored); `EXPO_PUBLIC_` vars ship inside the app, so only the publishable key goes there, never a secret or service-role key.
