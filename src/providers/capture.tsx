@@ -306,14 +306,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       heard.current.delete(id);
       sayAdded(entry, settled);
     }
-    // sayAdded reads only refs and setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [library.items]);
 
   // ------------------------------------------------------------ the outbox
 
   useEffect(() => {
     if (!userId) return;
+    const waitingAnswers = heard.current;
     // Photos saved together: once the server has them all they are made into one save.
     together.open(userId, {
       onCombined: (group, response: CombineResponse) => {
@@ -468,7 +467,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       edited.clear();
       setAdding(null);
       setBecoming([]);
-      heard.current.clear();
+      waitingAnswers.clear();
       setEntries([]);
       setReview(null);
       setBatch(null);
