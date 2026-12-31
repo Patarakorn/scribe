@@ -47,6 +47,13 @@ tags:
 - assertVisible: 'A sample alert is on its way'
 
 # With suggestions off, Reminders offers none. On again, they are back.
+# After the system's question the page can come back scrolled to its end, with the switch under
+# the status bar, where a tap scrolls to the top instead: bring it back to the middle first.
+- scrollUntilVisible:
+    element:
+      id: suggestions-on
+    direction: UP
+    centerElement: true
 - tapOn:
     id: suggestions-on
 - tapOn:

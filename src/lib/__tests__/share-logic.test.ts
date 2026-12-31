@@ -121,9 +121,24 @@ describe('a link the share card could not send', () => {
     expect(parseSharedLink(text)).toBeNull();
   });
 
-  it('keeps at most three Areas and only ids', () => {
-    const ids = [TRAVEL, FUN, SAVE, DEVICE, 'x'];
-    expect(parseSharedLink(stored({ area_ids: ids }))?.areaIds).toEqual([TRAVEL, FUN, SAVE]);
+  it('keeps at most five Areas and only ids', () => {
+    const ids = [TRAVEL, FUN, SAVE, DEVICE, 'x', USER, 'a0000009-0000-4000-8000-000000000000'];
+    expect(parseSharedLink(stored({ area_ids: ids }))?.areaIds).toEqual([TRAVEL, FUN, SAVE, DEVICE, USER]);
+  });
+
+  // M17: the card's Cancel, and a new Area named on it, when the card could not tell Scribe itself.
+  it('says when Cancel was pressed, and is otherwise what it was', () => {
+    expect(parseSharedLink(stored({ cancelled: true }))?.cancelled).toBe(true);
+    expect(parseSharedLink(stored({ cancelled: 'yes' }))?.cancelled).toBeUndefined();
+    expect(parseSharedLink(stored())).not.toHaveProperty('cancelled');
+  });
+
+  it('carries a new Area named on the card, held to what an Area’s name may be', () => {
+    expect(parseSharedLink(stored({ new_area_name: '  Tokyo trip ', new_area_emoji: '🗼' }))).toMatchObject({ newArea: { name: 'Tokyo trip', emoji: '🗼' } });
+    expect(parseSharedLink(stored({ new_area_name: 'Dinners' }))?.newArea).toEqual({ name: 'Dinners', emoji: '📁' });
+    expect(parseSharedLink(stored({ new_area_name: 'Dinners', new_area_emoji: 'not one' }))?.newArea).toEqual({ name: 'Dinners', emoji: '📁' });
+    expect(parseSharedLink(stored({ new_area_name: '   ' }))).not.toHaveProperty('newArea');
+    expect(parseSharedLink(stored({ new_area_name: 'x'.repeat(61) }))?.newArea?.name).toHaveLength(60);
   });
 
   it('becomes a capture in Scribe’s own outbox, typed by its address', () => {

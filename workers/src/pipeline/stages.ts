@@ -12,6 +12,7 @@
 //     else is thrown, and the caller decides whether to try again.
 import { BUCKET_DERIVED, BUCKET_ORIGINALS } from '@scribe/shared/capture';
 import { parseChatTurns } from '@scribe/shared/chat';
+import { languageOf } from '@scribe/shared/language';
 import { chunkText, chunkTranscript } from '@scribe/shared/chunk';
 import { localDate, shortDate } from '@scribe/shared/dates';
 import { articleWords } from '@scribe/shared/edits';
@@ -294,7 +295,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const [areas, goals, profiles, facts, links] = await Promise.all([
       deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,summary', order: 'sort' }),
       deps.db.select<{ id: string; text: string; emoji: string | null }>('goals', { user_id: job.user_id, active: true }, { columns: 'id,text,emoji' }),
-      deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
+      deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean; language?: unknown } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
       // What the person told Scribe about themselves, and the AI chats they linked to this save.
       deps.db.select<{ text: string }>('memory_facts', { user_id: job.user_id, active: true }, { columns: 'text', limit: 20 }),
       deps.db.select<{ child_item_id: string }>('item_relations', { user_id: job.user_id, parent_item_id: job.item_id, kind: 'linked', status: 'accepted' }, { columns: 'child_item_id', limit: 3 }),
@@ -324,7 +325,8 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     // parts first, and its page is written from the chapters: two hours of words do not fit one call.
     const spoken = recording ? parseTimedText(rawText) : [];
     const notes: Note[] = recording ? await loadNotes({ item_id: job.item_id, user_id: job.user_id }, deps) : [];
-    const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title) : null;
+    const language = languageOf(profiles[0]?.settings);
+    const long = recording && rawText.length > LONG_TRANSCRIPT_CHARS ? await chapterLong(deps, spoken, item.title, language) : null;
     if (long) await logStage(job, deps, 'chapter', started, long.usage);
     // What the person added to the recording (M14): shown to the model beside the transcript, each
     // thing with the second it was attached at. One still being read joins on the next write.
@@ -370,6 +372,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       height: item.original_height,
       ...(deckPages ? { deckPages } : {}),
       ...(places.length > 0 ? { places } : {}),
+      language,
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
     // A rewrite never loses the picture the article already opened with.

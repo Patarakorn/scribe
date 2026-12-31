@@ -651,7 +651,7 @@ describe('what an Area holds', () => {
       return ai.summarizeArea(input);
     };
     await runPipeline(job(), async () => t.deps, runner());
-    expect(seen).toEqual([{ area: { name: 'Fun', emoji: '🎈' }, summary: 'Holds: Trivia night at The Sinclair', save: { title: 'Hot pot night groceries', dek: 'Eight things to pick up before Saturday’s hot pot.' } }]);
+    expect(seen).toEqual([{ area: { name: 'Fun', emoji: '🎈' }, summary: 'Holds: Trivia night at The Sinclair', save: { title: 'Hot pot night groceries', dek: 'Eight things to pick up before Saturday’s hot pot.' }, language: 'auto' }]);
     expect(t.summary(FUN.id)).toBe('Holds: Trivia night at The Sinclair; Hot pot night groceries');
   });
 

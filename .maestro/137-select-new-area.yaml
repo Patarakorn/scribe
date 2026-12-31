@@ -1,0 +1,69 @@
+appId: com.percemato.scribe
+name: 137-select-new-area
+tags:
+  - areas
+---
+# M17: New Area from the saves picked. The Area is made with the name given, the saves go
+# there, and Undo puts them back and takes the Area away.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-school
+- tapOn:
+    id: area-select
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_MARGIN}
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_READING}
+- tapOn:
+    id: bulk-new
+- assertVisible: 'New Area'
+- tapOn:
+    id: area-name
+- inputText: 'Exam prep'
+- tapOn:
+    id: area-create
+- extendedWaitUntil:
+    visible: 'Made Exam prep with 2 saves'
+    timeout: 10000
+- assertNotVisible:
+    id: save-${ID_ITEM_MARGIN}
+- assertNotVisible:
+    id: save-${ID_ITEM_READING}
+# Undo puts them back and takes the new Area away.
+- tapOn: 'Undo'
+# Back where it was: above or below where the list is now.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: area-back
+- assertNotVisible: 'Exam prep'

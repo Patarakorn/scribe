@@ -6,6 +6,7 @@
 // the model hiccups. Claiming the segment in one statement keeps a second delivery from doing
 // the work twice.
 import { localDate } from '@scribe/shared/dates';
+import { languageOf } from '@scribe/shared/language';
 import type { PromptGoal } from '@scribe/shared/prompts';
 import { type AreaRef, confidentAreaIds, normalizeTriage } from '@scribe/shared/triage';
 
@@ -73,13 +74,13 @@ async function fileEarly(job: SegmentJobIds, deps: PipelineDeps): Promise<void> 
   const [areas, goals, profiles, segments] = await Promise.all([
     deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji', order: 'sort' }),
     deps.db.select<PromptGoal>('goals', { user_id: job.user_id, active: true }, { columns: 'text,emoji' }),
-    deps.db.select<{ timezone: string | null }>('profiles', { id: job.user_id }, { columns: 'timezone', limit: 1 }),
+    deps.db.select<{ timezone: string | null; settings: { language?: unknown } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
     deps.db.select<SegmentRow>('recording_segments', { ...mine, status: 'done' }, { columns: 'ord,text' }),
   ]);
   if (areas.length === 0) return;
   const said = segments.sort((a, b) => Number(a.ord) - Number(b.ord)).map((segment) => segment.text ?? '').join(' ').trim().slice(0, TRIAGE_CHARS);
   if (!said) return;
-  const answer = await deps.ai.triage({ type: 'recording', text: `${item.title ?? ''}\n${said}`.trim(), areas, goals, today: localDate(new Date(deps.now()), profiles[0]?.timezone ?? 'UTC') });
+  const answer = await deps.ai.triage({ type: 'recording', text: `${item.title ?? ''}\n${said}`.trim(), areas, goals, today: localDate(new Date(deps.now()), profiles[0]?.timezone ?? 'UTC'), language: languageOf(profiles[0]?.settings) });
   const result = normalizeTriage(answer.raw, areas);
   const sure = result ? confidentAreaIds(result) : [];
   if (sure.length > 0) await deps.db.insert('item_areas', sure.map((area_id) => ({ ...mine, area_id, assigned_by: 'ai' })), { onConflict: 'item_id,area_id' });

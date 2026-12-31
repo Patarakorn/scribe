@@ -1,0 +1,33 @@
+appId: com.percemato.scribe
+name: 140-review-card-waits
+tags:
+  - capture
+---
+# M17: the card after a capture waits for the person. It is still there after fifteen seconds,
+# and goes when Done is tapped.
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- tapOn:
+    id: note-input
+- inputText: 'Pick up the dry cleaning before it closes'
+- tapOn:
+    id: text-save
+- extendedWaitUntil:
+    visible:
+      id: review-done
+    timeout: 10000
+# Waits fifteen seconds for the card to go; it must not.
+- extendedWaitUntil:
+    notVisible:
+      id: review-card
+    timeout: 15000
+    optional: true
+- assertVisible:
+    id: review-card
+- tapOn:
+    id: review-done
+- assertNotVisible:
+    id: review-card

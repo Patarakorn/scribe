@@ -4,8 +4,6 @@ import { addDays } from '@scribe/shared/dates';
 import { isLinkType, typeLabel, type CaptureType } from '@scribe/shared/items';
 import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 
-export const REVIEW_DISMISS_MS = 10_000;
-
 /**
  * saving: on its way to Scribe. filed: in at least one Area. low: Scribe was unsure and asks.
  * offline: kept on the phone until there is a connection.
@@ -28,8 +26,6 @@ export type ReviewState = {
   reminder: CaptureReminder | null;
   reminderAdded: boolean;
   note: string;
-  /** A touch stopped the card from leaving by itself. */
-  held: boolean;
 };
 
 export function startReview(input: { itemId: string; type: CaptureType | 'recording'; thumbUri: string | null; online: boolean; label?: string }): ReviewState {
@@ -46,7 +42,6 @@ export function startReview(input: { itemId: string; type: CaptureType | 'record
     reminder: null,
     reminderAdded: false,
     note: '',
-    held: false,
   };
 }
 
@@ -69,15 +64,6 @@ export function applyFiled(state: ReviewState, areaIds: string[]): ReviewState {
 /** The connection went before Scribe answered: the capture waits on the phone. */
 export function wentOffline(state: ReviewState): ReviewState {
   return state.phase === 'saving' ? { ...state, phase: 'offline' } : state;
-}
-
-export function holdReview(state: ReviewState): ReviewState {
-  return state.held ? state : { ...state, held: true };
-}
-
-export function dismissAfter(state: ReviewState): number | null {
-  if (state.held || state.phase === 'saving' || state.phase === 'offline') return null;
-  return REVIEW_DISMISS_MS;
 }
 
 const chipLabel = (area: { name: string; emoji: string }) => `${area.emoji} ${area.name}`;

@@ -1,0 +1,50 @@
+appId: com.percemato.scribe
+name: 135-dismiss-all
+tags:
+  - reminders
+---
+# M17: the suggestions sheet has Dismiss all beside Add all. One toast for the lot, with Undo,
+# and Undo brings every one of them back as a suggestion.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: tab-reminders
+- extendedWaitUntil:
+    visible:
+      id: suggestions-more
+    timeout: 15000
+- tapOn:
+    id: suggestions-more
+- assertVisible:
+    id: suggestions-sheet
+- assertVisible:
+    id: suggestions-add-all
+- tapOn:
+    id: suggestions-dismiss-all
+- assertNotVisible:
+    id: suggestions-sheet
+- assertVisible: '.* suggestions dismissed'
+- assertNotVisible:
+    id: suggestions-more
+- assertNotVisible:
+    text: 'Dismiss'
+    index: 0
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible:
+      id: suggestions-more
+    timeout: 10000
+
+# One dismissed on its own has Undo too.
+- copyTextFrom:
+    text: '.* from your .*'
+    index: 0
+- evalScript: ${output.card = maestro.copiedText.replace('?', '.')}
+- tapOn:
+    text: 'Dismiss'
+    index: 0
+- assertNotVisible: ${output.card}
+- assertVisible: 'Suggestion dismissed'
+- tapOn: 'Undo'
+- extendedWaitUntil:
+    visible: ${output.card}
+    timeout: 10000

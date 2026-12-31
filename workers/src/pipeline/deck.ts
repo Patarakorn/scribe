@@ -15,6 +15,7 @@ import { DECK_MAX_PAGES, DECK_NOTES_SIDE_BY_SIDE, DECK_PAGE_EDGE, DECK_READ_EDGE
 import { DeckData, type DeckPage } from '@scribe/shared/understand';
 
 import type { PdfDoc } from '../pdf/pages';
+import { languageFor } from './language';
 import { type Job, loadItem, logStage, type StageResult } from './stages';
 import { type PipelineDeps, PermanentError, type Usage } from './types';
 
@@ -147,7 +148,8 @@ export function deckNotes(job: Job, deps: PipelineDeps, round: number): Promise<
       doc.close();
     }
 
-    const answers = await Promise.all(asked.map((pages) => deps.ai.deckNotes({ title: deck.item.title, pageCount: deck.data.page_count, pages })));
+    const language = await languageFor(deps, job.user_id);
+    const answers = await Promise.all(asked.map((pages) => deps.ai.deckNotes({ title: deck.item.title, pageCount: deck.data.page_count, pages, language })));
     const notes = new Map(answers.flatMap((answer, index) => normalizeDeckNotes(answer.raw, asked[index])).map((note) => [note.n, note]));
     await keepPages(
       job,

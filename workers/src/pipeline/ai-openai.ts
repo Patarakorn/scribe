@@ -63,7 +63,7 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
 
     triage: (input) =>
       settled(async () => {
-        const prompt = triagePrompt({ type: input.type, text: input.text, fileName: null, image: null, areas: input.areas, goals: input.goals, corrections: [], today: input.today, weekday: weekdayName(input.today) });
+        const prompt = triagePrompt({ type: input.type, text: input.text, fileName: null, image: null, areas: input.areas, goals: input.goals, corrections: [], today: input.today, weekday: weekdayName(input.today), language: input.language });
         const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'triage', schema: TRIAGE_JSON_SCHEMA }, effort: 'none', maxOutputTokens: 400 });
         return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
       }),
@@ -93,7 +93,7 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
     // Slides are read with the vision model: a figure or an equation is most of what a slide says.
     deckNotes: (input) =>
       settled(async () => {
-        const prompt = deckNotesPrompt({ title: input.title, pageCount: input.pageCount, pages: input.pages.map((page) => ({ n: page.n, text: page.text, image: page.image ? toBase64(page.image) : null })) });
+        const prompt = deckNotesPrompt({ title: input.title, pageCount: input.pageCount, pages: input.pages.map((page) => ({ n: page.n, text: page.text, image: page.image ? toBase64(page.image) : null })), language: input.language });
         const answer = await respondJson(call, { model: MODELS.vision, instructions: prompt.instructions, content: prompt.content, schema: { name: 'deck_notes', schema: DECK_NOTES_JSON_SCHEMA }, effort: 'low' });
         return { raw: answer.json, usage: { model: MODELS.vision, ...answer.usage } };
       }),

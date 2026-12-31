@@ -37,7 +37,7 @@ import {
   useLibrary,
   useLibraryRealtime,
 } from '@/lib/library';
-import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
+import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type AreaRow, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { pages } from '@/lib/pages';
 import { afterRemoval } from '@/lib/save-logic';
@@ -57,8 +57,6 @@ import {
   applyFiled,
   areaCreated,
   correctionFor,
-  dismissAfter,
-  holdReview,
   reminderEdited,
   READY,
   savedToast,
@@ -95,6 +93,13 @@ export type AreaFormState = {
   emoji: string;
   /** The save that goes into the new Area, when the sheet was opened from the review card. */
   moveItemId: string | null;
+  /**
+   * What takes the Area once it is there (M17): a save page adding it to the save's Areas, or a
+   * selection becoming a new Area. A name already taken is then that Area, not a mistake.
+   */
+  onCreated?: (area: AreaRow, existed: boolean) => void;
+  /** Says what the sheet is for, under its title. */
+  hint?: string;
 };
 
 export type AreaFormResult = 'ok' | 'exists' | 'failed';
@@ -187,7 +192,6 @@ type CaptureApi = {
   saveCompose: (state: ComposeState) => void;
 
   review: ReviewState | null;
-  holdReviewCard: () => void;
   pressReviewChip: (chip: ReviewChip) => void;
   addReviewReminder: () => void;
   /** The suggestion was changed in the reminder sheet and added from there. */
@@ -209,6 +213,8 @@ type CaptureApi = {
   openAreaForm: (prefill?: Partial<AreaFormState>) => void;
   closeAreaForm: () => void;
   submitAreaForm: (input: { name: string; emoji: string; coverStyle: 'painting' | 'print' | 'sketch' }) => Promise<AreaFormResult>;
+  /** From the review card's sheet: the save goes to an Area already there, and nothing new is made (M17). */
+  pickFormArea: (areaId: string) => void;
 
   retry: (item: ItemRow) => void;
 };
@@ -500,20 +506,44 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     let signedOut = false;
+    /**
+     * What the card asked and could not tell Scribe itself (M17). Cancel: the save is taken back if
+     * Scribe has it, and never sent. A new Area: made, and the save filed there beside the others.
+     */
+    const cardCancelled = (id: string) => {
+      outbox.cancel([id]);
+      void removeSaves(userId, [id]);
+    };
+    const intoNewArea = (id: string, areaIds: readonly string[], newArea: { name: string; emoji: string }) =>
+      void createArea(userId, { name: newArea.name, emoji: newArea.emoji, createdBy: 'user' }).then((made) => {
+        if (!made) return;
+        const ids = [...new Set([...areaIds, made.area.id])];
+        if (!outbox.update(id, { areaIds: ids })) void fileItem(userId, id, ids, 'user');
+      });
     const takeShared = () => {
       drainShareOutbox(userId, (shared) => {
+        if (shared.cancelled) {
+          cardCancelled(shared.id);
+          return true;
+        }
         const entry = entryFromShare(shared, isOnline());
         if (entry && !outbox.entries().some((known) => known.id === entry.id)) outbox.add(entry);
+        if (entry && shared.newArea) intoNewArea(entry.id, shared.areaIds, shared.newArea);
         return true;
       });
       // A kept picture is converted like one picked in the app, then sent like one (M15).
       void drainSharedPictures(userId, async (image, uri) => {
         if (signedOut) return false;
+        if (image.cancelled) {
+          cardCancelled(image.id);
+          return true;
+        }
         if (outbox.entries().some((known) => known.id === image.id)) return true;
         try {
           const prepared = await prepareImage(image.id, uri, image.name);
           if (signedOut) return false;
           outbox.add(entryFromSharedImage(image, prepared, isOnline()));
+          if (image.newArea) intoNewArea(image.id, image.areaIds, image.newArea);
         } catch {
           // Not a picture that can be read: there is nothing to send, now or later.
           discardCapture(image.id, true);
@@ -635,23 +665,6 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     if (plan.kind === 'create') void createProposed(state.itemId, plan);
   };
 
-  // The card leaves by itself after ten seconds, unless it was touched or a sheet is open over it.
-  const reviewDelay = review && !areaForm ? dismissAfter(review) : null;
-  const reviewRef = useRef(review);
-  useEffect(() => {
-    reviewRef.current = review;
-  });
-  const reviewKey = review ? `${review.itemId}:${review.phase}` : null;
-  useEffect(() => {
-    if (reviewDelay === null) return;
-    const timer = setTimeout(() => {
-      if (reviewRef.current) closeReview(reviewRef.current, true);
-    }, reviewDelay);
-    return () => clearTimeout(timer);
-    // The timer restarts only when the card itself changes, not on every keystroke in it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewDelay, reviewKey]);
-
   // Scribe finished while the "Saved" toast is still up: the toast says so, and View opens the save.
   const shownReady = savedShown !== null && library.items.find((item) => item.id === savedShown.itemId)?.status === 'ready';
   useEffect(() => {
@@ -667,6 +680,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   if (review && filedIds.length > 0) setReview(applyFiled(review, filedIds));
 
   // Cards belong to the screen they appeared on.
+  const reviewRef = useRef(review);
+  useEffect(() => {
+    reviewRef.current = review;
+  });
   const lastPath = useRef(pathname);
   useEffect(() => {
     if (lastPath.current === pathname) return;
@@ -1050,11 +1067,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const pressReviewChip: CaptureApi['pressReviewChip'] = (chip) => {
     if (!review || !userId) return;
     if (chip.kind !== 'area') {
-      setReview(holdReview(review));
       setAreaForm({ name: review.proposal?.name ?? '', emoji: review.proposal?.emoji ?? '📁', moveItemId: review.itemId });
       return;
     }
-    const next = holdReview(toggleArea(review, chip.areaId));
+    const next = toggleArea(review, chip.areaId);
     setReview(next);
     if (next.areaIds === review.areaIds) return;
     if (next.phase === 'offline') chooseAreas(review.itemId, next.areaIds);
@@ -1064,7 +1080,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const addReviewReminder = () => {
     if (!review?.reminder || review.reminderAdded) return;
     const reminderId = review.reminder.id;
-    setReview(holdReview(addReminder(review)));
+    setReview(addReminder(review));
     void acceptSuggestion(reminderId).then((outcome) => {
       if (outcome === 'added') return;
       // Moved before it was read, and the reminder did not fit where it went (M13): it is not there to add.
@@ -1074,7 +1090,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   };
 
   const setReviewReminder: CaptureApi['setReviewReminder'] = (reminder) => {
-    if (review) setReview(holdReview(reminderEdited(review, reminder)));
+    if (review) setReview(reminderEdited(review, reminder));
   };
 
   const dropReviewReminder: CaptureApi['dropReviewReminder'] = (reminderId) => setReview((current) => (current ? suggestionGone(current, reminderId) : current));
@@ -1114,12 +1130,16 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
   const submitAreaForm: CaptureApi['submitAreaForm'] = async (input) => {
     if (!userId || !areaForm) return 'failed';
-    const moveItemId = areaForm.moveItemId;
+    const { moveItemId, onCreated } = areaForm;
     const made = await createArea(userId, { ...input, createdBy: 'user' });
     if (!made) return 'failed';
     // From the Areas screen, a name that is taken is a mistake to point out. From the card, it is where the save goes.
-    if (made.existed && !moveItemId) return 'exists';
+    if (made.existed && !moveItemId && !onCreated) return 'exists';
     setAreaForm(null);
+    if (onCreated) {
+      onCreated(made.area, made.existed);
+      return 'ok';
+    }
     if (moveItemId) {
       setReview((current) => (current?.itemId === moveItemId ? areaCreated(current, made.area.id) : current));
       if (!chooseAreas(moveItemId, [made.area.id])) void fileItem(userId, moveItemId, [made.area.id], 'user');
@@ -1130,6 +1150,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       actions: [{ label: 'Undo', onPress: () => void deleteArea(userId, made.area.id) }],
     });
     return 'ok';
+  };
+
+  const pickFormArea: CaptureApi['pickFormArea'] = (areaId) => {
+    const moveItemId = areaForm?.moveItemId;
+    if (!userId || !moveItemId) return;
+    setAreaForm(null);
+    setReview((current) => (current?.itemId === moveItemId ? areaCreated(current, areaId) : current));
+    if (!chooseAreas(moveItemId, [areaId])) void fileItem(userId, moveItemId, [areaId], 'user');
   };
 
   const api: CaptureApi = {
@@ -1204,12 +1232,11 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     saveCompose,
 
     review,
-    holdReviewCard: () => setReview((current) => (current ? holdReview(current) : current)),
     pressReviewChip,
     addReviewReminder,
     setReviewReminder,
     dropReviewReminder,
-    setReviewNote: (note) => setReview((current) => (current ? { ...holdReview(current), note } : current)),
+    setReviewNote: (note) => setReview((current) => (current ? { ...current, note } : current)),
     finishReview: () => {
       if (review) closeReview(review, true);
     },
@@ -1237,6 +1264,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     openAreaForm: (prefill) => setAreaForm({ name: '', emoji: '📁', moveItemId: null, ...prefill }),
     closeAreaForm: () => setAreaForm(null),
     submitAreaForm,
+    pickFormArea,
 
     retry: (item) => {
       if (!userId) return;

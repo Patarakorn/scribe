@@ -86,9 +86,70 @@ type SaveRowProps = {
   /** Or the press does something else: the file viewer, the recorder. */
   onOpen?: () => void;
   hint?: string | null;
+  /**
+   * Choosing several saves (M17): a tap picks the row or lets it go, and never opens it. A row that
+   * cannot be picked (still on this phone, being recorded) is drawn faint and does nothing.
+   */
+  select?: { on: boolean; can: boolean; onToggle: () => void };
+  /** Drawn inside a row being picked: it is not a button of its own. */
+  bare?: boolean;
 };
 
-export function SaveRow({ row, onRetry, open, onOpen, hint }: SaveRowProps) {
+/** The round tick of a row being picked, as Mail and Photos draw it. */
+function SelectMark({ on, testID }: { on: boolean; testID?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      testID={testID}
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderWidth: on ? 0 : 1.6,
+        borderColor: colors.t3,
+        backgroundColor: on ? colors.accent : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+      {on ? <Icon name="tick" small color={colors.ink} /> : null}
+    </View>
+  );
+}
+
+export function SaveRow(props: SaveRowProps) {
+  const { row, select } = props;
+  const { colors } = useTheme();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  if (!select) return <PlainRow {...props} />;
+  const { item } = row;
+  if (!select.can) {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, opacity: 0.4 }} pointerEvents="none" accessibilityElementsHidden>
+        <View style={{ width: 24 }} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <PlainRow {...props} bare />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <Press
+      onPress={select.onToggle}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: select.on }}
+      accessibilityLabel={item.title ?? rawName(item, zone)}
+      testID={`save-${item.id}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <SelectMark on={select.on} testID={select.on ? `selected-${item.id}` : undefined} />
+      <View style={{ flex: 1, minWidth: 0 }} pointerEvents="none">
+        <PlainRow {...props} bare />
+      </View>
+      {select.on ? <View pointerEvents="none" style={{ position: 'absolute', left: -20, right: -20, top: 0, bottom: 0, backgroundColor: colors.soft, opacity: 0.35, zIndex: -1 }} /> : null}
+    </Press>
+  );
+}
+
+function PlainRow({ row, onRetry, open, onOpen, hint, bare }: SaveRowProps) {
   const { colors, reduceMotion } = useTheme();
   const { item, kind } = row;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -154,7 +215,7 @@ export function SaveRow({ row, onRetry, open, onOpen, hint }: SaveRowProps) {
   return (
     <Animated.View style={settles && !reduceMotion ? once(SETTLE, motion.settle.duration) : null}>
       <SaveLink id={open?.id} when={open?.when}>
-        <Press onPress={onOpen} disabled={!onOpen && !open} accessibilityRole="button" testID={`save-${item.id}`} style={frame}>
+        <Press onPress={onOpen} disabled={bare || (!onOpen && !open)} accessibilityRole="button" testID={bare ? undefined : `save-${item.id}`} style={frame}>
           <Thumb item={item} {...THUMB} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text numberOfLines={2} style={[strong, { lineHeight: 20 }]}>

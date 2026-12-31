@@ -6,6 +6,12 @@ import Foundation
 // and, beside it, the JPEG the card made of it. The same names are in src/lib/share-logic.ts,
 // which is the side that reads them back and is the one under test.
 
+/// A new Area named on the card (M17).
+struct NewArea: Equatable {
+  let name: String
+  let emoji: String
+}
+
 struct ShareArea: Decodable, Equatable {
   let id: String
   let name: String
@@ -34,6 +40,11 @@ struct KeptLink: Encodable {
   let timezone: String
   var area_ids: [String]
   var note: String?
+  /// M17: Cancel was pressed and Scribe could not be told. The app takes the save back if Scribe has it.
+  var cancelled: Bool? = nil
+  /// M17: a new Area named on the card, which the app makes and files the save in.
+  var new_area_name: String? = nil
+  var new_area_emoji: String? = nil
 }
 
 /// A picture kept on the phone until Scribe has it. `file` is the JPEG beside this JSON, always `<id>.jpg`.
@@ -52,6 +63,10 @@ struct KeptPicture: Encodable {
   var note: String?
   /// Pictures shared in one go share a batch.
   let batch_id: String?
+  /// As for a link (M17).
+  var cancelled: Bool? = nil
+  var new_area_name: String? = nil
+  var new_area_emoji: String? = nil
 }
 
 enum ShareStore {

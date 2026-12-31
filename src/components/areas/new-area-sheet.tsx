@@ -15,6 +15,7 @@ import { Sheet, SHEET_INSET, SheetButton, SheetTitle } from '@/components/sheet'
 import { DismissScrollView } from '@/lib/drag-dismiss';
 import { dismissKeyboard } from '@/lib/keyboard';
 import { FADE_IN } from '@/lib/motion';
+import type { AreaRow } from '@/lib/library-logic';
 import { layout, typography } from '@/lib/tokens';
 import { useCapture, type AreaFormState } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
@@ -27,11 +28,13 @@ const SAMPLES: Record<CoverStyle, number> = {
 };
 /** With the cell that opens the emoji keyboard, the choices fill two rows of seven. */
 const QUICK_PICKS = 13;
+const slug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '-');
+const inOrder = (areas: readonly AreaRow[]) => [...areas].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
 const STYLES = COVER_STYLES.map((style) => ({ ...coverStyleInfo(style), sample: SAMPLES[style] }));
 
 function AreaForm({ initial }: { initial: AreaFormState }) {
   const { colors, reduceMotion } = useTheme();
-  const { closeAreaForm, submitAreaForm } = useCapture();
+  const { library, closeAreaForm, submitAreaForm, pickFormArea } = useCapture();
   const [name, setName] = useState(initial.name);
   const [emoji, setEmoji] = useState(initial.emoji);
   const [picking, setPicking] = useState(false);
@@ -58,6 +61,7 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
   return (
     <>
       <SheetTitle>New Area</SheetTitle>
+      {initial.hint ? <Text style={{ fontSize: 14, lineHeight: 19, color: colors.t2, marginHorizontal: 4, marginTop: -6, marginBottom: 12 }}>{initial.hint}</Text> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Press
           haptic
@@ -183,6 +187,40 @@ function AreaForm({ initial }: { initial: AreaFormState }) {
         <SheetButton label="Cancel" width={110} onPress={closeAreaForm} testID="area-cancel" />
         <PrimaryButton label="Create Area" dimmed={!ready} onPress={() => void create()} style={{ flex: 1 }} testID="area-create" />
       </View>
+
+      {initial.moveItemId && library.areas.length > 0 ? (
+        <>
+          <Text accessibilityRole="header" style={[typography.label, { color: colors.t3, marginTop: 22, marginHorizontal: 4, marginBottom: 8 }]}>
+            Or add to an Area you have
+          </Text>
+          <View style={{ borderRadius: 18, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+            {inOrder(library.areas).map((area, index) => (
+              <Press
+                key={area.id}
+                haptic
+                onPress={() => pickFormArea(area.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Add to ${area.name}`}
+                testID={`existing-area-${slug(area.name)}`}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  minHeight: 50,
+                  paddingHorizontal: 14,
+                  borderTopWidth: index === 0 ? 0 : 0.5,
+                  borderTopColor: colors.line,
+                }}>
+                <Text style={{ fontSize: 20 }}>{area.emoji}</Text>
+                <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: colors.t1 }}>
+                  {area.name}
+                </Text>
+                <Icon name="plus" small color={colors.t3} />
+              </Press>
+            ))}
+          </View>
+        </>
+      ) : null}
     </>
   );
 }

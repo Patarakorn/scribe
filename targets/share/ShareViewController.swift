@@ -25,7 +25,7 @@ final class ShareViewController: UIViewController {
     ])
     host.didMove(toParent: self)
 
-    // A tap beside the card is "that's fine": it settles at once.
+    // A tap beside the card is "that's fine": Send.
     let beside = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     beside.cancelsTouchesInView = false
     view.addGestureRecognizer(beside)
@@ -52,7 +52,7 @@ final class ShareViewController: UIViewController {
   @objc private func tapped(_ tap: UITapGestureRecognizer) {
     let card = model.cardFrame
     guard card != .zero, !card.contains(tap.location(in: nil)) else { return }
-    model.finish()
+    model.send()
   }
 
   override func viewDidAppear(_ animated: Bool) {

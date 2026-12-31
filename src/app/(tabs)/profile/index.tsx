@@ -1,4 +1,5 @@
 import { FILE_KINDS, fileKindLabel, type FileKind } from '@scribe/shared/files';
+import { languageLabel } from '@scribe/shared/language';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
@@ -7,7 +8,9 @@ import { ActionSheetIOS, Linking, Text, TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
+import { LanguageSheet } from '@/components/profile/language-sheet';
 import { Facts, Goals } from '@/components/profile/memory-sections';
+import { Portal } from '@/components/portal';
 import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
@@ -16,6 +19,7 @@ import { cleanName, firstName, initial, NAME_MAX } from '@/lib/auth-logic';
 import { E2E } from '@/lib/env';
 import { fileCounts } from '@/lib/library-logic';
 import { applyKeepAudio, removeAvatar, saveName, uploadAvatar, useCounts, useProfile, useSetSettings, type ProfileSettings } from '@/lib/profile';
+import { languageSetting } from '@/lib/profile-logic';
 import { useSignedUrl } from '@/lib/signed-url';
 import { suggestionCards } from '@/lib/reminders-logic';
 import { layout } from '@/lib/tokens';
@@ -44,6 +48,8 @@ export default function Profile() {
   const picture = useSignedUrl('derived', profile.data?.avatar_path);
   // The name being typed, or null while it is only shown.
   const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [choosingLanguage, setChoosingLanguage] = useState(false);
+  const language = languageSetting(settings);
 
   /** `typed` is what the field holds as editing ends: the state can be a keystroke behind it. */
   const finishName = (typed: string) => {
@@ -225,6 +231,22 @@ export default function Profile() {
         {settings?.keep_audio === false ? 'Audio is deleted 7 days after a recording ends. The transcript is always kept.' : 'You can play a recording back and transcribe it again at any time.'}
       </Caption>
 
+      {/* M17: one language for everything Scribe writes, chosen here. */}
+      <SectionTitle>Writing</SectionTitle>
+      <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>
+        <Press
+          onPress={() => setChoosingLanguage(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Language, ${languageLabel(language)}`}
+          testID="profile-language"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingLeft: 16, paddingRight: 12 }}>
+          <Text style={{ flex: 1, fontSize: 16, color: colors.t1 }}>Language</Text>
+          <Text style={{ fontSize: 15, color: colors.t3 }}>{languageLabel(language)}</Text>
+          <Icon name="chevRight" size={18} color={colors.t3} />
+        </Press>
+      </View>
+      <Caption style={{ fontSize: 13, lineHeight: 17, paddingHorizontal: 16, paddingTop: 8 }}>The language Scribe writes titles, summaries, reminders and answers in.</Caption>
+
       <SectionTitle>Account</SectionTitle>
       <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingLeft: 16, paddingRight: 14 }}>
@@ -262,6 +284,17 @@ export default function Profile() {
           ))}
         </View>
       ) : null}
+      <Portal>
+        <LanguageSheet
+          open={choosingLanguage}
+          value={language}
+          onPick={(code) => {
+            setChoosingLanguage(false);
+            if (code !== language) setSettings({ language: code });
+          }}
+          onClose={() => setChoosingLanguage(false)}
+        />
+      </Portal>
     </Screen>
   );
 }

@@ -70,6 +70,11 @@ export function addedAllToast(count: number): string {
   return count === 1 ? '1 reminder added' : `${count} reminders added`;
 }
 
+/** The toast after Dismiss all (M17): one line for the lot. */
+export function dismissedAllToast(count: number): string {
+  return count === 1 ? '1 suggestion dismissed' : `${count} suggestions dismissed`;
+}
+
 /** Day, then time (none last), then when it was made: one fixed order for the cards. */
 const soonest = (row: ReminderRow) => `${row.due_date ?? '9999'} ${row.due_time ?? '99'} ${row.created_at} ${row.id}`;
 

@@ -1,0 +1,117 @@
+appId: com.percemato.scribe
+name: 136-select-move
+tags:
+  - areas
+---
+# M17: Select in an Area picks several saves. Move takes them out of this Area and into another,
+# with one toast and Undo. Swipe to delete is off while choosing.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-school
+- tapOn:
+    id: area-select
+- assertVisible:
+    id: area-select-done
+# Nothing picked yet: the actions wait.
+- assertVisible:
+    id: bulk-count
+    text: 'Select saves'
+- assertVisible:
+    id: bulk-move
+    enabled: false
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_MARGIN}
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_READING}
+- assertVisible:
+    id: bulk-count
+    text: '2 selected'
+- scrollUntilVisible:
+    element:
+      id: selected-${ID_ITEM_MARGIN}
+    direction: UP
+    centerElement: true
+# A second tap lets one go, and a third picks it again: picking never opens the save.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_READING}
+- assertVisible:
+    id: bulk-count
+    text: '1 selected'
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_READING}
+- assertNotVisible:
+    id: save-page
+- tapOn:
+    id: bulk-move
+- assertVisible:
+    id: area-picker
+- tapOn:
+    id: pick-area-travel
+- extendedWaitUntil:
+    visible: 'Moved 2 saves to Travel'
+    timeout: 10000
+- assertNotVisible:
+    id: save-${ID_ITEM_MARGIN}
+- assertNotVisible:
+    id: area-select-done
+- tapOn: 'Undo'
+# Back where it was: above or below where the list is now.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_READING}
+    direction: DOWN
+    centerElement: true
+
+# Done leaves choosing without doing anything.
+- tapOn:
+    id: area-select
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_MARGIN}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_MARGIN}
+- tapOn:
+    id: area-select-done
+- assertVisible:
+    id: area-select
+- assertVisible:
+    id: ask-about-area

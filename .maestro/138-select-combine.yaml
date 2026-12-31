@@ -1,0 +1,62 @@
+appId: com.percemato.scribe
+name: 138-select-combine
+tags:
+  - areas
+---
+# M17: Combine the saves picked into one. One save is not enough, and says so.
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-building
+- tapOn:
+    id: area-select
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_DECK}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_DECK}
+- tapOn:
+    id: bulk-combine
+- assertVisible: 'Pick two or more to combine'
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_PRICING}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: save-${ID_ITEM_PRICING}
+- tapOn:
+    id: bulk-combine
+- extendedWaitUntil:
+    visible: 'Combining 2 saves'
+    timeout: 10000
+# The two step back behind the one being written.
+- extendedWaitUntil:
+    notVisible:
+      id: save-${ID_ITEM_DECK}
+    timeout: 15000
+- tapOn: 'Undo'
+# Back where it was: above or below where the list is now.
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_DECK}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_DECK}
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_PRICING}
+    direction: UP
+    centerElement: true
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_PRICING}
+    direction: DOWN
+    centerElement: true

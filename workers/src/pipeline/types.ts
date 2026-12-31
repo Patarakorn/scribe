@@ -88,6 +88,8 @@ export type UnderstandCall = {
   deckPages?: number | null;
   /** The places the person already has, in the order the model is shown them (p1, p2). */
   places?: readonly KnownPlace[];
+  /** The language chosen in Profile (M17). */
+  language?: string;
 };
 
 /** One batch of a deck's slides: the words the file holds on each and its picture, as a JPEG. */
@@ -95,6 +97,7 @@ export type DeckNotesCall = {
   title: string | null;
   pageCount: number;
   pages: readonly { n: number; text: string; image: Uint8Array | null }[];
+  language?: string;
 };
 
 export type TranscribeCall = {
@@ -108,8 +111,8 @@ export type TranscribeCall = {
   overlap: number;
 };
 
-export type TriageCall = { type: ItemType; text: string; areas: readonly AreaRef[]; goals: readonly PromptGoal[]; today: string };
-export type ChapterCall = { text: string; title: string | null; part: number; parts: number; max: number };
+export type TriageCall = { type: ItemType; text: string; areas: readonly AreaRef[]; goals: readonly PromptGoal[]; today: string; language?: string };
+export type ChapterCall = { text: string; title: string | null; part: number; parts: number; max: number; language?: string };
 
 export type CoverPickCall = { name: string; emoji: string; titles: readonly string[] };
 

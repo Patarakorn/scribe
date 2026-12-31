@@ -76,7 +76,7 @@ export function ReviewCard() {
 
 function ReviewBody({ review }: { review: ReviewState }) {
   const { colors } = useTheme();
-  const { library, holdReviewCard, pressReviewChip, addReviewReminder, setReviewNote, finishReview, undoReview } = useCapture();
+  const { library, pressReviewChip, addReviewReminder, setReviewNote, finishReview, undoReview } = useCapture();
   const { openReview } = useRemindersApi();
 
   const chips = reviewChips(review, library.areas);
@@ -90,7 +90,7 @@ function ReviewBody({ review }: { review: ReviewState }) {
   }, [title]);
 
   return (
-      <Glass variant="dark" radius={CARD_RADIUS} onTouchStart={holdReviewCard} testID="review-card" style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 6, gap: 10 }}>
+      <Glass variant="dark" radius={CARD_RADIUS} testID="review-card" style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 6, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {review.thumbUri ? (
             <Image source={{ uri: review.thumbUri }} contentFit="cover" style={{ width: 44, height: 44, borderRadius: 11, backgroundColor: colors.s2 }} />
@@ -174,7 +174,7 @@ function ReviewBody({ review }: { review: ReviewState }) {
           </View>
         ) : null}
 
-        {asksContext(review.type) ? <ContextField note={review.note} onChange={setReviewNote} onFocus={holdReviewCard} /> : null}
+        {asksContext(review.type) ? <ContextField note={review.note} onChange={setReviewNote} /> : null}
 
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 4, marginTop: -4 }}>
           <CardAction label="Skip" quiet onPress={finishReview} testID="review-skip" />

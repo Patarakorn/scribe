@@ -310,7 +310,11 @@ const CAPTURE_REQUESTS: Record<string, unknown[]> = {
   rewrite_original: [{ action: 'rewrite_original', id: capture.ITEM }],
   cover: [{ action: 'cover', area_id: AREA }],
   refile: [{ action: 'refile', area_id: AREA, item_ids: [capture.ITEM] }],
-  share_settle: [{ action: 'share_settle', id: capture.ITEM, area_ids: [AREA], note: null }],
+  share_settle: [
+    { action: 'share_settle', id: capture.ITEM, area_ids: [AREA], note: null },
+    { action: 'share_settle', id: capture.ITEM, area_ids: [], note: null, new_area_name: 'Tokyo trip' },
+  ],
+  share_cancel: [{ action: 'share_cancel', id: capture.ITEM }],
   record_start: [
     { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A recording' },
     { action: 'record_start', id: capture.ITEM, captured_at: '2026-12-24T14:59:58.000Z', timezone: 'America/New_York', title: 'A voice note', joins: OTHER },
@@ -338,7 +342,7 @@ Deno.test('capture: every action of the contract is refused to a connected app, 
   const actions = CaptureRequest.options.map(actionOf);
   assertEquals(new Set(actions).size, actions.length);
   // The five M12 and M13 added are among them, and those M14 and M15 widened: this walk is about the merged contract.
-  for (const added of ['edit', 'rewrite_original', 'combine', 'apart', 'moved', 'uploaded', 'share_settle', 'retranscribe', 'record_start', 'relation']) assertEquals(actions.includes(added), true, added);
+  for (const added of ['edit', 'rewrite_original', 'combine', 'apart', 'moved', 'uploaded', 'share_settle', 'share_cancel', 'retranscribe', 'record_start', 'relation']) assertEquals(actions.includes(added), true, added);
   assertEquals(Object.keys(CAPTURE_REQUESTS).sort(), [...actions].sort());
   // Every field M14 and M15 added to a request is sent at least once below.
   const sent = Object.values(CAPTURE_REQUESTS).flat() as Record<string, unknown>[];
