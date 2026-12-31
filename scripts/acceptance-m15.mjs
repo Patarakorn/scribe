@@ -365,7 +365,9 @@ try {
   check(settleNote.status === 409 && settleNote.body.error === 'not_a_link', `settle a save that is neither a link nor a picture (${settleNote.status})`);
   const noteAfter = await itemOf(appNote);
   check(noteAfter?.context_note === null, 'that save is as it was');
-  const pages = await rest(`item_relations?select=id&or=(parent_item_id.in.(${shared},${appNote}),child_item_id.in.(${shared},${appNote}))`);
+  // A page is an accepted combine. An offer to combine (`proposed`), which the real model may make
+  // for two saves about one thing, is no page (seen on hosted, 31 Dec 2026).
+  const pages = await rest(`item_relations?select=id&kind=eq.combined&status=eq.accepted&or=(parent_item_id.in.(${shared},${appNote}),child_item_id.in.(${shared},${appNote}))`);
   check(pages.length === 0 && (await itemOf(shared))?.hidden_in_areas === false, 'and neither the card’s picture nor the app’s note is a page of anything');
 
   const viaRest = await call({ apikey: key, Authorization: `Bearer ${mine.token}` }, 'items?select=id&limit=1');
