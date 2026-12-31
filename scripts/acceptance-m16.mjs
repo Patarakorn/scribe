@@ -586,7 +586,9 @@ try {
   check(rows(appReminders)?.map((row) => row.id).join() === reminder.id && rows(appAreas)?.map((row) => row.name).join() === 'Fun,School', 'the open reminder and the Areas that are not deleted');
   check(rows(appProfile)?.length === 0, `and not the person’s profile (${appProfile.status})`);
   check(rows(appNearby)?.map((row) => row.name).join() === 'Harbour Diner', `the database’s own function for places nearby finds none of a deleted save (${appNearby.status})`);
-  const [myItems, myReminders, myAreas, myProfile] = await Promise.all([rest(me, 'items?select=id'), rest(me, 'reminders?select=id'), rest(me, 'areas?select=id'), rest(me, 'profiles?select=id')]);
+  // A reminder the pipeline only proposes (status suggested) is left out: on hosted the real model
+  // proposes one from a note now and then, which the local stand-in never does.
+  const [myItems, myReminders, myAreas, myProfile] = await Promise.all([rest(me, 'items?select=id'), rest(me, 'reminders?select=id&status=neq.suggested'), rest(me, 'areas?select=id'), rest(me, 'profiles?select=id')]);
   check(myItems.length === 4 && myReminders.length === 2 && myAreas.length === 3 && myProfile.length === 1, `the person’s own session reads all of it, as before (${myItems.length} saves, ${myReminders.length} reminders, ${myAreas.length} Areas)`);
   const inserted = await ask(app, '/rest/v1/areas', { method: 'POST', headers: back, body: JSON.stringify({ name: 'Planted', emoji: '🌱', sort: 9, created_by: 'user' }) });
   const updated = await ask(app, `/rest/v1/areas?id=eq.${fun.id}`, { method: 'PATCH', headers: back, body: JSON.stringify({ name: 'Renamed' }) });
