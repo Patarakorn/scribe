@@ -24,7 +24,9 @@ struct SaveToScribe: AppIntent {
   static let description = IntentDescription("Opens Scribe with a picture attached, so you can say what it is before it is saved.")
   static let openAppWhenRun: Bool = true
 
-  @Parameter(title: "Picture", supportedTypeIdentifiers: ["public.image"])
+  // Takes the result of the action before it (the guide's "Take Screenshot") as soon as it is added,
+  // so the Shortcut is built without picking the picture: tapping the parameter opens a file picker.
+  @Parameter(title: "Picture", supportedTypeIdentifiers: ["public.image"], inputConnectionBehavior: .connectToPreviousIntentResult)
   var picture: IntentFile
 
   @Parameter(title: "Context", description: "Words to start the save’s context with, such as what the screenshots are for.")

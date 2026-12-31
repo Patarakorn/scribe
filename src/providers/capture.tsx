@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, 
 import { AppState } from 'react-native';
 
 import { adds } from '@/lib/adds';
-import { addedMessage, addingMessage, addResult, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, waitingAddMessage, type Add } from '@/lib/adds-logic';
+import { addedMessage, addingMessage, addResult, afterReading, attachAdd, joinAdd, refusedAddMessage, refusedAttachMessage, undoneMessage, undoWaitingMessage, unread, waitingAddMessage, type Add } from '@/lib/adds-logic';
 import { batchDismissAfter, batchNoun, batchTitle, removedMessage, type BatchNoun } from '@/lib/batch-logic';
 import { warmCapture } from '@/lib/capture-api';
 import { captureName, draftFromLink, draftFromText, noteAfterCreate, type CaptureStep, type SourceKey } from '@/lib/capture-logic';
@@ -40,7 +40,7 @@ import {
 import { EMPTY_LIBRARY, itemAreaIds, putItem, setItemAreas, type ItemRow, type Library, type WaitingItem } from '@/lib/library-logic';
 import { outbox } from '@/lib/outbox';
 import { pages } from '@/lib/pages';
-import { removedWithPages } from '@/lib/save-logic';
+import { afterRemoval } from '@/lib/save-logic';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { quickCapture, sheetsAbove } from '@/lib/quick-capture';
@@ -73,6 +73,7 @@ import {
   type SettlePlan,
 } from '@/lib/review-logic';
 import { savePath } from '@/lib/routes';
+import type { ToastInput } from '@/lib/toast-logic';
 import { together } from '@/lib/together';
 import { refusedMessage } from '@/lib/together-logic';
 import { useAuth } from '@/providers/auth';
@@ -110,6 +111,11 @@ export type Becoming = { from: string; to: string; count: number; undone?: true 
 
 /** How long "Added" stays, with its Undo: as long as "Combined into one save". */
 const ADDED_MS = 6000;
+/** How long "Added" waits for something taken to be read before it is said as the server answered. */
+const READ_WAIT_MS = 3 * 60_000;
+
+/** An answer that named something Scribe was still reading: what to say waits for the read. */
+type Heard = { add: Add; response: CombineResponse; edited: boolean; result: { added: string[]; left: number } };
 
 type CaptureApi = {
   library: Library;
@@ -219,10 +225,10 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
  * (`saveContext`). If it was not kept (the save is being written again, or the server was not
  * reached) the person is told; nothing says it was saved.
  */
-function sendNote(itemId: string, note: string, tell: (text: string) => void) {
+function sendNote(itemId: string, note: string, tell: (toast: ToastInput) => void) {
   void saveContext(itemId, note).then((outcome) => {
-    const text = contextToast(outcome);
-    if (text) tell(text);
+    const shown = contextToast(outcome);
+    if (shown) tell(shown);
   });
 }
 
@@ -262,11 +268,51 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     toastRef.current = toast;
   });
+  const libraryRef = useRef(library);
+  useEffect(() => {
+    libraryRef.current = library;
+  });
+  /** Answers waiting for what they took to be read, by the request's id. */
+  const heard = useRef(new Map<string, Heard>());
+
+  /** "Added", with Undo, for what was added; "Couldn’t add that" when it all turned out unreadable. */
+  const sayAdded = ({ add, response, edited }: Heard, { added, left }: { added: string[]; left: number }) => {
+    if (added.length === 0) {
+      // A new save will not be written from it: this is said here, not again when that save fails.
+      setBecoming((current) => current.filter((entry) => entry.from !== add.into));
+      return toastRef.current.show(refusedAddMessage(undefined, left));
+    }
+    // Undo takes out only what was added.
+    const answer = { ...response, added_ids: added };
+    toastRef.current.show({
+      // Only a save that is written in place keeps edited words as they are; a new save is written from them.
+      ...addedMessage({ count: added.length, edited: edited && response.combined === 'added', left }),
+      durationMs: ADDED_MS,
+      actions: [
+        {
+          label: 'Undo',
+          onPress: () => {
+            if (!adds.undo(add, answer)) toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
+          },
+        },
+      ],
+    });
+  };
+  // Once what an answer took has been read, say what was added.
+  useEffect(() => {
+    for (const [id, entry] of heard.current) {
+      const settled = afterReading(entry.result, library.items);
+      if (!settled) continue;
+      heard.current.delete(id);
+      sayAdded(entry, settled);
+    }
+  }, [library.items]);
 
   // ------------------------------------------------------------ the outbox
 
   useEffect(() => {
     if (!userId) return;
+    const waitingAnswers = heard.current;
     // Photos saved together: once the server has them all they are made into one save.
     together.open(userId, {
       onCombined: (group, response: CombineResponse) => {
@@ -300,7 +346,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         const edited = editedAdds.current.delete(add.id);
         const guideId = response.guide_id;
         // What is said, and counted, is what the server did: it names what it added and what it left out.
-        const { added, left } = addResult(add, response);
+        const result = addResult(add, response);
+        const { added, left } = result;
         if (added.length > 0 && response.combined === 'combining' && guideId) {
           // A new save is being written from both. The opened save follows it when it is ready.
           changeLibrary(userId, (current) => (current.items.some((item) => item.id === guideId) ? current : putItem(current, itemFromCapture({ id: guideId, type: 'document', capturedAt: add.capturedAt }))));
@@ -315,19 +362,19 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         }
         // Nothing was added (it could not be read, or never arrived): that is not "Added", and there is nothing to undo.
         if (added.length === 0) return toastRef.current.show(refusedAddMessage(undefined, left));
-        toastRef.current.show({
-          // Only a save that is written in place keeps edited words as they are; a new save is written from them.
-          ...addedMessage({ count: added.length, edited: edited && response.combined === 'added', left }),
-          durationMs: ADDED_MS,
-          actions: [
-            {
-              label: 'Undo',
-              onPress: () => {
-                if (!adds.undo(add, response)) toastRef.current.show({ text: 'Couldn’t undo that. Try again.' });
-              },
-            },
-          ],
-        });
+        const entry: Heard = { add, response, edited, result };
+        // The server takes a thing Scribe is still reading. If its read fails it is left out after
+        // all, so "Added" waits for the read; "Adding to this save" stays until then.
+        if (unread(added, libraryRef.current.items).length > 0) {
+          heard.current.set(add.id, entry);
+          toastRef.current.show(addingMessage());
+          setTimeout(() => {
+            // Still not read: say what the server answered.
+            if (heard.current.delete(add.id)) sayAdded(entry, result);
+          }, READ_WAIT_MS);
+          return;
+        }
+        sayAdded(entry, result);
       },
       onRefused: (add, code, released) => {
         editedAdds.current.delete(add.id);
@@ -371,7 +418,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         // and so is one the server did not take because it already had the save.
         const note = noteAfterCreate(entry, pendingNotes.current.get(entry.id), response.duplicate === true);
         pendingNotes.current.delete(entry.id);
-        if (note) sendNote(entry.id, note, (text) => toastRef.current.show({ text }));
+        if (note) sendNote(entry.id, note, (toast) => toastRef.current.show(toast));
       },
       onWaiting: (entry) => {
         // The card of photos saved as one waits with any of its photos.
@@ -420,6 +467,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       edited.clear();
       setAdding(null);
       setBecoming([]);
+      waitingAnswers.clear();
       setEntries([]);
       setReview(null);
       setBatch(null);
@@ -513,7 +561,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // Not created yet: the note travels with the capture. Otherwise it is saved now.
     if (outbox.update(itemId, { note })) return;
     if (outbox.entries().some((entry) => entry.id === itemId && !entry.created)) pendingNotes.current.set(itemId, note);
-    else sendNote(itemId, note, (text) => toastRef.current.show({ text }));
+    else sendNote(itemId, note, (toast) => toastRef.current.show(toast));
   };
 
   const createProposed = async (itemId: string, plan: Extract<SettlePlan, { kind: 'create' }>) => {
@@ -1041,12 +1089,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     // to undo the recording, and each photo or PDF is theirs. Once the recording is gone the
     // server makes each a save of its own, and the toast then says so.
     void removeSaves(userId, known).then(async (ok) => {
-      if (!ok) return;
-      const released = await pages.release(known);
-      if (released > 0) {
-        toastRef.current.show(removedWithPages(message, released));
-        void refetchLibrary(userId);
-      }
+      const released = ok ? await pages.release(known) : 0;
+      const after = afterRemoval(message, ok, released);
+      if (after) toastRef.current.show(after);
+      if (released > 0) void refetchLibrary(userId);
     });
   };
 

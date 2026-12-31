@@ -10,6 +10,7 @@
 // stamp goes on before the job is queued, so the worker never meets a job with no stamp yet,
 // and comes off again if the job cannot be queued.
 import { accountJob } from '../_shared/job-message.ts';
+import { callerKind } from '../_shared/caller.ts';
 import { restClient } from '../_shared/rest.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
@@ -64,6 +65,8 @@ export async function handleAccount(request: Request, deps: AccountDeps): Promis
   }
 
   // The platform's JWT check lets a project key through as well as a session. Auth decides who this is.
+  // Whose session it is, the app's own or one of an app the person connected, is asked beside it.
+  const kind = callerKind(settings, deps.fetch, token);
   let userId: unknown;
   try {
     const who = await deps.fetch(`${settings.supabaseUrl}/auth/v1/user`, { headers: { apikey: settings.publishableKey, Authorization: `Bearer ${token}` } });
@@ -74,6 +77,11 @@ export async function handleAccount(request: Request, deps: AccountDeps): Promis
     return json({ error: 'try again' }, 503);
   }
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
+  // Auth says the same of a token its OAuth server gave to an app the person connected. Such an
+  // app reads through `mcp` and does nothing else (_shared/caller.ts).
+  const whose = await kind;
+  if (whose === null) return json({ error: 'try again' }, 503);
+  if (whose !== 'person') return json({ error: 'forbidden' }, 403);
 
   let action: unknown;
   try {

@@ -244,7 +244,8 @@ describe('a context note sent to the server (one path for the save page, the "�
     const outcome = contextOutcome({ ok: false, status: 409, code: 'busy' });
     expect(outcome).toBe('busy');
     expect(contextKept(outcome)).toBe(false);
-    expect(contextToast(outcome)).toBe('Scribe is writing this save again. Add your context when it’s done.');
+    // Split in two: the toast's first line is one line long, so the whole sentence lost its second half.
+    expect(contextToast(outcome)).toEqual({ text: 'Scribe is writing this save again.', sub: 'Add your context when it’s done.', subReads: true });
   });
 
   it('is not kept when the server could not be reached or refused it', () => {
@@ -252,6 +253,6 @@ describe('a context note sent to the server (one path for the save page, the "�
       expect(contextOutcome(sent)).toBe('failed');
     }
     expect(contextKept('failed')).toBe(false);
-    expect(contextToast('failed')).toBe('Couldn’t save your context. Try again.');
+    expect(contextToast('failed')).toEqual({ text: 'Couldn’t save your context. Try again.' });
   });
 });

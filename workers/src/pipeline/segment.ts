@@ -71,7 +71,7 @@ async function fileEarly(job: SegmentJobIds, deps: PipelineDeps): Promise<void> 
   if (!item || item.status !== 'recording' || links.length > 0) return;
   const started = Date.parse(deps.now());
   const [areas, goals, profiles, segments] = await Promise.all([
-    deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji' }),
+    deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji', order: 'sort' }),
     deps.db.select<PromptGoal>('goals', { user_id: job.user_id, active: true }, { columns: 'text,emoji' }),
     deps.db.select<{ timezone: string | null }>('profiles', { id: job.user_id }, { columns: 'timezone', limit: 1 }),
     deps.db.select<SegmentRow>('recording_segments', { ...mine, status: 'done' }, { columns: 'ord,text' }),

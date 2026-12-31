@@ -34,7 +34,7 @@ export function Kicker({ detail, areas }: { detail: SaveDetail; areas: readonly 
 export const saveSourceLine = (detail: SaveDetail): string => detail.item.source_line?.trim() || detail.item.article?.source_line?.trim() || sourceLine(detail.item.type, detail.item.captured_at, zone());
 
 /** "Your context": the note written at capture. Changing it has the article written again around it. */
-function ContextCard({ detail }: { detail: SaveDetail }) {
+export function ContextCard({ detail }: { detail: SaveDetail }) {
   const { colors } = useTheme();
   const toast = useToast();
   const note = detail.item.context_note ?? '';
@@ -50,8 +50,8 @@ function ContextCard({ detail }: { detail: SaveDetail }) {
     setDraft(null);
     if (next === note.trim()) return;
     void rewriteContext(detail.item.id, next).then((outcome) => {
-      const text = contextToast(outcome);
-      if (text) toast.show({ text });
+      const shown = contextToast(outcome);
+      if (shown) toast.show(shown);
     });
   };
 

@@ -37,11 +37,14 @@ select is(
   'no policy applies to anon or public'
 );
 
+-- Permissive policies are the ones that let a caller in. The restrictive ones (M16) can only take
+-- away, and 20_m16_mcp_test.sql checks that each of them is the same one test.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname = 'public' and coalesce(qual, '') || coalesce(with_check, '') not like '%auth.uid()%'),
+    where schemaname = 'public' and permissive = 'PERMISSIVE'
+      and coalesce(qual, '') || coalesce(with_check, '') not like '%auth.uid()%'),
   0,
-  'every policy is an ownership check on auth.uid()'
+  'every policy that lets a caller in is an ownership check on auth.uid()'
 );
 
 select is(

@@ -17,12 +17,13 @@ tags:
 - extendedWaitUntil:
     visible: 'Copy'
     timeout: 10000
-# The sheet is the system's: it is closed the way the system offers.
-- tapOn:
-    text: 'Close'
-    optional: true
+# The sheet is the system's: it is closed the way the system offers. The iOS 26 sheet has no Close
+# button, so it is pulled down from its own top. A swipe that starts above the sheet, on the page,
+# would close the sheet and then the save itself (flow 36's swipe to close).
 - swipe:
-    direction: DOWN
-    optional: true
+    start: 50%, 66%
+    end: 50%, 98%
+    duration: 400
+- assertNotVisible: 'Copy'
 - assertVisible:
     id: list-view

@@ -2,7 +2,7 @@
 // what Share hands to the system.
 import { describe, expect, it } from 'vitest';
 
-import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
+import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, tabSpan, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
 import { asksContext } from '@/lib/review-logic';
 import { SAVE_VIEWS, type Actionable, type SaveDetail } from '@/lib/save-logic';
 import type { MapPlace } from '@/lib/map-logic';
@@ -224,5 +224,91 @@ describe('the headline', () => {
     expect(headlineChange('Hot pot night', '   ')).toBeNull();
     expect(headlineChange('Hot pot night', ' Hot pot  night ')).toBeNull();
     expect(headlineChange(null, 'A name')).toBe('A name');
+  });
+});
+
+// Found on the Mac (M12 V13): at 375 pt, with "Transcript" chosen on a save of three views, the row
+// was cut in the empty space before the third tab's icon. The fade had nothing to fade, and
+// nothing showed that a third tab was there. The window is now cut through a tab's icon.
+describe('the part of the tab row that shows', () => {
+  // As drawn at 375 pt: the chosen tab with its name, then two 38 pt tabs, 2 pt apart.
+  const TRANSCRIPT_FIRST = [
+    { x: 0, width: 103 },
+    { x: 105, width: 38 },
+    { x: 145, width: 38 },
+  ];
+  // The winter concert: Event, Map, List and Article, with the chosen one named.
+  const concert = (chosen: number, named = 80) =>
+    [0, 1, 2, 3].reduce<{ x: number; width: number }[]>((row, index) => {
+      const x = index === 0 ? 0 : row[index - 1].x + row[index - 1].width + 2;
+      return [...row, { x, width: index === chosen ? named : 38 }];
+    }, []);
+  const end = (span: { start: number; width: number }) => span.start + span.width;
+
+  it('is the whole row when every tab fits, or nothing is measured yet', () => {
+    expect(tabSpan(TRANSCRIPT_FIRST, 190, 0)).toBeNull();
+    expect(tabSpan(TRANSCRIPT_FIRST, 182, 0)).toBeNull();
+    expect(tabSpan([], 160, 0)).toBeNull();
+    expect(tabSpan(TRANSCRIPT_FIRST, 0, 0)).toBeNull();
+  });
+
+  it('cuts through the first tab that does not fit, so most of its icon fades out at the edge', () => {
+    // 175 pt leaves room for 30 of the third tab's 38: it is cut at 60% of its width.
+    expect(tabSpan(TRANSCRIPT_FIRST, 175, 0)).toEqual({ start: 0, width: expect.closeTo(145 + 0.6 * 38) });
+  });
+
+  it('cuts through the tab before when too little of that tab would show (375 pt, Transcript chosen)', () => {
+    // 162.5 pt: only 17.5 of the third tab fits, short of its icon; the second is cut instead.
+    expect(tabSpan(TRANSCRIPT_FIRST, 162.5, 0)).toEqual({ start: 0, width: expect.closeTo(105 + 0.6 * 38) });
+  });
+
+  it('never ends in the space after the chosen tab: the row moves along so the next tab shows (375 pt, List chosen)', () => {
+    // From the start, the room ends half a point into Article, which would then not show at all.
+    const row = concert(2);
+    const span = tabSpan(row, 162.5, 2)!;
+    expect(span.start).toBeCloseTo(40 + 0.4 * 38);
+    expect(end(span)).toBe(200);
+    expect(span.width).toBeLessThanOrEqual(162.5);
+  });
+
+  it('shows the chosen tab whole when it is far along, with part of a tab fading at the left', () => {
+    const row = concert(3, 85);
+    const span = tabSpan(row, 162.5, 3)!;
+    expect(span.start).toBeCloseTo(40 + 0.4 * 38);
+    expect(end(span)).toBe(205);
+  });
+
+  it('shows as much of the row as the room allows, not only the chosen tab', () => {
+    // At 402 pt with Article chosen: cutting through Map rather than List keeps more of the row on screen.
+    const span = tabSpan(concert(3, 95), 185.5, 3)!;
+    expect(span.start).toBeCloseTo(40 + 0.4 * 38);
+    expect(span.width).toBeCloseTo(215 - span.start);
+  });
+
+  it('cuts both edges in the middle of a long row', () => {
+    const MIDDLE = [0, 40, 80].map((x) => ({ x, width: 38 })).concat([{ x: 120, width: 70 }, { x: 192, width: 38 }, { x: 232, width: 38 }]);
+    const span = tabSpan(MIDDLE, 150, 3)!;
+    // The left edge goes through a tab before the chosen one, the right through one after it, PEEK of each showing.
+    expect([0.4 * 38, 40 + 0.4 * 38, 80 + 0.4 * 38].some((at) => Math.abs(at - span.start) < 0.01)).toBe(true);
+    expect([192 + 0.6 * 38, 232 + 0.6 * 38].some((at) => Math.abs(at - end(span)) < 0.01)).toBe(true);
+    expect(span.start).toBeLessThanOrEqual(120);
+    expect(end(span)).toBeGreaterThanOrEqual(190);
+    expect(span.width).toBeLessThanOrEqual(150);
+  });
+
+  it('stays at its beginning when the chosen tab is whole there, cutting at the right', () => {
+    // At 402 pt with Map chosen, four tabs are a few points too wide: Article is cut, Event stays whole.
+    const span = tabSpan(concert(1, 70), 185.5, 1, 4)!;
+    expect(span.start).toBe(0);
+    expect(end(span)).toBeCloseTo(152 + 0.6 * 38);
+  });
+
+  it('ends after the space that follows the last tab, so a row that ends there does not fade', () => {
+    const span = tabSpan(concert(3, 85), 162.5, 3, 4)!;
+    expect(end(span)).toBe(209);
+  });
+
+  it('starts at the chosen tab when even it is wider than the room', () => {
+    expect(tabSpan(concert(1, 200), 162.5, 1)).toEqual({ start: 40, width: 162.5 });
   });
 });

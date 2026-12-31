@@ -90,7 +90,7 @@ export function Headline({ title, textStyle, style, lines, testID = 'headline' }
         keyboardAppearance="dark"
         accessibilityLabel="Headline"
         testID="headline-input"
-        style={[HEADLINE, textStyle, { color: colors.t1, backgroundColor: colors.s1, borderRadius: 12, borderCurve: 'continuous', padding: 8, margin: -8, minHeight: lineHeight * 2 + 16, textAlignVertical: 'top' }]}
+        style={[HEADLINE, textStyle, { color: colors.t1, backgroundColor: colors.s1, borderRadius: 12, borderCurve: 'continuous', padding: 8, margin: -8, minHeight: lineHeight + 16, textAlignVertical: 'top' }]}
       />
     </View>
   );

@@ -213,6 +213,15 @@ describe('live changes from the server', () => {
     expect(removed.links.some((link) => link.area_id === 'fun')).toBe(false);
   });
 
+  it('a live Area change keeps "What goes here" (M13)', () => {
+    const typed = applyChange(library, { table: 'areas', eventType: 'UPDATE', new: area('fun', { summary: 'Board games and hikes', summary_edited: true }), old: { id: 'fun' } });
+    const fun = typed.areas.find((row) => row.id === 'fun')!;
+    expect(fun.summary).toBe('Board games and hikes');
+    expect(fun.summary_edited).toBe(true);
+    const handedBack = applyChange(typed, { table: 'areas', eventType: 'UPDATE', new: area('fun', { summary: null, summary_edited: false }), old: { id: 'fun' } });
+    expect(handedBack.areas.find((row) => row.id === 'fun')).toMatchObject({ summary: null, summary_edited: false });
+  });
+
   it('a save is filed, and unfiled', () => {
     const filed = applyChange(library, { table: 'item_areas', eventType: 'INSERT', new: { item_id: 'b', area_id: 'school', user_id: 'u', assigned_by: 'ai' }, old: {} });
     expect(filed.links).toContainEqual({ item_id: 'b', area_id: 'school' });

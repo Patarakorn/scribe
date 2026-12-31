@@ -14,7 +14,7 @@ import { typeIcon } from '@/lib/capture-logic';
 import { useFrame } from '@/lib/frame';
 import { saveKey } from '@/lib/library';
 import { fitCamera, focusCamera, lostPlaces, pinsOf, saveMapCoverTop, type Pin } from '@/lib/map-logic';
-import { placeEmoji, tappedPin } from '@/lib/pin-logic';
+import { onChosenBalloon, placeEmoji, tappedPin } from '@/lib/pin-logic';
 import { locateItemPlaces } from '@/lib/place-resolver';
 import { usePlaces } from '@/lib/places';
 import { mergeKey, saveHeading, shownPlaces } from '@/lib/places-logic';
@@ -82,6 +82,8 @@ export function MapView({ detail, onPlayAt }: { detail: SaveDetail; onPlayAt: (s
   const chosen = pins.find((pin) => pin.id === chosenId) ?? null;
   const map = useRef<ComponentRef<typeof AppleMaps.View>>(null);
   const zoom = useRef(0);
+  /** Degrees of longitude across the map, as it last said. */
+  const across = useRef(0);
 
   // Places that have never been looked for are found now, once, and the save is read again.
   const waiting = places.some((place) => place.geocode_status === 'pending');
@@ -151,9 +153,13 @@ export function MapView({ detail, onPlayAt }: { detail: SaveDetail; onPlayAt: (s
           onAnnotationClick={(event) => {
             if (event.id) choose(event.id);
           }}
-          onMapClick={() => choose(null)}
+          // A tap on the chosen place's balloon, above its small marker, is reported as a tap on the map.
+          onMapClick={(event) => {
+            if (!onChosenBalloon(event.coordinates, chosen, { longitudeDelta: across.current, width: size.width })) choose(null);
+          }}
           onCameraMove={(event) => {
             zoom.current = event.zoom;
+            across.current = event.longitudeDelta;
           }}
         />
       ) : (

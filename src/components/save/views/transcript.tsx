@@ -1,8 +1,9 @@
 import { clockLabel } from '@scribe/shared/links';
 import type { TranscriptData } from '@scribe/shared/understand';
 import { NO_SPEECH } from '@scribe/shared/recording';
-import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActionSheetIOS, ScrollView, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
+import { ActionSheetIOS, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { EdgeFade } from '@/components/edge-fade';
@@ -246,7 +247,7 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, 
   const hits = useMemo(() => searchHits(lines, query), [lines, query]);
   const searching = query.trim().length > 0;
 
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scroll = useRef<KeyboardAwareScrollViewRef>(null);
   const page = useRef(0);
   const block = useRef(0);
   const rows = useRef<number[]>([]);
@@ -304,14 +305,16 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, 
 
   return (
     <View style={{ flex: 1 }} testID="transcript-view">
-      <ScrollView
+      <KeyboardAwareScrollView
         ref={scroll}
         onScroll={onScroll}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        // A line being edited stays above the keyboard.
-        automaticallyAdjustKeyboardInsets={editing}
+        // A line being edited stays above the keyboard, and so does its caret as the line grows while
+        // typing (M12 V14: with the system's own insets, words typed at the end went under the keyboard).
+        enabled={editing}
+        bottomOffset={40}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingTop: frame.top(PAGE_TOP) + covered, paddingHorizontal: TRANSCRIPT_SIDE, paddingBottom: frame.bottom(replay ? 226 : playback.media || audio === 'gone' ? 190 : 150) }}>
         <View onLayout={(event) => (page.current = event.nativeEvent.layout.y)}>
@@ -409,7 +412,7 @@ export function TranscriptView({ detail, data, areas, onScroll, onOpenAttached, 
           ) : null}
           <SaveFooter itemId={item.id} side={TRANSCRIPT_SIDE} />
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <EdgeFade edge="top" height={frame.top(170)} />
       <EdgeFade edge="bottom" height={frame.bottom(120)} />
 

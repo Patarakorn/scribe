@@ -307,6 +307,9 @@ function toArea(row: Record<string, unknown>): AreaRow | null {
     created_by: text(row.created_by) ?? 'user',
     sort: typeof row.sort === 'number' ? row.sort : 0,
     created_at,
+    // "What goes here" (M13): without these the server's echo of a typed line wiped it from the phone.
+    summary: text(row.summary),
+    summary_edited: row.summary_edited === true,
   };
 }
 

@@ -1,6 +1,6 @@
 import MaskedViewBase from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, useState, type ComponentRef, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ViewProps } from 'react-native';
 
 import { Glass } from '@/components/glass';
@@ -8,7 +8,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { Press } from '@/components/press';
 import { PillButton } from '@/components/save/parts';
 import { useFrame } from '@/lib/frame';
-import { tabFade, type BarTab } from '@/lib/save-bar-logic';
+import { tabFade, tabSpan, type BarTab, type TabFrame } from '@/lib/save-bar-logic';
 import type { SaveView } from '@/lib/save-logic';
 import { useTheme } from '@/providers/theme';
 
@@ -34,7 +34,7 @@ type GlassBarProps = {
 function BarIcon({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
   const { colors } = useTheme();
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} style={{ width: 38, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} style={{ width: ICON_WIDTH, height: 44, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name={icon} size={20} color={colors.t1} />
     </Press>
   );
@@ -42,6 +42,13 @@ function BarIcon({ icon, label, onPress, testID }: { icon: IconName; label: stri
 
 /** How wide the fade at an edge of the tab row is, in points. */
 const FADE = 18;
+/** The bar's own parts beside the tabs, in points: its padding, the rule after the tabs, and Share, Ask and "…". */
+const ICON_WIDTH = 38;
+const BAR_PADDING = 5;
+const RULE = { width: 0.5, margin: 2 };
+/** The space after the last tab, before the rule. */
+const ROW_TAIL = 4;
+const BESIDE_TABS = 2 * BAR_PADDING + RULE.width + 2 * RULE.margin + 3 * ICON_WIDTH;
 
 /**
  * The tabs. A row with more tabs than fit is swiped sideways, and fades out at the edge that has
@@ -49,12 +56,30 @@ const FADE = 18;
  * Whether there are tabs past an edge is measured, not counted: three tabs fit or not by the
  * length of the chosen tab's name and the width of the phone.
  */
-function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' | 'onTab'>) {
+function Tabs({ tabs, scrolls, onTab, room }: Pick<GlassBarProps, 'tabs' | 'scrolls' | 'onTab'> & { room: number }) {
   const { colors, reduceMotion } = useTheme();
   const row = useRef<ComponentRef<typeof ScrollView>>(null);
   const at = useRef({ x: 0, content: 0, width: 0 });
   const [fade, setFade] = useState({ left: false, right: false });
   const [width, setWidth] = useState(0);
+  // Where each tab is in the row, as drawn: the row is cut through a tab and not between two (`tabSpan`).
+  const [frames, setFrames] = useState<(TabFrame | undefined)[]>([]);
+  const measured = frames.length === tabs.length && frames.every(Boolean) ? (frames as TabFrame[]) : [];
+  const chosen = tabs.findIndex((tab) => tab.selected);
+  const span = measured.length > 0 ? tabSpan(measured, room, chosen, ROW_TAIL) : null;
+  const start = span?.start ?? 0;
+  const frame = (index: number, next: TabFrame) =>
+    setFrames((before) => {
+      const old = before[index];
+      if (old && Math.abs(old.x - next.x) < 0.5 && Math.abs(old.width - next.width) < 0.5 && before.length === tabs.length) return before;
+      const copy = Array.from({ length: tabs.length }, (_, i) => before[i]);
+      copy[index] = next;
+      return copy;
+    });
+  // The chosen tab is brought into view: a save opened on a tab far along, or a tab chosen after a swipe.
+  useEffect(() => {
+    row.current?.scrollTo({ x: start, animated: !reduceMotion });
+  }, [start, chosen, reduceMotion]);
   const measure = (next: Partial<{ x: number; content: number; width: number }>) => {
     Object.assign(at.current, next);
     const now = tabFade(at.current);
@@ -76,15 +101,14 @@ function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' |
         setWidth(event.nativeEvent.layout.width);
         measure({ width: event.nativeEvent.layout.width });
       }}
-      style={{ flexShrink: 1, flexGrow: 0 }}
-      contentContainerStyle={{ alignItems: 'center', gap: 2, paddingRight: 4 }}>
-      {tabs.map((tab) => (
+      style={span === null ? { flexShrink: 1, flexGrow: 0 } : { width: span.width, flexShrink: 0, flexGrow: 0 }}
+      contentContainerStyle={{ alignItems: 'center', gap: 2, paddingRight: ROW_TAIL }}>
+      {tabs.map((tab, index) => (
         <Press
           key={tab.view}
           haptic="picked"
           onPress={() => onTab(tab.view)}
-          // The tab the save was opened on may be past the edge: it is brought into view.
-          onLayout={tab.selected ? (event) => row.current?.scrollTo({ x: Math.max(0, event.nativeEvent.layout.x - 8), animated: !reduceMotion }) : undefined}
+          onLayout={(event) => frame(index, { x: event.nativeEvent.layout.x, width: event.nativeEvent.layout.width })}
           hitSlop={{ top: 5, bottom: 5 }}
           accessibilityRole="tab"
           accessibilityLabel={tab.label}
@@ -126,15 +150,20 @@ function Tabs({ tabs, scrolls, onTab }: Pick<GlassBarProps, 'tabs' | 'scrolls' |
  */
 export function GlassBar({ tabs, scrolls, onTab, onShare, onAsk, onMore, onDone }: GlassBarProps) {
   const frame = useFrame();
+  /** How wide the bar may be: the tabs have what Share, Ask and "…" leave of it. */
+  const [across, setAcross] = useState(0);
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', top: frame.top(54), left: 68, right: 16, alignItems: 'flex-end' }}>
-      <Glass radius={22} testID="glass-bar" style={{ maxWidth: '100%', height: 44, paddingHorizontal: 5, flexDirection: 'row', alignItems: 'center' }}>
+    <View
+      pointerEvents="box-none"
+      onLayout={(event) => setAcross(event.nativeEvent.layout.width)}
+      style={{ position: 'absolute', top: frame.top(54), left: 68, right: 16, alignItems: 'flex-end' }}>
+      <Glass radius={22} testID="glass-bar" style={{ maxWidth: '100%', height: 44, paddingHorizontal: BAR_PADDING, flexDirection: 'row', alignItems: 'center' }}>
         {onDone ? (
           <PillButton label="Done" tone="light" onPress={onDone} testID="headline-done" />
         ) : (
           <>
-            {tabs.length > 0 ? <Tabs tabs={tabs} scrolls={scrolls} onTab={onTab} /> : null}
-            {tabs.length > 0 ? <View style={{ width: 0.5, height: 22, backgroundColor: 'rgba(255,255,255,0.18)', marginHorizontal: 2 }} /> : null}
+            {tabs.length > 0 ? <Tabs tabs={tabs} scrolls={scrolls} onTab={onTab} room={across - BESIDE_TABS} /> : null}
+            {tabs.length > 0 ? <View style={{ width: RULE.width, height: 22, backgroundColor: 'rgba(255,255,255,0.18)', marginHorizontal: RULE.margin }} /> : null}
             <BarIcon icon="share" label="Share" onPress={onShare} testID="share-button" />
             <BarIcon icon="chat" label="Ask about this" onPress={onAsk} testID="ask-about-this" />
             <BarIcon icon="more" label="More" onPress={onMore} testID="more-button" />

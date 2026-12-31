@@ -35,6 +35,12 @@ tags:
     direction: DOWN
     centerElement: true
     speed: 40
+# The scroll can leave the first line under the transcript's search bar, where a tap opens the
+# search instead. A short drag brings it down clear of the bar.
+- swipe:
+    start: 50%, 35%
+    end: 50%, 55%
+    duration: 600
 # The field has the keyboard as it opens, with the caret at the end; a tap on it would move the caret.
 - tapOn:
     id: edit-line-0

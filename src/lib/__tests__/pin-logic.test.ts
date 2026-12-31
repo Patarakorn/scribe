@@ -2,7 +2,7 @@
 // native markers, or (the fallback, one constant away) annotations with the emoji as text.
 import { describe, expect, it } from 'vitest';
 
-import { NO_AREA_EMOJI, PIN_STYLE, pinEmojis, pinTint, placeEmoji, singlePins, tappedPin } from '@/lib/pin-logic';
+import { NO_AREA_EMOJI, onChosenBalloon, PIN_STYLE, pinEmojis, pinTint, placeEmoji, selectOnMap, singlePins, tappedPin } from '@/lib/pin-logic';
 
 const AREAS = [
   { id: 'fun', emoji: '🎈', sort: 2, created_at: '2026-01-01T00:00:00Z' },
@@ -147,5 +147,98 @@ describe('a tap on a marker, as the map reports it', () => {
     expect(tappedPin({}, null)).toBeNull();
     expect(tappedPin({ id: 'first' }, SECOND)).toBe('first');
     expect(tappedPin({ id: 'second' }, SECOND)).toBeNull();
+  });
+});
+
+// Found on the Mac (M11 V1): the maps tell the map which pin is chosen in an effect that runs when
+// the map mounts, before its native view exists. expo-maps answers that call with a promise that
+// rejects ("Unable to find the 'AppleMapsViewWrapper' view with tag …"), which nobody caught.
+describe('selectOnMap', () => {
+  const recorder = (answer: () => unknown) => {
+    const calls: string[] = [];
+    const map = {
+      selectMarker: (id?: string, options?: { moveCamera?: boolean }) => {
+        calls.push(`marker ${id} ${options?.moveCamera}`);
+        return answer() as void;
+      },
+      selectAnnotation: (id?: string) => {
+        calls.push(`annotation ${id}`);
+        return answer() as void;
+      },
+    };
+    return { calls, map };
+  };
+
+  it('selects a marker without moving the camera, and clears through the annotations', () => {
+    const { calls, map } = recorder(() => undefined);
+    selectOnMap(map, 'nami', 'marker');
+    selectOnMap(map, null, 'marker');
+    selectOnMap(map, 'nami', 'annotation');
+    expect(calls).toEqual(['marker nami false', 'annotation undefined']);
+  });
+
+  it('does nothing without a map', () => {
+    expect(() => selectOnMap(null, 'nami', 'marker')).not.toThrow();
+  });
+
+  it('swallows a map that is not drawn yet, whether it rejects or throws', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const rejecting = recorder(() => Promise.reject(new Error("Unable to find the 'AppleMapsViewWrapper' view with tag '2106'")));
+      selectOnMap(rejecting.map, null, 'marker');
+      selectOnMap(rejecting.map, 'nami', 'marker');
+      const throwing = recorder(() => {
+        throw new Error('not mounted');
+      });
+      expect(() => selectOnMap(throwing.map, 'nami', 'marker')).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+});
+
+// Found on the Mac (M11 V18): a chosen place is drawn as Maps' large balloon, but the map counts
+// only the small marker under it as the marker. A tap on the balloon's head arrives as a tap on
+// the map, which closed the card of the place the person had just chosen.
+describe('a tap on the map that lands on the chosen pin’s balloon', () => {
+  // The map as it was on Travel's Map at Jimbocho: 402 points across 0.0221° of longitude.
+  const SPAN = { width: 402, longitudeDelta: 0.0221 };
+  const CHOSEN = { lat: 35.6959, lng: 139.7577 };
+  const perDegree = SPAN.width / SPAN.longitudeDelta;
+  /** The point `right` and `up` points from the chosen place, at this span. */
+  const offset = (right: number, up: number, from = CHOSEN) => ({
+    latitude: from.lat + (up * Math.cos((from.lat * Math.PI) / 180)) / perDegree,
+    longitude: from.lng + right / perDegree,
+  });
+
+  it('is on the balloon at its head and down to its point', () => {
+    expect(onChosenBalloon(offset(0, 53), CHOSEN, SPAN)).toBe(true);
+    expect(onChosenBalloon(offset(20, 70), CHOSEN, SPAN)).toBe(true);
+    expect(onChosenBalloon(offset(-25, 10), CHOSEN, SPAN)).toBe(true);
+    expect(onChosenBalloon(offset(0, 0), CHOSEN, SPAN)).toBe(true);
+  });
+
+  it('is on the map beside the balloon, above it and below its point', () => {
+    expect(onChosenBalloon(offset(60, 40), CHOSEN, SPAN)).toBe(false);
+    expect(onChosenBalloon(offset(-45, 40), CHOSEN, SPAN)).toBe(false);
+    expect(onChosenBalloon(offset(0, 110), CHOSEN, SPAN)).toBe(false);
+    expect(onChosenBalloon(offset(0, -30), CHOSEN, SPAN)).toBe(false);
+  });
+
+  it('measures in points at the place’s latitude, where a degree of latitude is taller', () => {
+    const north = { lat: 64.1466, lng: -21.9426 };
+    expect(onChosenBalloon(offset(0, 70, north), north, SPAN)).toBe(true);
+    expect(onChosenBalloon(offset(0, 110, north), north, SPAN)).toBe(false);
+  });
+
+  it('is never on a balloon when nothing is chosen, the tap has no place, or the span is not known', () => {
+    expect(onChosenBalloon(offset(0, 53), null, SPAN)).toBe(false);
+    expect(onChosenBalloon(undefined, CHOSEN, SPAN)).toBe(false);
+    expect(onChosenBalloon({ latitude: 35.7 }, CHOSEN, SPAN)).toBe(false);
+    expect(onChosenBalloon(offset(0, 53), CHOSEN, { width: 402, longitudeDelta: 0 })).toBe(false);
   });
 });

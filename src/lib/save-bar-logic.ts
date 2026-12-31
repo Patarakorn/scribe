@@ -47,6 +47,42 @@ export function tabFade({ x, content, width }: { x: number; content: number; wid
   return { left: x > SLACK, right: x < room - SLACK };
 }
 
+/** Where a tab is in the row: from its start, and how wide. */
+export type TabFrame = { x: number; width: number };
+/** How much of a tab at a cut edge shows: enough of its icon to read as a tab under the fade. */
+const PEEK = 0.6;
+
+/**
+ * The part of the tab row that shows when its tabs do not all fit in `room`: where it starts and
+ * how wide it is drawn, or null when they all fit. Each edge is either the row's own end or a cut
+ * through a tab, PEEK of the way in from the side that shows, so that its icon fades out there.
+ * Cut wherever the room happened to end, the row could end in the space before a tab's icon, and
+ * then nothing showed that there were more (seen on the Mac, M12 V13). The chosen tab is always
+ * whole. The row starts as near its beginning as that allows, and from there shows as much as fits. `tail` is
+ * the space the row has after its last tab: a row that ends there shows it, so nothing fades.
+ */
+export function tabSpan(frames: readonly TabFrame[], room: number, chosen: number, tail = 0): { start: number; width: number } | null {
+  const last = frames[frames.length - 1];
+  const tab = frames[chosen];
+  if (!last || !tab || !(room > 0)) return null;
+  const content = last.x + last.width + tail;
+  if (content <= room + 2) return null;
+  // Earliest first: the first start from which the chosen tab is whole wins.
+  const starts = [0, ...frames.slice(0, chosen).map((frame) => frame.x + (1 - PEEK) * frame.width)];
+  const ends = [content, ...frames.slice(chosen + 1).map((frame) => frame.x + PEEK * frame.width)];
+  let best: { start: number; width: number } | null = null;
+  for (const start of starts) {
+    if (start > tab.x) continue;
+    for (const end of ends) {
+      const width = end - start;
+      if (end < tab.x + tab.width || width > room) continue;
+      if (!best || (start === best.start && width > best.width)) best = { start, width };
+    }
+    if (best) return best;
+  }
+  return { start: tab.x, width: room };
+}
+
 // ---------------------------------------------------------------- the "…" menu
 
 export type MenuId = 'original' | 'context' | 'add' | 'edit' | 'default' | 'rewrite' | 'delete';

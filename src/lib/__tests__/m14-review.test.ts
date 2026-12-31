@@ -8,6 +8,7 @@ import {
   addedMessage,
   addResult,
   addUndo,
+  afterReading,
   asUndo,
   busyOver,
   joinAdd,
@@ -17,12 +18,13 @@ import {
   parseAdds,
   refusedAddMessage,
   withoutPrepared,
+  unread,
   type Add,
 } from '@/lib/adds-logic';
 import { fileRows, pageParent, type ItemRow, type Library, type RelationRow } from '@/lib/library-logic';
 import { ATTACH_ENDED, attachTarget } from '@/lib/recorder/recorder-logic';
 import { RETRANSCRIBE_BUSY } from '@/lib/replay-logic';
-import { pagesLeft, removedWithPages, retranscribeOutcome } from '@/lib/save-logic';
+import { afterRemoval, pagesLeft, removedWithPages, retranscribeOutcome } from '@/lib/save-logic';
 
 const id = (n: number) => `3fa85f64-5717-4562-b3fc-2c963f66af${String(n).padStart(2, '0')}`;
 const NOW = '2026-12-30T16:00:00.000Z';
@@ -74,6 +76,55 @@ describe('what "Added" says', () => {
     expect(refusedAddMessage(undefined, 1)).toEqual({ text: 'Couldn’t add that', sub: 'What you added is its own save' });
     expect(refusedAddMessage(undefined, 0)).toEqual({ text: 'Couldn’t add that' });
     expect(refusedAddMessage('busy', 1)).toEqual({ text: 'Couldn’t add that', sub: 'Scribe was still writing that save. What you added is its own save' });
+  });
+});
+
+describe('a thing still being read when the server answered (found on the simulator, M14 V16)', () => {
+  // The phone asks as soon as Scribe has the thing, not once it is read: a note that cannot be
+  // read is taken, and is left out only when its read fails a moment later.
+  const add: Pick<Add, 'itemIds'> = { itemIds: ['n1', 'n2'] };
+  const answer = { combined: 'added' as const, added_ids: ['n1', 'n2'], released_ids: [] };
+
+  it('waits while a thing taken is still being read', () => {
+    expect(unread(['n1', 'n2'], [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'understanding' }])).toEqual(['n2']);
+    expect(unread(['n1'], [])).toEqual(['n1']);
+    expect(afterReading(addResult(add, answer), [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'queued' }])).toBeNull();
+  });
+
+  it('says "Added" only for what was read', () => {
+    const items = [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'ready' }];
+    expect(unread(['n1', 'n2'], items)).toEqual([]);
+    expect(afterReading(addResult(add, answer), items)).toEqual({ added: ['n1', 'n2'], left: 0 });
+  });
+
+  it('counts one that could not be read as left out', () => {
+    const settled = afterReading(addResult(add, answer), [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'failed' }]);
+    expect(settled).toEqual({ added: ['n1'], left: 1 });
+    expect(addedMessage({ count: settled!.added.length, edited: false, left: settled!.left }).text).toBe('Added 1 of 2');
+  });
+
+  it('is not "Added" when nothing could be read', () => {
+    const one = { itemIds: ['n1'] };
+    const settled = afterReading(addResult(one, { combined: 'combining', added_ids: ['n1'], released_ids: [] }), [{ id: 'n1', status: 'failed' }]);
+    expect(settled).toEqual({ added: [], left: 1 });
+    expect(refusedAddMessage(undefined, settled!.left)).toEqual({ text: 'Couldn’t add that', sub: 'What you added is its own save' });
+  });
+
+  it('keeps what the server had already left out', () => {
+    const three = { itemIds: ['n1', 'n2', 'n3'] };
+    const result = addResult(three, { combined: 'added', added_ids: ['n1', 'n2'], released_ids: [] });
+    expect(afterReading(result, [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'failed' }])).toEqual({ added: ['n1'], left: 2 });
+  });
+
+  it('Undo takes out only what was read', () => {
+    const settled = afterReading(addResult(add, answer), [{ id: 'n1', status: 'ready' }, { id: 'n2', status: 'failed' }])!;
+    expect(addUndo({ id: 'r', into: 's', itemIds: ['n1', 'n2'], capturedAt: 'now' }, { ...answer, guide_id: 's', added_ids: settled.added })).toEqual({
+      action: 'relation',
+      op: 'undo',
+      kind: 'combined',
+      item_id: 's',
+      other_ids: ['n1'],
+    });
   });
 });
 
@@ -161,6 +212,12 @@ describe('a save removed with things still listed as its pages', () => {
     expect(removedWithPages('Removed', 0)).toEqual({ text: 'Removed' });
     expect(removedWithPages('Removed', 1)).toEqual({ text: 'Removed', sub: 'What you attached is its own save' });
     expect(removedWithPages('Removed', 3)).toEqual({ text: 'Removed', sub: 'Each thing you attached is its own save' });
+  });
+
+  it('takes back "Removed" when the save could not be removed (no connection), and says nothing more when nothing was given back', () => {
+    expect(afterRemoval('Removed', false, 0)).toEqual({ text: 'Couldn’t remove that. Try again.' });
+    expect(afterRemoval('Removed', true, 0)).toBeNull();
+    expect(afterRemoval('Removed', true, 2)).toEqual({ text: 'Removed', sub: 'Each thing you attached is its own save' });
   });
 });
 

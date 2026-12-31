@@ -26,9 +26,12 @@ tags:
     text: 'Add reminder'
 
 # The title is changed, and Add from the sheet makes the suggestion itself the reminder.
+# A tap puts the caret at the nearest word end, so the words land after some word of the title.
+# Return then puts the keyboard away: it covers Add.
 - tapOn:
     id: reminder-title
 - inputText: ' with Ana'
+- pressKey: Enter
 - tapOn:
     id: reminder-save
 - assertVisible: 'Added.*'

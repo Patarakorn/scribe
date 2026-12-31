@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The web page where a person lets another app read their Scribe library. Static files, no build step. Not part of the app."
+}

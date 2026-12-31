@@ -5,10 +5,11 @@ import type { AreaRef } from '@scribe/shared/triage';
 export const BATCH_DISMISS_MS = 10_000;
 export const BATCH_RECOLLAPSE_MS = 6000;
 
-export type BatchNoun = 'screenshots' | 'photos';
+export type BatchNoun = 'screenshots' | 'photos' | 'files';
 
-/** Screenshots only when every picture is one. */
+/** Files when a PDF is among them (as the compose sheet says), screenshots only when every picture is one. */
 export function batchNoun(types: readonly CaptureType[]): BatchNoun {
+  if (types.some((type) => type === 'document')) return 'files';
   return types.every((type) => type === 'screenshot') ? 'screenshots' : 'photos';
 }
 

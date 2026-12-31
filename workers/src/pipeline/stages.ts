@@ -292,7 +292,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     if (!options.again) await deps.db.update('items', owned(job), { status: 'understanding' });
 
     const [areas, goals, profiles, facts, links] = await Promise.all([
-      deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,summary' }),
+      deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,summary', order: 'sort' }),
       deps.db.select<{ id: string; text: string; emoji: string | null }>('goals', { user_id: job.user_id, active: true }, { columns: 'id,text,emoji' }),
       deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
       // What the person told Scribe about themselves, and the AI chats they linked to this save.

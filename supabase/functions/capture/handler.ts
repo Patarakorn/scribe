@@ -82,6 +82,7 @@ import { audioDeleteAfterFor, audioPath, BUCKET_AUDIO } from '../_shared/shared/
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, type TriageResult } from '../_shared/shared/triage.ts';
 import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
+import { callerKind } from '../_shared/caller.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
@@ -282,6 +283,8 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
 
   const server = restClient(settings, deps.fetch, 'server');
   const authStarted = performance.now();
+  // Whose session the bearer is, asked while Auth is asked who it is (_shared/caller.ts).
+  const kind = token ? callerKind(settings, deps.fetch, token) : null;
   let userId: string | undefined;
   let deviceId: string | null = null;
   if (captureToken !== null) {
@@ -310,6 +313,11 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
     }
   }
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return json({ error: 'unauthorized' }, 401);
+  // Auth says the same of a token its OAuth server gave to an app the person connected. Such an
+  // app reads through `mcp` and does nothing else (_shared/caller.ts).
+  const whose = await kind;
+  if (kind && whose === null) return json({ error: 'try again' }, 503);
+  if (kind && whose !== 'person') return json({ error: 'forbidden' }, 403);
   const authMs = performance.now() - authStarted;
 
   const bodyStarted = performance.now();

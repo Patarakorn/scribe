@@ -5,6 +5,7 @@ import { applyTextEdits, blockWords, editsFit, type TextEdits } from '@scribe/sh
 import { isMarkerLine } from '@scribe/shared/recording';
 
 import type { SaveDetail, SaveView } from '@/lib/save-logic';
+import type { ToastInput } from '@/lib/toast-logic';
 import { transcriptLines } from '@/lib/transcript-logic';
 
 export type PartKind = 'dek' | 'block' | 'line';
@@ -77,10 +78,13 @@ export const contextKept = (outcome: ContextOutcome): boolean => outcome === 're
 /** Under a Save that is off: why a note cannot be saved this moment. */
 export const NOTE_WAITS = 'Scribe is writing this save again. You can save your context when it’s done.';
 
-/** What the person is told when the note was not kept. Nothing when it was. */
-export function contextToast(outcome: ContextOutcome): string | null {
+/**
+ * What the person is told when the note was not kept. Nothing when it was. The toast's first line
+ * is one line long, so what to do about a save being written again goes on the second.
+ */
+export function contextToast(outcome: ContextOutcome): ToastInput | null {
   if (contextKept(outcome)) return null;
-  return outcome === 'busy' ? 'Scribe is writing this save again. Add your context when it’s done.' : 'Couldn’t save your context. Try again.';
+  return outcome === 'busy' ? { text: 'Scribe is writing this save again.', sub: 'Add your context when it’s done.', subReads: true } : { text: 'Couldn’t save your context. Try again.' };
 }
 
 /**

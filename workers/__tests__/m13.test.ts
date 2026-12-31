@@ -329,6 +329,19 @@ describe('a note changed on a ready save', () => {
     expect(t.row(ITEM)).toMatchObject({ status: 'ready', rewriting: false, note_changed: false });
   });
 
+  it('reads the Areas in the order of the grid, so a note that names two goes by the first one there', async () => {
+    // Stored Building first (a row written later can come back first), shown Sports first.
+    const building = area(5, 'Building', '🏗️');
+    const sports = area(2, 'Sports', '🏀');
+    const t = setup({
+      areas: [building, sports, SCHOOL, FUN],
+      items: [shot(ITEM, { context_note: 'For the building group. Move it to my sports folder.', rewriting: true, note_changed: true })],
+      item_areas: [filed(ITEM, building.id)],
+    });
+    await runRewrite(job(), async () => t.deps);
+    expect(t.store.table('item_areas')).toEqual([filed(ITEM, sports.id)]);
+  });
+
   it('is the only thing that files a save again: one written again for another reason stays where it is', async () => {
     // A linked chat was accepted or undone: the save is written again, and its note is the one it was filed with.
     const t = setup({ items: [shot(ITEM, { context_note: NOTE, rewriting: true })] });
