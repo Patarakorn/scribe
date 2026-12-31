@@ -63,10 +63,27 @@ tags:
 # with the row already at its start, the drag is a swipe back to the Area.
 - assertVisible:
     id: view-tabs
+# Whether the row starts far along is read from the chosen tab, not from whether Event is visible:
+# the row is cut through a tab, so a tab past its left edge is clipped by the row but still on the
+# screen, and Maestro calls it visible (31 Dec 2026, after flow 70). The row slides to the chosen
+# tab once every tab has measured itself, so it is let settle first.
+- waitForAnimationToEnd:
+    timeout: 3000
 - runFlow:
     when:
-      notVisible:
-        id: view-tab-event
+      visible:
+        id: view-tab-article
+        selected: true
+    commands:
+      - swipe:
+          from:
+            id: view-tabs
+          direction: RIGHT
+- runFlow:
+    when:
+      visible:
+        id: view-tab-list
+        selected: true
     commands:
       - swipe:
           from:
