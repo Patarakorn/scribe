@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { barTabs, chooseTab, headlineChange, makeDefault, menuEntries, MENU, shareMessage, shownView, tabFade, TABS_THAT_FIT, VIEW_ICONS } from '@/lib/save-bar-logic';
+import { asksContext } from '@/lib/review-logic';
 import { SAVE_VIEWS, type Actionable, type SaveDetail } from '@/lib/save-logic';
 import type { MapPlace } from '@/lib/map-logic';
 
@@ -157,6 +158,18 @@ describe('the "…" menu', () => {
       expect(ids(menuEntries(detail({ type, context_note: 'From before' }), 'article'))).toContain('context');
     }
     for (const type of ['screenshot', 'photo', 'document', 'reel', 'video', 'article'] as const) expect(ids(menuEntries(detail({ type }), 'article'))).toContain('context');
+  });
+
+  it('goes by its own rule, not the review card’s: the card asks only a link since M13, the opened save takes a note for anything Scribe reads', () => {
+    for (const type of ['screenshot', 'photo', 'document'] as const) {
+      expect(asksContext(type)).toBe(false);
+      expect(ids(menuEntries(detail({ type }), 'article'))).toContain('context');
+    }
+  });
+
+  it('does not offer a note while the save is being written again: one sent then would not be stored', () => {
+    expect(ids(menuEntries(detail({ rewriting: true }), 'article'))).not.toContain('context');
+    expect(ids(menuEntries(detail({ rewriting: true, context_note: 'For Saturday' }), 'article'))).not.toContain('context');
   });
 
   it('offers "Make this the default" only on a view the save does not open in', () => {

@@ -9,13 +9,24 @@
 // Link. The offer is one row from the save to the AI chat about it. Accepting marks it and has
 // the save written again, now with the chat; Undo marks it offered again and writes it without.
 //
+// Combine without an offer (M13, `combineNow`). The person put the saves together themselves:
+// photos saved with one shared context, or (M14) something added to a save that exists. No offer
+// is claimed; the guide's id comes from the phone, so the request can be sent twice. The guide is
+// the same kind of save an accepted offer makes, and Undo treats it the same.
+//
+// One save is a page of at most one guide. The rows that list a guide's pages are marked
+// `in_guide`, and a unique index refuses a second such row for a save: when two requests overlap,
+// the later one's rows are refused as a whole and it starts over without the saves it lost.
+// A guide is filed by the person when any of its sources was, so a later note never moves it.
+//
 // The person may change a proposal's status and nothing else, so the guide's own rows are
 // written with the server key, always with the caller's id on them.
 import { combineJob, rewriteJob } from '../_shared/job-message.ts';
-import type { CaptureRelation } from '../_shared/shared/capture.ts';
+import type { CaptureCombine, CaptureRelation } from '../_shared/shared/capture.ts';
+import { fileUnfiled, insideGuide, type QueueJob, release } from './apart.ts';
 import type { Context } from './handler.ts';
 
-export type QueueJob = (jobId: string, stage: 'combine' | 'rewrite', subject: { item_id: string }, message: unknown) => Promise<boolean>;
+export type { QueueJob };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const MIN_SOURCES = 2;
@@ -29,17 +40,21 @@ export function relation(context: Context, input: CaptureRelation, queue: QueueJ
 // ------------------------------------------------------------------ combine
 
 /**
- * What makes a save a guide: it lists the save its offer was on, and that offer names its other
- * sources. The offer's own save lists no such thing, so it can never be taken for a guide.
+ * What makes a save a guide: it lists sources, and it is itself the source of nothing. An
+ * accepted offer's own save also lists saves (the offer's rows), but it is one of its guide's
+ * sources, so it can never be taken for a guide. `offer` is the rows of the offer the guide was
+ * made from; a guide the person put together themselves (M13) has none.
  */
 async function guideParts(context: Context, guideId: string): Promise<{ sources: string[]; offer: string[] } | null> {
   const { user } = context;
-  const listed = await user.select(`item_relations?select=child_item_id&kind=eq.combined&status=eq.accepted&parent_item_id=eq.${guideId}`);
+  const [listed, within] = await Promise.all([
+    user.select(`item_relations?select=child_item_id&kind=eq.combined&status=eq.accepted&parent_item_id=eq.${guideId}`),
+    user.select(`item_relations?select=id&kind=eq.combined&status=eq.accepted&child_item_id=eq.${guideId}&limit=1`),
+  ]);
   const sources = listed.rows.map((row) => String(row.child_item_id));
-  if (sources.length === 0) return null;
+  if (sources.length === 0 || within.rows.length > 0) return null;
   const offered = await user.select(`item_relations?select=id,child_item_id&kind=eq.combined&status=eq.accepted&parent_item_id=${list(sources)}`);
-  if (!offered.rows.some((row) => sources.includes(String(row.child_item_id)))) return null;
-  return { sources, offer: offered.rows.map((row) => String(row.id)) };
+  return { sources, offer: offered.rows.filter((row) => sources.includes(String(row.child_item_id))).map((row) => String(row.id)) };
 }
 
 /** The guide a save was already combined into, when the offer was accepted by an earlier tap. */
@@ -52,6 +67,25 @@ async function guideFor(context: Context, itemId: string): Promise<string | null
   for (const row of live.rows) if (await guideParts(context, String(row.id))) return String(row.id);
   return null;
 }
+
+/** The ids among `ids` that are guides: they list pages, and are a page of nothing. */
+async function guidesAmong(context: Context, ids: readonly string[]): Promise<string[]> {
+  const listing = await context.user.select(`item_relations?select=parent_item_id&kind=eq.combined&status=eq.accepted&parent_item_id=${list(ids)}`);
+  const parents = [...new Set(listing.rows.map((row) => String(row.parent_item_id)))];
+  if (parents.length === 0) return [];
+  const pages = await insideGuide(context, parents);
+  return parents.filter((id) => !pages.has(id));
+}
+
+/** Where a guide over `sources` is filed, and by whom: the person, when any of the sources was filed by them. */
+async function filing(context: Context, sources: readonly string[]): Promise<{ areaIds: string[]; by: 'user' | 'ai' }> {
+  const links = await context.user.select(`item_areas?select=area_id,assigned_by&item_id=${list(sources)}`);
+  return { areaIds: [...new Set(links.rows.map((row) => String(row.area_id)))], by: links.rows.some((row) => row.assigned_by === 'user') ? 'user' : 'ai' };
+}
+
+/** The rows that list a guide's pages. */
+const pagesOf = (userId: string, guideId: string, sources: readonly string[]) =>
+  sources.map((source) => ({ user_id: userId, parent_item_id: guideId, child_item_id: source, kind: 'combined', status: 'accepted', in_guide: true }));
 
 async function combine(context: Context, itemId: string, queue: QueueJob): Promise<Response> {
   const { user, server, userId, deps } = context;
@@ -66,8 +100,13 @@ async function combine(context: Context, itemId: string, queue: QueueJob): Promi
 
   const wanted = [itemId, ...claimed.rows.map((row) => String(row.child_item_id))];
   // A save deleted since the offer, or already inside another guide, is left out.
-  const found = await user.select(`items?select=id&id=${list(wanted)}&deleted_at=is.null&hidden_in_areas=is.false`);
-  const sources = wanted.filter((id) => found.rows.some((row) => row.id === id));
+  // (Hidden says it is a page of a guide that is written; an accepted row from any save but this offer's own says it is a page of one still being written.)
+  const [found, elsewhere] = await Promise.all([
+    user.select(`items?select=id&id=${list(wanted)}&deleted_at=is.null&hidden_in_areas=is.false`),
+    user.select(`item_relations?select=child_item_id&kind=eq.combined&status=eq.accepted&child_item_id=${list(wanted)}&parent_item_id=neq.${itemId}`),
+  ]);
+  const inAnother = new Set(elsewhere.rows.map((row) => String(row.child_item_id)));
+  const sources = wanted.filter((id) => found.rows.some((row) => row.id === id) && !inAnother.has(id));
   if (sources.length < MIN_SOURCES) {
     await putBack();
     return json({ error: 'nothing_to_combine' }, 409);
@@ -88,19 +127,15 @@ async function combine(context: Context, itemId: string, queue: QueueJob): Promi
     return json({ error: 'try again' }, 503);
   };
 
-  const [areas, goals] = await Promise.all([user.select(`item_areas?select=area_id&item_id=${list(sources)}`), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
-  const areaIds = [...new Set(areas.rows.map((row) => String(row.area_id)))];
+  const [{ areaIds, by }, goals] = await Promise.all([filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
   const goalIds = [...new Set(goals.rows.map((row) => String(row.goal_id)))];
   const [listed, filed, tagged] = await Promise.all([
-    server.insert(
-      'item_relations',
-      sources.map((source) => ({ user_id: userId, parent_item_id: guideId, child_item_id: source, kind: 'combined', status: 'accepted' })),
-      { ignoreDuplicates: 'parent_item_id,child_item_id' },
-    ),
-    areaIds.length > 0 ? user.insert('item_areas', areaIds.map((area_id) => ({ item_id: guideId, area_id, user_id: userId, assigned_by: 'ai' })), { ignoreDuplicates: 'item_id,area_id' }) : null,
+    server.insert('item_relations', pagesOf(userId, guideId, sources), { ignoreDuplicates: 'parent_item_id,child_item_id' }),
+    areaIds.length > 0 ? user.insert('item_areas', areaIds.map((area_id) => ({ item_id: guideId, area_id, user_id: userId, assigned_by: by })), { ignoreDuplicates: 'item_id,area_id' }) : null,
     goalIds.length > 0 ? user.insert('item_goals', goalIds.map((goal_id) => ({ item_id: guideId, goal_id, user_id: userId })), { ignoreDuplicates: 'item_id,goal_id' }) : null,
   ]);
   if (!listed.ok) {
+    // 409: another guide took one of these saves a moment ago. The offer is put back; asked again, that save is left out.
     console.error('could not list the guide’s sources', { item_id: guideId, status: listed.status });
     return await giveUp();
   }
@@ -122,11 +157,12 @@ async function uncombine(context: Context, guideId: string): Promise<Response> {
   // One statement removes the guide, so Undo tapped twice undoes once.
   const removed = await user.update(`items?id=eq.${guideId}&deleted_at=is.null`, { deleted_at: now }, true);
   if (removed.rows.length === 0) return json({ error: 'not found' }, 404);
+  const where = await user.select(`item_areas?select=area_id&item_id=eq.${guideId}`);
 
   const [shown, unlisted, reoffered, reminders] = await Promise.all([
     user.update(`items?id=${list(sources)}`, { hidden_in_areas: false }),
     server.remove(`item_relations?parent_item_id=eq.${guideId}&user_id=eq.${userId}`),
-    user.update(`item_relations?id=${list(offer)}`, { status: 'proposed' }),
+    offer.length > 0 ? user.update(`item_relations?id=${list(offer)}`, { status: 'proposed' }) : Promise.resolve({ ok: true, status: 200 }),
     // The reminder Scribe suggested for the guide goes with it. One the person made or accepted stays.
     user.update(`reminders?source_item_id=eq.${guideId}&status=eq.suggested&deleted_at=is.null`, { deleted_at: now }),
   ]);
@@ -135,7 +171,166 @@ async function uncombine(context: Context, guideId: string): Promise<Response> {
     console.error('could not undo the guide completely', { item_id: guideId, status: failed.status });
     return json({ error: 'try again' }, 500);
   }
+  // A photo saved as a page was never filed by itself (M13): it goes where the guide was.
+  await fileUnfiled(context, sources, where.rows.map((row) => String(row.area_id)));
   return json({ kind: 'combined', status: 'undone' });
+}
+
+// ------------------------------------------------------------------ combine without an offer (M13)
+
+/** The answer for a guide that is there: where it is filed and what triage said, as a capture's answer is shaped. */
+async function guideAnswer(context: Context, guideId: string, combined: 'combining' | 'added', duplicate: boolean): Promise<Response> {
+  const { user } = context;
+  const [guide, filed] = await Promise.all([user.select(`items?select=id,status,triage&id=eq.${guideId}&deleted_at=is.null`), user.select(`item_areas?select=area_id&item_id=eq.${guideId}`)]);
+  // Not visible to the caller: the id is someone else's save, or the guide was removed.
+  if (guide.rows.length === 0) return json({ error: 'conflict' }, 409);
+  return json({
+    id: guideId,
+    status: guide.rows[0].status === 'failed' ? 'failed' : 'queued',
+    area_ids: filed.rows.map((row) => String(row.area_id)),
+    triage: guide.rows[0].triage ?? null,
+    reminder: null,
+    combined,
+    guide_id: guideId,
+    ...(duplicate ? { duplicate: true } : {}),
+  });
+}
+
+export async function combineNow(context: Context, input: CaptureCombine, queue: QueueJob): Promise<Response> {
+  const { user } = context;
+  // A guide is made of saves, never of other guides.
+  if ((await guidesAmong(context, input.item_ids)).length > 0) return json({ error: 'guide_as_source' }, 409);
+  if (input.into !== undefined) {
+    const target = await user.select(`items?select=id&id=eq.${input.into}&deleted_at=is.null`);
+    if (target.rows.length === 0) return json({ error: 'not found' }, 404);
+    // Added to a guide, or to a page of one: what is added joins that guide.
+    const guideId = (await guideParts(context, input.into)) ? input.into : await guideFor(context, input.into);
+    if (guideId) return await addToGuide(context, guideId, input.item_ids, queue);
+  }
+  return await startGuide(context, input, queue, true);
+}
+
+/**
+ * A new guide, `input.id`, over the saves named (and the save they are added to, when there is one).
+ * `again`: whether it may start over once, when another request takes one of the saves meanwhile.
+ */
+async function startGuide(context: Context, input: CaptureCombine, queue: QueueJob, again: boolean): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const note = input.note?.trim() || null;
+  // Sent before (a retry after a dropped connection): answer from what is there.
+  const before = await user.select(`items?select=id&id=eq.${input.id}&deleted_at=is.null`);
+  if (before.rows.length > 0) return await guideAnswer(context, input.id, 'combining', true);
+
+  const wanted = [...(input.into ? [input.into] : []), ...input.item_ids];
+  const [found, taken] = await Promise.all([
+    user.select(`items?select=id,status,triage,captured_at&id=${list(wanted)}&deleted_at=is.null&status=neq.failed&order=captured_at.asc`),
+    insideGuide(context, wanted),
+  ]);
+  // A save that is gone, could not be read, or is already inside a guide is left out.
+  const rows = found.rows.filter((row) => !taken.has(String(row.id)));
+  const sources = rows.map((row) => String(row.id));
+  // The save that is added to has to be one of them: a new save over the rest alone is not what was asked for.
+  // (A page of a live guide never gets here: `combineNow` adds to its guide. This one's guide was removed.)
+  if (input.into && !sources.includes(input.into)) return json({ error: taken.has(input.into) ? 'inside_a_guide' : 'not_readable' }, 409);
+  /**
+   * Every photo named that does not become a page is a save of its own again, with the context
+   * they shared: one that could not be read, and the one left when the others never arrived.
+   * (`release` leaves alone a page of another guide, and a save that was never hidden.)
+   */
+  const releaseRest = (pages: readonly string[]) => release(context, input.item_ids.filter((id) => !pages.includes(id)), note, queue);
+  if (sources.length === 0) {
+    await releaseRest([]);
+    return json({ error: 'not found' }, 404);
+  }
+
+  if (sources.length < MIN_SOURCES) {
+    // Only one of them reached the server: it is a save of its own again, with the context they shared.
+    await releaseRest([]);
+    const only = rows[0];
+    const filed = await user.select(`item_areas?select=area_id&item_id=eq.${only.id}`);
+    return json({ id: only.id, status: 'queued', area_ids: filed.rows.map((row) => String(row.area_id)), triage: only.triage ?? null, reminder: null, combined: 'single', guide_id: null });
+  }
+
+  const guideId = input.id;
+  // What triage made of the first photo is kept on the guide: the card shows it, and the full read falls back on it.
+  const triage = rows.find((row) => row.triage)?.triage ?? null;
+  const guide = await user.insert('items', { id: guideId, user_id: userId, type: 'document', status: 'queued', view: 'article', captured_at: deps.now().toISOString(), ...(note ? { context_note: note } : {}), ...(triage ? { triage } : {}) }, { ignoreDuplicates: 'id', returning: true });
+  if (!guide.ok) {
+    console.error('could not start the guide', { item_id: guideId, status: guide.status });
+    return json({ error: 'try again' }, 503);
+  }
+  if (guide.rows.length === 0) {
+    // The id is taken. By this same request, sent twice at once: it is told to ask again, and then
+    // hears what the other one made. By an earlier send that was removed again, or someone else's save: refused.
+    const mine = await user.select(`items?select=id&id=eq.${guideId}&deleted_at=is.null`);
+    return mine.rows.length > 0 ? json({ error: 'try again' }, 503) : json({ error: 'conflict' }, 409);
+  }
+  /** Takes the guide away again. The saves stay as they are, to be combined when it is sent again. */
+  const takeAway = async () => {
+    await server.remove(`item_relations?parent_item_id=eq.${guideId}&user_id=eq.${userId}`);
+    // Removed outright, not marked deleted: the phone sends the same id again, and it must be free.
+    await Promise.all([user.remove(`item_areas?item_id=eq.${guideId}`), user.remove(`item_goals?item_id=eq.${guideId}`)]);
+    await server.remove(`items?id=eq.${guideId}&user_id=eq.${userId}`);
+  };
+  const giveUp = async () => {
+    await takeAway();
+    return json({ error: 'try again' }, 503);
+  };
+
+  const [{ areaIds, by }, goals] = await Promise.all([filing(context, sources), user.select(`item_goals?select=goal_id&item_id=${list(sources)}`)]);
+  const goalIds = [...new Set(goals.rows.map((row) => String(row.goal_id)))];
+  // The pages first, alone: they are what can be refused.
+  const listed = await server.insert('item_relations', pagesOf(userId, guideId, sources), { ignoreDuplicates: 'parent_item_id,child_item_id' });
+  if (!listed.ok) {
+    if (listed.status === 409 && again) {
+      // Another request took one of these saves a moment ago (one save, one guide). Start over without it.
+      await takeAway();
+      return await startGuide(context, input, queue, false);
+    }
+    console.error('could not list the guide’s sources', { item_id: guideId, status: listed.status });
+    return await giveUp();
+  }
+  const [filed, tagged] = await Promise.all([
+    areaIds.length > 0 ? user.insert('item_areas', areaIds.map((area_id) => ({ item_id: guideId, area_id, user_id: userId, assigned_by: by })), { ignoreDuplicates: 'item_id,area_id' }) : null,
+    goalIds.length > 0 ? user.insert('item_goals', goalIds.map((goal_id) => ({ item_id: guideId, goal_id, user_id: userId })), { ignoreDuplicates: 'item_id,goal_id' }) : null,
+  ]);
+  if (filed && !filed.ok) console.error('could not file the guide', { item_id: guideId, status: filed.status });
+  if (tagged && !tagged.ok) console.error('could not tag the guide', { item_id: guideId, status: tagged.status });
+
+  const jobId = deps.uuid();
+  if (!(await queue(jobId, 'combine', { item_id: guideId }, combineJob(jobId, guideId, userId)))) return await giveUp();
+  await releaseRest(sources);
+  return json({ id: guideId, status: 'queued', area_ids: filed && !filed.ok ? [] : areaIds, triage, reminder: null, combined: 'combining', guide_id: guideId });
+}
+
+/** The saves named join a guide that is already written, and it is written again with them. */
+async function addToGuide(context: Context, guideId: string, itemIds: readonly string[], queue: QueueJob): Promise<Response> {
+  const { user, server, userId, deps } = context;
+  const [found, taken] = await Promise.all([user.select(`items?select=id&id=${list(itemIds)}&deleted_at=is.null&status=neq.failed`), insideGuide(context, itemIds)]);
+  const added = found.rows.map((row) => String(row.id)).filter((id) => !taken.has(id) && id !== guideId);
+  if (added.length === 0) return json({ error: 'nothing_to_combine' }, 409);
+
+  // One statement marks the guide, so the same saves sent twice are added once. A guide still being written is not added to.
+  const claimed = await user.update(`items?id=eq.${guideId}&status=eq.ready&rewriting=is.false&deleted_at=is.null`, { rewriting: true }, true);
+  if (claimed.rows.length === 0) return json({ error: 'busy' }, 409);
+  const putBack = async () => {
+    await server.remove(`item_relations?parent_item_id=eq.${guideId}&child_item_id=${list(added)}&user_id=eq.${userId}`);
+    await user.update(`items?id=eq.${guideId}`, { rewriting: false });
+  };
+  const listed = await server.insert('item_relations', pagesOf(userId, guideId, added), { ignoreDuplicates: 'parent_item_id,child_item_id' });
+  if (!listed.ok) {
+    await putBack();
+    // Another guide took one of these saves a moment ago (one save, one guide): there is nothing to add.
+    if (listed.status === 409) return json({ error: 'nothing_to_combine' }, 409);
+    console.error('could not add to the guide', { item_id: guideId, status: listed.status });
+    return json({ error: 'try again' }, 503);
+  }
+  const jobId = deps.uuid();
+  if (!(await queue(jobId, 'combine', { item_id: guideId }, combineJob(jobId, guideId, userId)))) {
+    await putBack();
+    return json({ error: 'try again' }, 503);
+  }
+  return await guideAnswer(context, guideId, 'added', false);
 }
 
 // ------------------------------------------------------------------ link

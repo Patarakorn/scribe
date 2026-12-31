@@ -134,7 +134,8 @@ describe('the first cover', () => {
     const names: string[] = [];
     const result = await runPipeline(job, async () => t.deps, { step: (name, run) => (names.push(name), run()), wait: async () => {} });
     expect(result.status).toBe('ready');
-    expect(names.slice(-2)).toEqual(['cover', 'relate']);
+    // M13 adds the Area summary after them: it is a bonus too.
+    expect(names.slice(-3)).toEqual(['cover', 'relate', 'area-summary']);
     expect(t.fun().cover_status).toBe('ready');
 
     const broken = setup({ job_log: [{ id: JOB, user_id: USER, item_id: ITEM, stage: 'ingest', status: 'queued' }] });

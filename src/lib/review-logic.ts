@@ -1,7 +1,7 @@
 // The after-capture review card (PRD 6.2): what it says, which chips it shows, and what happens when it closes.
-import type { CaptureReminder, CaptureResponse } from '@scribe/shared/capture';
+import type { CaptureReminder, CaptureResponse, MovedResponse } from '@scribe/shared/capture';
 import { addDays } from '@scribe/shared/dates';
-import { typeLabel, type CaptureType } from '@scribe/shared/items';
+import { isLinkType, typeLabel, type CaptureType } from '@scribe/shared/items';
 import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 
 export const REVIEW_DISMISS_MS = 10_000;
@@ -16,6 +16,8 @@ export type ReviewState = {
   itemId: string;
   type: CaptureType | 'recording';
   thumbUri: string | null;
+  /** What the card calls the save in place of its kind: "3 photos as one" (M13). */
+  label?: string;
   phase: ReviewPhase;
   areaIds: string[];
   /** What Scribe chose, kept to learn from a change. */
@@ -30,11 +32,12 @@ export type ReviewState = {
   held: boolean;
 };
 
-export function startReview(input: { itemId: string; type: CaptureType | 'recording'; thumbUri: string | null; online: boolean }): ReviewState {
+export function startReview(input: { itemId: string; type: CaptureType | 'recording'; thumbUri: string | null; online: boolean; label?: string }): ReviewState {
   return {
     itemId: input.itemId,
     type: input.type,
     thumbUri: input.thumbUri,
+    ...(input.label ? { label: input.label } : {}),
     phase: input.online ? 'saving' : 'offline',
     areaIds: [],
     scribeAreaIds: [],
@@ -87,11 +90,12 @@ export function reviewTitle(state: ReviewState, areas: readonly AreaRef[]): stri
 }
 
 /**
- * Whether the card asks for context. What the person typed or said is its own context; a picture,
- * a link or a document is something Scribe reads, and a line about why it was saved steers that.
+ * Whether the card asks for context. Only a link's card does (M13): what the person typed or said
+ * is its own context, and a picture or a document was asked about in the compose sheet, before it
+ * was saved, so that Scribe files it with the note in hand.
  */
 export function asksContext(type: ReviewState['type']): boolean {
-  return type !== 'note' && type !== 'chat' && type !== 'recording';
+  return isLinkType(type);
 }
 
 /** The toast's second line once Scribe has finished with the save. */
@@ -109,7 +113,7 @@ export function savedToast(state: ReviewState, areas: readonly AreaRef[], ready 
 
 export function reviewSubtitle(state: ReviewState): string {
   if (state.phase === 'offline') return 'Will send when you’re back online';
-  return `${typeLabel(state.type)} · just now`;
+  return `${state.label ?? typeLabel(state.type)} · just now`;
 }
 
 export type ReviewChip =
@@ -164,6 +168,26 @@ export function addReminder(state: ReviewState): ReviewState {
 export function reminderEdited(state: ReviewState, reminder: CaptureReminder): ReviewState {
   if (!state.reminder || state.reminder.id !== reminder.id) return state;
   return { ...state, reminder, reminderAdded: true };
+}
+
+/**
+ * The save was moved while its card was up, and the server made its suggestion again for where
+ * it is now (M13). The card shows the new one, or none. One already added is the person's.
+ */
+export function suggestionMoved(state: ReviewState, moved: MovedResponse): ReviewState {
+  if (moved.id !== state.itemId || state.reminderAdded) return state;
+  if (moved.suggestion === 'replaced') return { ...state, reminder: moved.reminder };
+  if (moved.suggestion === 'dropped') return { ...state, reminder: null };
+  return state;
+}
+
+/**
+ * Add was pressed on a suggestion the server had already taken back, because the save was moved
+ * before it was read and the reminder did not fit where it went (M13). The card stops offering it.
+ */
+export function suggestionGone(state: ReviewState, reminderId: string): ReviewState {
+  if (state.reminder?.id !== reminderId) return state;
+  return { ...state, reminder: null, reminderAdded: false };
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

@@ -31,6 +31,26 @@ tags:
     id: source-camera
 - tapOn:
     id: shutter
+# The photo stops at the compose sheet (M13). Cancel throws it away: nothing is saved.
+- assertVisible:
+    id: compose-sheet
+- assertVisible:
+    id: compose-preview
+- tapOn:
+    id: compose-cancel
+- assertNotVisible:
+    id: compose-sheet
+- assertNotVisible:
+    id: review-card
+# Taken again and saved, with nothing written.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-camera
+- tapOn:
+    id: shutter
+- tapOn:
+    id: compose-save
 - extendedWaitUntil:
     visible:
       id: review-title

@@ -1,4 +1,5 @@
 // The real models (PRD 3.6). Model IDs come from packages/shared/src/models.ts and nowhere else.
+import { AREA_SUMMARY_JSON_SCHEMA, areaSummaryPrompt } from '@scribe/shared/area-summary';
 import { DECK_NOTES_JSON_SCHEMA } from '@scribe/shared/deck';
 import { COVER_PICK_INSTRUCTIONS, COVER_PICK_JSON_SCHEMA, COVER_SIZE, coverPickInput } from '@scribe/shared/covers';
 import { MODELS } from '@scribe/shared/models';
@@ -77,6 +78,14 @@ export function createOpenAiAi(apiKey: string, fetchImpl: typeof fetch = fetch):
       settled(async () => {
         const prompt = goalMatchPrompt(input);
         const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: prompt.content, schema: { name: 'goal_match', schema: GOAL_MATCH_JSON_SCHEMA }, effort: 'low', maxOutputTokens: 600 });
+        return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
+      }),
+
+    // One small call per Area a save landed in: a sentence or two, from the summary so far and the new save.
+    summarizeArea: (input) =>
+      settled(async () => {
+        const prompt = areaSummaryPrompt(input);
+        const answer = await respondJson(call, { model: MODELS.triage, instructions: prompt.instructions, content: [{ type: 'input_text', text: prompt.text }], schema: { name: 'area_summary', schema: AREA_SUMMARY_JSON_SCHEMA }, effort: 'none', maxOutputTokens: 200 });
         return { raw: answer.json, usage: { model: MODELS.triage, ...answer.usage } };
       }),
 

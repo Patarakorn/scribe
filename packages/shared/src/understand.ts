@@ -56,6 +56,8 @@ export const Article = z.object({
       path: z.string().nullable(),
       bucket: z.enum(['originals', 'derived']).nullable().default(null),
       item_id: z.string().nullable().default(null),
+      /** What the person wrote about this one source when they saved it (M13). */
+      note: z.string().nullable().default(null),
     }),
   ),
 });
@@ -515,7 +517,7 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     const area = areaForKey(key, context.areas);
     if (area && !areaIds.includes(area.id)) areaIds.push(area.id);
   }
-  let proposal = normalizeNewArea(raw.new_area);
+  let proposal = normalizeNewArea(raw.new_area, context.areas);
   if (proposal) {
     const twin = findSimilarArea(proposal.name, context.areas);
     if (twin) {

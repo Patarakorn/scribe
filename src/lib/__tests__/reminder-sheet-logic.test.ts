@@ -11,6 +11,8 @@ import {
   setTime,
   setTitle,
   sheetLabels,
+  acceptFailure,
+  acceptOutcome,
   suggestionSheet,
   suggestionWrite,
   timeChips,
@@ -204,5 +206,27 @@ describe('a suggestion opened before Add', () => {
   it('Add with nothing changed writes what Scribe suggested, as an open reminder', () => {
     const payload = toPayload(suggestionSheet(suggestion, []), null, TODAY);
     expect(suggestionWrite(payload)).toMatchObject({ title: 'Book the counter for Jan 4', due_date: '2026-12-27', due_time: '10:00', status: 'open' });
+  });
+});
+
+describe('Add on a suggestion that may have been taken back (M12 with M13)', () => {
+  // M13: a suggestion is made again or dropped when its save is moved or read with a new note,
+  // also while its card or its sheet is open. The write names the row, so no row means it is gone.
+  it('is added when the write changed the row', () => {
+    expect(acceptOutcome({ error: null, data: [{ id: 'r1' }] })).toBe('added');
+  });
+
+  it('is gone, not added, when no row was there to change', () => {
+    expect(acceptOutcome({ error: null, data: [] })).toBe('gone');
+    expect(acceptOutcome({ error: null, data: null })).toBe('gone');
+  });
+
+  it('is failed when the server refused or was not reached', () => {
+    expect(acceptOutcome({ error: { message: 'offline' }, data: null })).toBe('failed');
+  });
+
+  it('says which it was: one that is gone cannot be tried again', () => {
+    expect(acceptFailure(true)).toBe('That reminder no longer fits where this save is.');
+    expect(acceptFailure(false)).toBe('Couldn’t add the reminder. Try again.');
   });
 });

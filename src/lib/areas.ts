@@ -3,6 +3,7 @@ import { BUCKET_COVERS, COVER_LIMIT_MESSAGE, coverPath } from '@scribe/shared/co
 import * as Crypto from 'expo-crypto';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import { summaryPatch } from '@/lib/area-summary-logic';
 import { callCapture } from '@/lib/capture-api';
 import { readBytes } from '@/lib/files';
 import { fitWithin } from '@/lib/image-logic';
@@ -13,7 +14,7 @@ import { supabase } from '@/lib/supabase';
 
 // What the long-press menu on an Area does (PRD 6.3). Each change shows at once and goes back if it is refused.
 
-type Patch = Partial<Pick<AreaRow, 'name' | 'emoji' | 'cover_path' | 'cover_status' | 'cover_focus'>>;
+type Patch = Partial<Pick<AreaRow, 'name' | 'emoji' | 'cover_path' | 'cover_status' | 'cover_focus' | 'summary' | 'summary_edited'>>;
 
 /** Changes some fields of an Area as it is held on the phone, on top of whatever else has changed since. */
 function patchHeld(userId: string, area: AreaRow, patch: Patch) {
@@ -35,6 +36,15 @@ export async function renameArea(userId: string, area: AreaRow, name: string): P
   if (!clean || clean === area.name) return 'ok';
   const result = await patchArea(userId, area, { name: clean });
   return result.ok ? 'ok' : result.code === '23505' ? 'exists' : 'failed';
+}
+
+/**
+ * "What goes here" (M13): the line Scribe keeps about an Area and reads when it files a save.
+ * What the person writes is theirs from then on; an emptied field hands it back to Scribe.
+ */
+export async function setAreaSummary(userId: string, area: AreaRow, typed: string): Promise<boolean> {
+  const patch = summaryPatch(typed, area);
+  return patch ? (await patchArea(userId, area, patch)).ok : true;
 }
 
 export async function setAreaEmoji(userId: string, area: AreaRow, emoji: string): Promise<boolean> {

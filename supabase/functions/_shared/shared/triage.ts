@@ -4,7 +4,7 @@
 // it was not offered.
 import { z } from 'zod';
 
-import { findSimilarArea } from './areas.ts';
+import { findSimilarArea, isMediumAreaName } from './areas.ts';
 import { isDay, isTime } from './dates.ts';
 import { CAPTURE_TYPES } from './items.ts';
 
@@ -12,7 +12,8 @@ import { CAPTURE_TYPES } from './items.ts';
 export const AREA_CONFIDENT = 0.6;
 export const MAX_AUTO_AREAS = 2;
 
-export type AreaRef = { id: string; name: string; emoji: string };
+/** `summary` is what the Area holds (M13), shown to the model beside its name. */
+export type AreaRef = { id: string; name: string; emoji: string; summary?: string | null };
 
 export const SuggestedReminder = z.object({
   title: z.string().min(1).max(200),
@@ -79,10 +80,17 @@ export function normalizeReminder(raw: unknown): SuggestedReminder | null {
   return { title, due_date: isDay(raw.due_date) ? raw.due_date : null, due_time: isTime(raw.due_time) ? raw.due_time : null };
 }
 
-export function normalizeNewArea(raw: unknown): ProposedArea | null {
+/**
+ * The Area the model proposes, if it is one Scribe may make. `existing` is the Areas the person
+ * has: a proposal that names one of those is kept whatever it is called, because the caller turns
+ * it into a vote for that Area. Any other name that only says how the thing was saved
+ * ("Screenshots") is no name for an Area (M13).
+ */
+export function normalizeNewArea(raw: unknown, existing: readonly { name: string }[] = []): ProposedArea | null {
   if (!isRecord(raw)) return null;
   const name = text(raw.name, 60);
   if (!name) return null;
+  if (!findSimilarArea(name, existing) && isMediumAreaName(name)) return null;
   return { name, emoji: text(raw.emoji, 16) || '📁' };
 }
 
@@ -104,7 +112,7 @@ export function normalizeTriage(raw: unknown, areas: readonly AreaRef[]): Triage
     best.set(area.id, confidence);
   }
 
-  let proposal = normalizeNewArea(raw.new_area);
+  let proposal = normalizeNewArea(raw.new_area, areas);
   if (proposal) {
     // A proposal that nearly repeats an existing Area is a vote for that Area.
     const twin = findSimilarArea(proposal.name, areas);

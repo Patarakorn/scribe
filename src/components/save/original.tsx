@@ -152,6 +152,12 @@ function Pager({ pages, onOpen }: { pages: readonly Page[]; onOpen: (itemId: str
         </Text>
         {arrow(index + 1, 'chevRight', 'Next page', 'pager-next')}
       </View>
+      {/* What the person wrote under this photo when they saved it (M13). */}
+      {page.note ? (
+        <Text selectable accessibilityLiveRegion="polite" testID="pager-note" style={{ paddingHorizontal: 16, paddingBottom: 14, fontSize: 14.5, lineHeight: 20, textAlign: 'center', color: colors.t1 }}>
+          {page.note}
+        </Text>
+      ) : null}
     </View>
   );
 }

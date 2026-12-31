@@ -10,7 +10,9 @@ import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
 import { Press } from '@/components/press';
 import { Hairline, MenuRow, Picture } from '@/components/save/parts';
-import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, uploadCover } from '@/lib/areas';
+import { MENU_WIDTH, menuPlace } from '@/lib/area-menu-logic';
+import { AREA_SUMMARY_MAX } from '@/lib/area-summary-logic';
+import { chooseCover, deleteAreaAndRefile, regenerateCover, renameArea, setAreaEmoji, setAreaSummary, uploadCover } from '@/lib/areas';
 import { useFrame } from '@/lib/frame';
 import { haptic } from '@/lib/haptics';
 import { dismissKeyboard } from '@/lib/keyboard';
@@ -21,9 +23,6 @@ import { useAuth } from '@/providers/auth';
 import { useTheme } from '@/providers/theme';
 import { useToast } from '@/providers/toast';
 
-const WIDTH = 284;
-/** Room the panel needs below its top edge, with the cover choices showing. */
-const HEIGHT = 400;
 const MENU_EMOJI = ['⭐', '📚', '🌿', '🎧', '🍜', '📌'];
 const DELETE_TOAST_MS = 6500;
 
@@ -50,10 +49,12 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
   const window = useWindowDimensions();
   const { progress } = useReanimatedKeyboardAnimation();
   const [name, setName] = useState(area.name);
+  // Null until the person types in it: Scribe may rewrite the line while the menu is open, and that is not an edit.
+  const [summary, setSummary] = useState<string | null>(null);
+  // Closing reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
+  const typed = useRef<{ name: string; summary: string | null }>({ name: area.name, summary: null });
 
-  const left = Math.min(Math.max(anchor.x - 20, 12), window.width - WIDTH - 12);
-  const top = Math.min(Math.max(anchor.y + 70, frame.top(70)), Math.max(frame.top(70), window.height - HEIGHT));
-  const rise = frame.top(70) - top;
+  const { left, top, rise, close: closeStrip } = menuPlace(anchor, window, frame.top(70));
   const clear = useAnimatedStyle(() => ({ transform: [{ translateY: progress.get() * rise }] }));
 
   const emojiKeyboard = useRef<EmojiKeyboardRef>(null);
@@ -61,12 +62,19 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
   const emoji = [area.emoji, ...MENU_EMOJI.filter((choice) => choice !== area.emoji)].slice(0, 5);
   const covers = area.cover_alternates ?? [];
 
-  /** The name is kept as typed and saved when the menu closes. */
+  /** The name and "What goes here" are kept as typed and saved when the menu closes. */
   const close = () => {
     dismissKeyboard();
     onClose();
-    if (!userId || name.trim() === area.name) return;
-    void renameArea(userId, area, name).then((result) => {
+    if (!userId) return;
+    const { name: newName, summary: line } = typed.current;
+    if (line !== null) {
+      void setAreaSummary(userId, area, line).then((ok) => {
+        if (!ok) toast.show({ text: 'Couldn’t save what goes here. Try again.' });
+      });
+    }
+    if (newName.trim() === area.name) return;
+    void renameArea(userId, area, newName).then((result) => {
       if (result === 'exists') toast.show({ text: 'You already have an Area with that name.' });
       else if (result === 'failed') toast.show({ text: 'Couldn’t rename the Area. Try again.' });
     });
@@ -124,13 +132,22 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
         entering={reduceMotion ? undefined : FADE_IN}
         exiting={reduceMotion ? undefined : FADE_OUT}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.62)' }]}>
-        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={StyleSheet.absoluteFill} />
+        {/* A tap anywhere on the dimmed screen closes the menu. */}
+        <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
+        {/*
+          The control VoiceOver and the screen tests use: the strip beside the panel, whose middle is never
+          over the panel or under the keyboard (see menuPlace). The whole screen's middle is the panel itself.
+        */}
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close menu" testID="area-menu-close" style={{ position: 'absolute', ...closeStrip }} />
       </Animated.View>
-      <Animated.View entering={reduceMotion ? undefined : RISE} style={[{ position: 'absolute', left, top, width: WIDTH }, clear]}>
+      <Animated.View entering={reduceMotion ? undefined : RISE} style={[{ position: 'absolute', left, top, width: MENU_WIDTH }, clear]}>
         <Glass variant="dark" radius={24} testID="area-menu" style={{ paddingTop: 8, paddingHorizontal: 10, paddingBottom: 10 }}>
           <TextInput
             value={name}
-            onChangeText={setName}
+            onChangeText={(text) => {
+              typed.current.name = text;
+              setName(text);
+            }}
             onSubmitEditing={close}
             autoFocus={renaming}
             maxLength={AREA_NAME_MAX}
@@ -169,6 +186,30 @@ export function AreaMenu({ area, anchor, renaming = false, onClose }: AreaMenuPr
             </Press>
           </View>
           <EmojiKeyboard ref={emojiKeyboard} onPick={(choice) => userId && void setAreaEmoji(userId, area, choice)} />
+          <Hairline />
+          {/* What Scribe reads when it decides whether a save belongs here (M13). It keeps the line itself until the person writes one. */}
+          <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10, gap: 6 }}>
+            <Text style={{ fontSize: 13, color: colors.t3 }}>What goes here</Text>
+            <TextInput
+              value={summary ?? area.summary ?? ''}
+              onChangeText={(text) => {
+                typed.current.summary = text;
+                setSummary(text);
+              }}
+              multiline
+              scrollEnabled
+              maxLength={AREA_SUMMARY_MAX}
+              placeholder="Scribe fills this in as you save. Write your own to steer it."
+              placeholderTextColor={colors.t3}
+              selectionColor={colors.accent}
+              keyboardAppearance="dark"
+              textAlignVertical="top"
+              accessibilityLabel="What goes here"
+              accessibilityHint="Scribe reads this when it files a save."
+              testID="area-menu-summary"
+              style={{ minHeight: 64, maxHeight: 96, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.field, paddingHorizontal: 10, paddingTop: 9, paddingBottom: 9, fontSize: 14.5, lineHeight: 19, color: colors.t1 }}
+            />
+          </View>
           <Hairline />
           <MenuRow label="Regenerate cover" icon="refresh" onPress={regenerate} testID="area-menu-regenerate" />
           {covers.length > 0 ? (

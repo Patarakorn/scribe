@@ -38,7 +38,7 @@ import { useToast } from '@/providers/toast';
 import { clipboardHasLink } from '../../../modules/clipboard-link/src/ClipboardLink';
 
 const START_SCALE = 0.14;
-/** As many as iOS lets one pick comfortably in one go; each becomes its own save. */
+/** As many as iOS lets one pick comfortably in one go, and as many as one save can be made of. */
 const PICK_LIMIT = 20;
 
 function SourceTile({ source, onPress }: { source: Source; onPress: () => void }) {
@@ -72,7 +72,7 @@ const E2E_SHARED_LINK = 'https://www.tiktok.com/@hips.daily/video/73012345678901
 
 function TestStrip({ onClipboard }: { onClipboard: () => void }) {
   const { colors } = useTheme();
-  const { savePictures, saveDocument, closeSheet } = useCapture();
+  const { openCompose, closeSheet } = useCapture();
   const { session } = useAuth();
   const [offline, setOffline] = useState(isPretendingOffline());
   const button = (id: string, label: string, onPress: () => void) => (
@@ -82,17 +82,22 @@ function TestStrip({ onClipboard }: { onClipboard: () => void }) {
       </Text>
     </Press>
   );
-  const pictures = async (set: 'grocery' | 'six' | 'flyer') => {
+  const pictures = async (set: 'grocery' | 'six' | 'flyer' | 'pair') => {
     const files = await fixtureFiles(set);
-    savePictures(files.map((file) => ({ uri: file.uri, fileName: file.name, mimeType: file.name.endsWith('.jpg') ? 'image/jpeg' : 'image/png' })));
+    openCompose(files.map((file) => ({ uri: file.uri, fileName: file.name, mimeType: file.name.endsWith('.jpg') ? 'image/jpeg' : 'image/png' })));
+  };
+  const document = async (set: 'pdf' | 'slides') => {
+    const [file] = await fixtureFiles(set);
+    if (file) openCompose([{ uri: file.uri, fileName: file.name, type: 'document' }]);
   };
   return (
     <View style={{ flexDirection: 'row', marginTop: 10, marginBottom: -12 }}>
       {button('e2e-grocery', 'Test: list', () => void pictures('grocery'))}
       {button('e2e-six', 'Test: six', () => void pictures('six'))}
       {button('e2e-flyer', 'Test: flyer', () => void pictures('flyer'))}
-      {button('e2e-pdf', 'Test: PDF', () => void fixtureFiles('pdf').then(([file]) => file && saveDocument(file)))}
-      {button('e2e-slides', 'Test: slides', () => void fixtureFiles('slides').then(([file]) => file && saveDocument(file)))}
+      {button('e2e-pair', 'Test: two', () => void pictures('pair'))}
+      {button('e2e-pdf', 'Test: PDF', () => void document('pdf'))}
+      {button('e2e-slides', 'Test: slides', () => void document('slides'))}
       {button('e2e-clip', 'Test: link', onClipboard)}
       {button('e2e-share', 'Test: share', () => {
         // As the share card leaves a link it could not send: Scribe sends it when it next comes forward.
@@ -229,7 +234,7 @@ export function CaptureSheet() {
         quality: 1,
       });
       if (result.canceled || result.assets.length === 0) return;
-      capture.savePictures(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })));
+      capture.openCompose(result.assets.map((asset) => ({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.mimeType })));
     } catch {
       toast.show({ text: 'Couldn’t open Photos. Try again.' });
     }
@@ -239,7 +244,7 @@ export function CaptureSheet() {
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
       if (result.canceled || !result.assets[0]) return;
-      capture.saveDocument({ uri: result.assets[0].uri, name: result.assets[0].name });
+      capture.openCompose([{ uri: result.assets[0].uri, fileName: result.assets[0].name, type: 'document' }]);
     } catch {
       toast.show({ text: 'Couldn’t open Files. Try again.' });
     }

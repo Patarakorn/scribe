@@ -11,13 +11,40 @@ import { useToast } from '@/providers/toast';
 /** The field grows with what is written, up to about five lines, then scrolls. */
 const MAX_HEIGHT = 124;
 
-type Props = { note: string; onChange: (note: string) => void; onFocus?: () => void };
+type Props = {
+  note: string;
+  onChange: (note: string) => void;
+  onFocus?: () => void;
+  /** The compose sheet (M13) uses the same field with its own words, room and ids. */
+  placeholder?: string;
+  label?: string;
+  micLabel?: string;
+  hint?: string;
+  testID?: string;
+  minHeight?: number;
+  maxHeight?: number;
+  maxLength?: number;
+  autoFocus?: boolean;
+};
 
 /**
  * A line or a paragraph about why something was saved (M10): it wraps and grows, because context
  * is often a sentence or two, and the microphone writes into it for when saying it is quicker.
  */
-export function ContextField({ note, onChange, onFocus }: Props) {
+export function ContextField({
+  note,
+  onChange,
+  onFocus,
+  placeholder = 'Add context (optional)',
+  label = 'Add context',
+  micLabel = 'Dictate context',
+  hint = 'Why you saved it. Scribe reads it with the save.',
+  testID = 'review-context',
+  minHeight = 46,
+  maxHeight = MAX_HEIGHT,
+  maxLength,
+  autoFocus = false,
+}: Props) {
   const { colors } = useTheme();
   const toast = useToast();
   const [listening, setListening] = useState(false);
@@ -67,22 +94,25 @@ export function ContextField({ note, onChange, onFocus }: Props) {
         editable={!listening}
         multiline
         scrollEnabled
-        placeholder={listening ? 'Listening…' : 'Add context (optional)'}
+        autoFocus={autoFocus}
+        maxLength={maxLength}
+        textAlignVertical="top"
+        placeholder={listening ? 'Listening…' : placeholder}
         placeholderTextColor={colors.t3}
         selectionColor={colors.accent}
         keyboardAppearance="dark"
-        accessibilityLabel="Add context"
-        accessibilityHint="Why you saved it. Scribe reads it with the save."
-        testID="review-context"
-        style={{ flex: 1, minHeight: 46, maxHeight: MAX_HEIGHT, paddingLeft: layout.field.paddingX, paddingRight: canDictate ? 4 : layout.field.paddingX, paddingTop: 13, paddingBottom: 13, fontSize: 15.5, lineHeight: 20, color: colors.t1 }}
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        testID={testID}
+        style={{ flex: 1, minHeight, maxHeight, paddingLeft: layout.field.paddingX, paddingRight: canDictate ? 4 : layout.field.paddingX, paddingTop: 13, paddingBottom: 13, fontSize: 15.5, lineHeight: 20, color: colors.t1 }}
       />
       {canDictate ? (
         <Press
           onPress={() => void onMic()}
           accessibilityRole="button"
-          accessibilityLabel={listening ? 'Stop dictating' : 'Dictate context'}
+          accessibilityLabel={listening ? 'Stop dictating' : micLabel}
           accessibilityState={{ selected: listening }}
-          testID="review-context-mic"
+          testID={`${testID}-mic`}
           style={{ width: layout.minTouch, height: 46, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="mic" size={20} color={listening ? colors.accent : colors.t2} />
         </Press>

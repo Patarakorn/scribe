@@ -26,7 +26,7 @@ export const ENV: Record<string, string> = {
 
 type Row = Record<string, unknown>;
 // recording_segments is read by its owner and written by the server only, so it is not in this list.
-const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes', 'item_goals', 'memory_facts']);
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes', 'item_goals', 'memory_facts', 'reminder_areas']);
 // A person may answer a proposal (its status) and nothing else: rows are made and removed by the server.
 const USER_PATCH_ONLY: Record<string, string[]> = { item_relations: ['status'] };
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
@@ -41,6 +41,7 @@ const KEYS: Record<string, string[]> = {
   item_relations: ['parent_item_id', 'child_item_id'],
   memory_facts: ['id'],
   goals: ['id'],
+  reminder_areas: ['reminder_id', 'area_id'],
 };
 
 const area = (n: number, user: string, name: string, emoji: string): Row => ({
@@ -78,6 +79,7 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     items: [],
     item_areas: [],
     reminders: [],
+    reminder_areas: [],
     devices: [],
     job_log: [],
     usage_daily: [],
@@ -219,13 +221,19 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
       const ignore = (request.headers.get('prefer') ?? '').includes('resolution=ignore-duplicates');
       const keys = url.searchParams.get('on_conflict')?.split(',') ?? KEYS[name] ?? [];
       const inserted: Row[] = [];
+      // One save is a page of at most one guide (the unique index on in_guide). The whole request fails, as one statement does.
+      if (name === 'item_relations') {
+        const pages = rows.filter((row) => row.in_guide === true);
+        const twice = pages.some((row) => [...table, ...pages].some((other) => other !== row && other.in_guide === true && other.child_item_id === row.child_item_id && other.parent_item_id !== row.parent_item_id));
+        if (twice) return Response.json({ code: '23505', message: 'duplicate key value violates unique constraint "item_relations_one_guide_idx"' }, { status: 409 });
+      }
       for (const row of rows) {
         if (caller.role === 'user' && row.user_id !== caller.id) return Response.json({ message: 'row-level security' }, { status: 403 });
         const clash = keys.length > 0 && table.some((existing) => keys.every((key) => existing[key] === row[key]));
         if (clash && ignore) continue;
         if (clash) return Response.json({ message: 'duplicate key' }, { status: 409 });
         // The database stamps a new row; the stand-in does the same for the one table where it matters.
-        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, ...row } : { ...row };
+        const stored = name === 'items' ? { created_at: NOW.toISOString(), deleted_at: null, rewriting: false, hidden_in_areas: false, ...row } : { ...row };
         table.push(stored);
         inserted.push(stored);
       }

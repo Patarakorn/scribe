@@ -60,6 +60,30 @@ export function canStartRewrite(detail: SaveDetail, editing: { on: boolean }): b
 }
 
 /**
+ * What became of a context note sent to the server. `rewriting`: stored, and the save is being
+ * written again around it. `saved`: stored for a save that is still being read. `busy`: the save
+ * was already being written again, so nothing was stored. `failed`: not reached, or refused.
+ */
+export type ContextOutcome = 'rewriting' | 'saved' | 'busy' | 'failed';
+
+export function contextOutcome(sent: { ok: true; data: { status: 'rewriting' | 'saved' } } | { ok: false; status: number | null; code?: string }): ContextOutcome {
+  if (sent.ok) return sent.data.status === 'saved' ? 'saved' : 'rewriting';
+  return sent.status === 409 ? 'busy' : 'failed';
+}
+
+/** Whether the server has the note. Only then may the screen go on showing it. */
+export const contextKept = (outcome: ContextOutcome): boolean => outcome === 'rewriting' || outcome === 'saved';
+
+/** Under a Save that is off: why a note cannot be saved this moment. */
+export const NOTE_WAITS = 'Scribe is writing this save again. You can save your context when it’s done.';
+
+/** What the person is told when the note was not kept. Nothing when it was. */
+export function contextToast(outcome: ContextOutcome): string | null {
+  if (contextKept(outcome)) return null;
+  return outcome === 'busy' ? 'Scribe is writing this save again. Add your context when it’s done.' : 'Couldn’t save your context. Try again.';
+}
+
+/**
  * What is typed into a part. The words it is typed over (`was`, the part as it is on screen at
  * that moment) are remembered from the first key on and never replaced: they are how a draft is
  * known to belong to the words it sits on.

@@ -2,7 +2,6 @@
 // offers, what Share hands over, and when a headline is saved. Pure, so it is tested without a phone.
 import type { IconName } from '@/components/icon';
 import { canEdit } from '@/lib/edit-logic';
-import { asksContext } from '@/lib/review-logic';
 import { availableViews, openView, viewLabel, type SaveDetail, type SaveView } from '@/lib/save-logic';
 
 export const VIEW_ICONS: Record<SaveView, IconName> = { article: 'doc', list: 'list', thread: 'chat', event: 'calendar', media_only: 'photo', transcript: 'note', map: 'map', follow_along: 'steps', deck: 'slides' };
@@ -55,6 +54,14 @@ export type MenuEntry = { id: MenuId; label: string; icon: IconName; destructive
 
 type MenuRule = { id: MenuId; icon: IconName; destructive?: boolean; label: (detail: SaveDetail) => string; offered: (detail: SaveDetail, shown: SaveView) => boolean };
 
+/**
+ * What Scribe reads rather than what the person wrote: a picture, a link, a document. A line about
+ * why it was saved steers that read, so the menu offers one. This is not the review card's rule
+ * (`asksContext`, links only since M13): the card comes after a compose sheet that already asked,
+ * the opened save is where a note is added or changed later.
+ */
+export const takesContext = (type: SaveDetail['item']['type']) => type !== 'note' && type !== 'chat' && type !== 'recording';
+
 /** A save whose words can be changed now: read, and not being written again. */
 const settled = (detail: SaveDetail) => detail.item.status === 'ready' && !detail.item.rewriting;
 
@@ -65,7 +72,7 @@ const settled = (detail: SaveDetail) => detail.item.status === 'ready' && !detai
 export const MENU: readonly MenuRule[] = [
   { id: 'original', icon: 'out', label: () => 'Open original', offered: () => true },
   // A typed note, a chat and a recording are already the person's own words, so no note is asked for; one that is there can still be changed.
-  { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail) => settled(detail) && (asksContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
+  { id: 'context', icon: 'note', label: (detail) => (detail.item.context_note?.trim() ? 'Edit context' : 'Add context'), offered: (detail) => settled(detail) && (takesContext(detail.item.type) || Boolean(detail.item.context_note?.trim())) },
   { id: 'edit', icon: 'pencil', label: () => 'Edit', offered: (detail, shown) => canEdit(detail, shown) },
   { id: 'default', icon: 'tick', label: () => 'Make this the default', offered: (detail, shown) => makeDefault(detail, shown).write !== null },
   { id: 'rewrite', icon: 'refresh', label: () => 'Rewrite from the original', offered: (detail) => settled(detail) && detail.item.text_edited },

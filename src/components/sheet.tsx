@@ -41,6 +41,8 @@ type SheetProps = {
    * are dragged up and down themselves, and the sheet's own drag would take the finger from them.
    */
   still?: boolean;
+  /** What a tap on the dimmed layer does, when that is not to close: a sheet with words in it is not thrown away by a stray tap. */
+  onBackdropPress?: () => void;
 };
 
 /**
@@ -48,7 +50,7 @@ type SheetProps = {
  * anywhere on it closes it; a list inside it (`DismissScrollView`) hands over at its top.
  * The capture sheet has its own, because it grows from the + button instead.
  */
-export function Sheet({ open, onClose, children, dim = 0.5, style, testID, still = false }: SheetProps) {
+export function Sheet({ open, onClose, children, dim = 0.5, style, testID, still = false, onBackdropPress }: SheetProps) {
   const { reduceMotion } = useTheme();
   const { mounted, progress } = usePresence(open, { in: motion.rise.duration, out: motion.fade.duration, easingIn: RISE_EASING }, reduceMotion);
   const { height } = useReanimatedKeyboardAnimation();
@@ -70,7 +72,7 @@ export function Sheet({ open, onClose, children, dim = 0.5, style, testID, still
   if (!mounted) return null;
   return (
     <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
-      <Backdrop progress={progress} dim={dim} onPress={onClose} />
+      <Backdrop progress={progress} dim={dim} onPress={onBackdropPress ?? onClose} />
       <GestureDetector gesture={dismiss.gesture}>
         <Animated.View onLayout={(event) => tall.set(event.nativeEvent.layout.height)} style={[{ position: 'absolute', left: SHEET_INSET, right: SHEET_INSET, bottom: SHEET_INSET }, panel]}>
           <Glass variant="dark" radius={SHEET_RADIUS} testID={testID} style={style}>

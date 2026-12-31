@@ -86,9 +86,9 @@ describe('combine', () => {
     const article = guide.article as { source_line: string; pages: unknown[]; hero: { path: string } | null; blocks: { text?: string }[] };
     expect(article.source_line).toBe('From 3 sources, saved Nov 20 to Dec 3');
     expect(article.pages).toEqual([
-      { label: 'PDF: PM Interview Guide', path: null, bucket: null, item_id: DOC },
-      { label: 'Note: Class notes, week 9', path: null, bucket: null, item_id: NOTES },
-      { label: 'Photo: Handwritten page', path: `${USER}/${PAGE}/original.jpg`, bucket: 'originals', item_id: PAGE },
+      { label: 'PDF: PM Interview Guide', path: null, bucket: null, item_id: DOC, note: null },
+      { label: 'Note: Class notes, week 9', path: null, bucket: null, item_id: NOTES, note: null },
+      { label: 'Photo: Handwritten page', path: `${USER}/${PAGE}/original.jpg`, bucket: 'originals', item_id: PAGE, note: null },
     ]);
     // The guide opens with the first picture among its sources.
     expect(article.hero?.path).toBe(`${USER}/${PAGE}/original.jpg`);

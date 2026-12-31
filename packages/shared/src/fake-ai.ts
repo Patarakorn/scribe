@@ -98,7 +98,15 @@ function file(areas: readonly AreaRef[], target: Target) {
 
 const firstClause = (text: string) => text.trim().split(/[.:\n?!]/)[0].trim().slice(0, 80) || 'Note';
 
+/**
+ * The real model once answered a pile of screenshots with an Area called "App Screenshots" (M13).
+ * The stand-in makes the same mistake for a note about a "screenshot pile", and only for that, so
+ * the checks can see the server refuse an Area named after the medium.
+ */
+const MEDIUM_SLIP = /\bscreenshot pile\b/i;
+
 function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
+  if (MEDIUM_SLIP.test(text)) return { areas: [], new_area: { name: 'App Screenshots', emoji: '📸' }, reminder: null };
   if (HOSTING.test(text)) {
     const guess = keyOf(areas, 'Fun');
     return {
@@ -111,9 +119,65 @@ function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
   return { ...file(areas, topic?.area ?? FUN), reminder: null };
 }
 
-export type FakeTriageInput = { type: ItemType; text?: string | null; url?: string | null; width?: number | null; height?: number | null; areas: readonly AreaRef[]; today: string };
+// ------------------------------------------------------------------ a note about a save (M13)
+
+/** The one topic the stand-in knows from a note alone: the app the person is building. */
+const NOTE_TOPICS: { test: RegExp; area: Target }[] = [{ test: /\bfriction log\b|\bfor my app\b/i, area: { name: 'App Notes', emoji: '📱', confidence: 0.9 } }];
+const NOTE_CONFIDENCE = 0.9;
+const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Where the person's note says a save goes, when it says so: an Area it names, an Area whose
+ * summary it shares three words with, or the one topic above. Null for a note that is only about
+ * the save's content ("Ana is vegetarian"), which is every note the earlier milestones use.
+ */
+export function fakeNoteTarget(note: string | null | undefined, areas: readonly AreaRef[]): Target | null {
+  const text = note?.trim();
+  if (!text) return null;
+  const said = ` ${plain(text)} `;
+  const named = areas.find((area) => plain(area.name).length >= 3 && said.includes(` ${plain(area.name)} `));
+  if (named) return { name: named.name, emoji: named.emoji, confidence: NOTE_CONFIDENCE };
+  const words = fakeKeywords(text);
+  const described = areas.find((area) => area.summary && fakeKeywords(`${area.name} ${area.summary}`).filter((word) => words.includes(word)).length >= 3);
+  if (described) return { name: described.name, emoji: described.emoji, confidence: NOTE_CONFIDENCE };
+  return NOTE_TOPICS.find((entry) => entry.test.test(text))?.area ?? null;
+}
+
+/** The name of the Area an answer points at: its first Area, or the one it proposes. */
+function answerArea(answer: { areas?: readonly unknown[]; new_area?: unknown }, areas: readonly AreaRef[]): string | null {
+  const first = answer.areas?.[0];
+  const key = typeof first === 'string' ? first : (first as { key?: string } | undefined)?.key;
+  const index = key ? Number(key.slice(1)) - 1 : -1;
+  return areas[index]?.name ?? (answer.new_area as { name?: string } | null | undefined)?.name ?? null;
+}
+const sameName = (a: string | null, b: string) => a !== null && a.toLowerCase() === b.toLowerCase();
+
+export type FakeTriageInput = {
+  type: ItemType;
+  text?: string | null;
+  url?: string | null;
+  width?: number | null;
+  height?: number | null;
+  areas: readonly AreaRef[];
+  today: string;
+  /** What the person wrote about the save. It can say where the save goes (see fakeNoteTarget). */
+  note?: string | null;
+  /** The names of the Areas the person put the save in: a reminder is kept only if the save belongs there. */
+  filed?: readonly string[];
+};
 
 export function fakeTriageRaw(input: FakeTriageInput): unknown {
+  const base = triageAnswer(input) as { kind: unknown; areas: unknown[]; new_area: unknown; reminder: unknown };
+  const own = answerArea(base, input.areas);
+  // The person said where it is: a reminder that fits another kind of save is not suggested.
+  if (input.filed) return input.filed.some((name) => sameName(own, name)) ? base : { ...base, reminder: null };
+  const target = fakeNoteTarget(input.note, input.areas);
+  // A note that says the save is something else than it looks: filed by the note, and what the picture alone would suggest is dropped.
+  if (target && !sameName(own, target.name)) return { kind: base.kind, ...file(input.areas, target), reminder: null };
+  return base;
+}
+
+function triageAnswer(input: FakeTriageInput): unknown {
   const link = input.url ? parseLink(input.url) : null;
   const pair = link ? fakeLinkAreas(link.url, link.platform) : undefined;
   if (link && pair) {
@@ -179,6 +243,8 @@ export type FakeUnderstandInput = {
   combined?: number;
   /** A PDF whose pages are slides: how many. */
   deckPages?: number | null;
+  /** The names of the Areas the person moved the save to: a reminder is kept only if the save belongs there. */
+  filed?: readonly string[];
   /** The places the person already has, in the order the model is shown them (p1, p2). */
   places?: readonly Pick<KnownPlace, 'name' | 'neighborhood' | 'city'>[];
 };
@@ -187,14 +253,29 @@ const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: nu
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = withPlaces(withGoals(understandAnswer(input) as Answer, input), input);
+  const answer = byNote(withPlaces(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input), input);
   if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
   const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
   return { ...answer, blocks: [...(note ? [block('p', `With your note in mind: ${note}`)] : []), ...answer.blocks, ...chats] };
 }
 
-type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown; places?: unknown[] };
+type Answer = { blocks: unknown[]; view: string; title: string; goals: string[]; reminder: unknown; areas?: string[]; new_area?: unknown; places?: unknown[] };
+
+/** The person moved the save: what the save alone would suggest is kept only if it belongs where they put it, as in triage. */
+function whereFiled(answer: Answer, input: FakeUnderstandInput): Answer {
+  if (!input.filed?.length || !answer.reminder) return answer;
+  const own = answerArea(answer, input.areas);
+  return input.filed.some((name) => sameName(own, name)) ? answer : { ...answer, reminder: null };
+}
+
+/** A note that says where the save goes (M13) wins over what the save looks like, as in triage. */
+function byNote(answer: Answer, input: FakeUnderstandInput): Answer {
+  const target = fakeNoteTarget(input.contextNote, input.areas);
+  if (!target || sameName(answerArea(answer, input.areas), target.name)) return answer;
+  const key = keyOf(input.areas, target.name);
+  return { ...answer, areas: key ? [key] : [], new_area: key ? null : { name: target.name, emoji: target.emoji }, reminder: null };
+}
 
 /**
  * Places, as the real model answers them (M11): the restaurant is read wherever its name is, every
@@ -246,7 +327,8 @@ function combinedAnswer(input: FakeUnderstandInput): unknown {
     ...empty,
     areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key),
     new_area: answer.areas.some((entry) => entry.confidence >= 0.6) ? null : answer.new_area,
-    title: pm ? 'Your PM interview guide, in one place' : `${firstClause(paragraphs[0] ?? 'Notes')}, in one place`,
+    // (Named after what the first source says, not after the note the person wrote beside it.)
+    title: pm ? 'Your PM interview guide, in one place' : `${firstClause(paragraphs.find((part) => !part.startsWith('The person’s note on this one:')) ?? paragraphs[0] ?? 'Notes')}, in one place`,
     dek: `${input.combined} saves about the same thing, merged.`,
     kicker: 'Guide',
     view: 'article',
@@ -602,6 +684,16 @@ function recordingAnswer(input: FakeUnderstandInput): unknown {
 }
 
 /** What to paint for an Area: fixed words, so a local cover needs no model. */
+/** The rolling summary of an Area (M13): the titles it holds, the newest last. One the stand-in did not write is kept as it is. */
+export function fakeAreaSummaryRaw(input: { summary: string | null; title: string }): unknown {
+  const HEAD = 'Holds: ';
+  const title = input.title.replace(/[;\s]+/g, ' ').trim().slice(0, 60);
+  if (input.summary && !input.summary.startsWith(HEAD)) return { summary: input.summary };
+  const held = input.summary ? input.summary.slice(HEAD.length).split('; ').filter(Boolean) : [];
+  const titles = held.includes(title) || !title ? held : [...held, title].slice(-4);
+  return { summary: `${HEAD}${titles.join('; ')}` };
+}
+
 export function fakeCoverPick(area: { name: string; emoji: string; titles: readonly string[] }): unknown {
   return { subject: `A still life for ${area.name}${area.titles[0] ? `: ${area.titles[0]}` : ''}`, style: 'painting', focus: 'center' };
 }

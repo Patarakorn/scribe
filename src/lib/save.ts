@@ -6,8 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { callCapture } from '@/lib/capture-api';
-import { headlineBack, withEdits, wordsBack } from '@/lib/edit-logic';
-import { changeLibrary, fileItem, readLibrary, refetchLibrary, removeSaves, saveKey } from '@/lib/library';
+import { contextKept, headlineBack, withEdits, wordsBack, type ContextOutcome } from '@/lib/edit-logic';
+import { changeLibrary, fileItem, onMoved, readLibrary, refetchLibrary, removeSaves, saveContext, saveKey } from '@/lib/library';
 import { itemAreaIds, putItem, removeItems, setItemAreas } from '@/lib/library-logic';
 import type { MapPlace } from '@/lib/map-logic';
 import { deleteAudioFiles } from '@/lib/profile';
@@ -207,17 +207,25 @@ export async function saveHeadline(userId: string, itemId: string, title: string
 
 /**
  * Saves a changed context note and has the article written again around it. The save shows
- * "Rewriting…" until the new article lands, which the live feed reports.
+ * "Rewriting…" until the new article lands, which the live feed reports. The note goes the one way
+ * every note does (`saveContext`); what is added here is the opened save showing it at once.
+ * A save that is already being written again takes no note: nothing is sent, or the server says
+ * so, and the answer is `busy`, never a note shown as saved.
  */
-export async function rewriteContext(itemId: string, note: string): Promise<boolean> {
+export async function rewriteContext(itemId: string, note: string): Promise<ContextOutcome> {
   const clean = note.trim();
-  return attempt(itemId, withItem({ context_note: clean || null, rewriting: true }), async () => {
-    const sent = await callCapture<RewriteResponse>({ action: 'rewrite', id: itemId, note: clean });
-    if (!sent.ok) return false;
+  // The screen does not offer the change then (`canStartRewrite`); this is for a tap that got in first.
+  if (read(itemId)?.item.rewriting) return 'busy';
+  let outcome: ContextOutcome = 'failed';
+  await attempt(itemId, withItem({ context_note: clean || null, rewriting: true }), async () => {
+    outcome = await saveContext(itemId, clean);
     // A save that is still being read takes the note with it; nothing is written twice.
-    if (sent.data.status === 'saved') change(itemId, withItem({ rewriting: false }));
-    return true;
+    if (outcome === 'saved') change(itemId, withItem({ rewriting: false }));
+    return contextKept(outcome);
   });
+  // Being written again, which this phone had not heard yet: read the save, so the screen shows that and the note it has.
+  if ((outcome as ContextOutcome) === 'busy') void queryClient.invalidateQueries({ queryKey: saveKey(itemId) });
+  return outcome;
 }
 
 /**
@@ -305,6 +313,12 @@ export async function setSaveAreas(userId: string, itemId: string, areaIds: read
   await supabase.from('corrections').insert({ item_id: itemId, kind: 'area', before: { areas: names(before) }, after: { areas: names(areaIds) } });
   return true;
 }
+
+// A moved save's suggested reminder is made again or dropped by the server (M13). A page that has the
+// save open reads it again, so it never offers a suggestion that is no longer there.
+onMoved((moved) => {
+  if (moved.suggestion === 'replaced' || moved.suggestion === 'dropped') void queryClient.invalidateQueries({ queryKey: saveKey(moved.id) });
+});
 
 // ---------------------------------------------------------------- delete
 

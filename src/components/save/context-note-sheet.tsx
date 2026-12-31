@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/primary-button';
+import { NOTE_WAITS } from '@/lib/edit-logic';
 import { Sheet, SheetButton, SheetTitle } from '@/components/sheet';
 import { useTheme } from '@/providers/theme';
 
@@ -10,15 +11,18 @@ type ContextNoteSheetProps = {
   open: boolean;
   /** The save's note as it is now; empty when it has none. */
   note: string;
+  /** False while the save is being written again (or its words are being edited): a note sent now would not be stored, so Save is off. */
+  canSave: boolean;
   /** Called with the new note, trimmed, only when it differs from the one there is. */
   onSave: (note: string) => void;
   onClose: () => void;
 };
 
-function NoteForm({ note, onSave, onClose }: Omit<ContextNoteSheetProps, 'open'>) {
+function NoteForm({ note, canSave, onSave, onClose }: Omit<ContextNoteSheetProps, 'open'>) {
   const { colors } = useTheme();
   const [draft, setDraft] = useState(note);
   const save = () => {
+    if (!canSave) return;
     const next = draft.trim();
     onClose();
     if (next !== note.trim()) onSave(next);
@@ -43,8 +47,13 @@ function NoteForm({ note, onSave, onClose }: Omit<ContextNoteSheetProps, 'open'>
       />
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
         <SheetButton label="Cancel" width={110} onPress={onClose} testID="context-note-cancel" />
-        <PrimaryButton label="Save" onPress={save} style={{ flex: 1 }} testID="context-note-save" />
+        <PrimaryButton label="Save" onPress={save} dimmed={!canSave} style={{ flex: 1 }} testID="context-note-save" />
       </View>
+      {canSave ? null : (
+        <Text accessibilityLiveRegion="polite" testID="context-note-busy" style={{ fontSize: 13.5, lineHeight: 18, color: colors.t2, textAlign: 'center', marginTop: 10 }}>
+          {NOTE_WAITS}
+        </Text>
+      )}
     </>
   );
 }
@@ -53,11 +62,11 @@ function NoteForm({ note, onSave, onClose }: Omit<ContextNoteSheetProps, 'open'>
  * "Add context" and "Edit context" from the "…" menu (M12): the note under "Your context", for a
  * save in any view, whether it has one yet or not. The article shows the same note as a card.
  */
-export function ContextNoteSheet({ open, note, onSave, onClose }: ContextNoteSheetProps) {
+export function ContextNoteSheet({ open, note, canSave, onSave, onClose }: ContextNoteSheetProps) {
   return (
     <Sheet open={open} onClose={onClose} testID="context-note-sheet" style={{ paddingTop: 22, paddingHorizontal: 16, paddingBottom: 18 }}>
       {/* The sheet unmounts what it holds once it has closed, so the form starts from the note as it is each time. */}
-      <NoteForm note={note} onSave={onSave} onClose={onClose} />
+      <NoteForm note={note} canSave={canSave} onSave={onSave} onClose={onClose} />
     </Sheet>
   );
 }

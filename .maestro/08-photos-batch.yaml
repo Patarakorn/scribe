@@ -10,6 +10,12 @@ tags:
     id: capture-button
 - tapOn:
     id: e2e-six
+# The compose sheet comes first (M13). Saved without a shared context, each picture is its own save.
+- assertVisible:
+    id: compose-sheet
+- assertVisible: '6 screenshots'
+- tapOn:
+    id: compose-save
 - extendedWaitUntil:
     visible: 'Saved 6 screenshots'
     timeout: 10000
