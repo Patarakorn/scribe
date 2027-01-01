@@ -2444,6 +2444,78 @@ As `walk`, on the Debug build against the local stack:
 
 After pull request 27 was merged, in the order of `docs/verify/m17.md`: the workers with SAM (`scribe-workers`, no new AWS resource; the `aws login` session still worked), then `supabase functions deploy capture --yes` and `chat --yes`. No migration. **The M17 acceptance on hosted passed three times in a row** (V2): the card's Send with a new Area, Cancel with the reminder it suggested, the refusals, and with Thai chosen an English note's title, summary and reminder in Thai and Ask answering in Thai. In run 2 the real model filed the note into an Area the account already had, so there was no new Area name to check; runs 1 and 3 had one, in Thai. Not done, because it is Perce's: a build of the app, without which the new card is not on a phone (V1).
 
+## M18 Perce's feedback, round 2
+
+Perce's notes from using Scribe, settled in four rounds of questions on 1 Jan 2027 (plan: Claude's plan file, not in the repository). The tests and what counts as done were written first, in the contract commit. Four workers then built the parts side by side, each in its own worktree, and were merged here. What remains for the hosted project, a phone and Perce is in `docs/verify/m18.md`.
+
+### What the hosted data said (read-only, 1 Jan 2027)
+
+Of the 17 reminders Scribe had suggested on Perce's account, 15 were dismissed and 2 added (both the same booking). 15 had no day and none had a time. The bad ones came from:
+- bait reels ("comment a word");
+- how-to reels turned into to-dos;
+- recordings of app feedback turned into tasks;
+- screenshots of Scribe itself, which suggested the same reminder three times.
+
+A spoken "remind me to go to the gym every day except Sunday" became a suggestion with no day and no repeat, because a suggestion had no way to carry one. No names or contents from the account went into the repository: the 15 cases in `fixtures/m18/reminder-cases.json` are invented to follow the same patterns.
+
+### What it set out to do, and where each stands
+
+- **Ask edits a save.** From "Ask about this", or a save Ask found, Ask can change anything in the write-up (title, summary, body: reword, add, remove, reorder) through `get_writeup` and `edit_save`. Transcripts and the original text are never touched. The before-state goes into `item_revisions` first, then the save is changed and marked edited, then a reindex job is queued; if the job cannot be queued, everything is rolled back. Ask shows an **Edited** card with Open and Undo. Undo (`revision_undo` in capture) restores the old words only while the save still says what the edit wrote. It claims the revision first, so two taps undo once. A second Undo answers "undone" and changes nothing.
+- **The Reminder tile** takes AI chat's place. It starts listening with the phone's own dictation, and the same field takes typing. After a short pause, or Set reminder, the words go to `reminder_spoken`, which counts against the day's captures. The small model reads them and every reminder found is made at once as an open `spoken` reminder (up to five from one sentence); nothing is saved to the library. When no day or time is said, it takes the next sensible time: two hours on, on the hour, before 17:00; otherwise 09:00 the next day. The card lists each reminder as its row reads, with Edit (the reminder sheet) and Undo (all of them, back to the words). `scribe://capture?mode=reminder` opens the step directly.
+- **AI chats without the tile.** Paste link takes ChatGPT, Claude and Gemini share links. A conversation pasted into Note ("You said: … / ChatGPT said: …", User/Assistant, Human/Claude) is saved as an AI chat (`looksLikeChatTranscript`).
+- **Fewer, sharper suggestions.** Triage and the full read answer with the shared `ReminderDraft`, so a suggestion can carry a repeat, and it always gets a day and a time (`draftToRow`, in the person's time zone). The person's open and suggested reminders (the newest 30) go into the prompt, and a suggestion that repeats one is also dropped on the server (`isDuplicateReminder`). `REMINDER_RULES` now asks for a concrete action tied to a date, event, person or place. It rules out:
+  - tips and how-tos;
+  - bait ("comment WORD");
+  - app feedback, bug reports and friction logs;
+  - screenshots of Scribe;
+  - wish lists and routines;
+  - duplicates.
+- **Capture tiles** have no hint lines.
+- **Back Tap** opens a voice note (`scribe://capture?mode=voice`). `docs/back-tap.md` says so, and Profile › Shortcuts › Back Tap shortcut has the four steps, with Copy link for the voice and reminder links. Nothing native changed.
+- **Timing controls** stay as they were: weekday repeats were already in the reminder sheet (Perce: no change needed).
+
+### Decisions taken without Perce
+
+- **Messages on the Reminder step are drawn in the sheet, not as toasts**, because the sheet sits in front of the toasts. "Couldn't find a reminder in that", the day's limit and a failure keep the words in the field to fix.
+- **A pause of two seconds counts as done talking** (fifteen in the test build, so a flow that types can tap the field first, even after an optional tap on iOS's "Open" question). Tapping the field or the mic only pauses listening and keeps what was heard.
+- **"Undone" is read from the revision row**, so the Edited card still says it after a reload. Undo after a later change is refused with "This save changed since".
+- **Timestamped notes keep their marks.** An edit that moves the body keeps the marks with their notes (`writeup-edit.ts`).
+- **One queue helper** (`_shared/queue.ts`) for `capture` and `chat`. It reads the same `SCRIBE_QUEUE_MODE` or the four `SCRIBE_AWS_*` / `SCRIBE_SQS_QUEUE_URL` secrets, which are set for the whole hosted project, so `chat` needs no new secret.
+- **A note added to a save stays a note**, even if it reads like a conversation.
+- **The stand-in model** answers only the phrases the flows and the acceptance use. It makes no spoken reminder from a remark ("the weather is nice today"), and with the reminder list in the prompt it drops a grocery reminder the account already has.
+
+### Found by the checks
+
+- **Flows 09 and 45** add "Buy groceries" on `owner`. With duplicates dropped, a later grocery capture in the same run rightly got no suggestion, and flows 45, 113 and 115 waited for one. Both flows now complete the reminder they add (`.maestro/common/complete-groceries.yaml`).
+- **The M18 acceptance, first local runs.** Section 2's recurring gym case was dropped as a duplicate of the gym reminder section 1 had just made. That is correct, so section 1 now deletes its reminders first. Ask's first request ("make the summary one sentence") made no edit because a note has no summary under the stand-in; it now adds a section. A second Undo answers "undone" by design, and the check was wrong.
+- **Typed routes.** `/profile/back-tap` did not type-check until Metro had run once and written `.expo/types/router.d.ts` again.
+- **Worktrees in the index.** The first merge picked up the workers' worktrees as nested repositories. They were taken out, and `.claude/worktrees/` is ignored.
+- **The full suite, once** (`--lanes 3`, 55 min; slower than usual because the walkthrough used the same local stack): 130 of 138 passed. Four of the failures were in M18's own flows:
+  - **160** expected the old summary to be gone from the save. The demo seed also writes a save's summary as its body paragraph, and an edit of the summary rightly leaves the body alone. The flow now looks for the short summary, present after the edit and gone after Undo.
+  - **150** looked for the links' text, but each link row is one element for VoiceOver ("Copy link, Voice note"). It now checks the rows; the links are checked by the unit test.
+  - **156** tapped Save with the keyboard up, which only closed the keyboard. It now presses Return first, as the other reminder flows do.
+  - **157** opens the step by its link. The optional tap on iOS's "Open" question waits several seconds when the question does not come, and by then the test build had already sent what it "heard". The test build now waits 15 s of quiet instead of 6 s (`silenceFor`, with a unit test), and flow 155 waits up to 30 s for the card.
+- **Flow 48** (notifications) failed every time. Its fast scroll to "See how they look" glided on to the end of Profile, which the Shortcuts section makes longer (M17 already noted this page jumping), and left the switches above the screen. It now scrolls at the speed the other flows use.
+- **Flows 20, 57 and 106** each failed once in the long run and passed on the rerun.
+- After the fixes, the eight failed flows were rerun (with 48 run again alone after its change), then 155–157 and the smoke set: all passed.
+
+### Walked by hand on the simulator (1 Jan 2027)
+
+As `walk`, on the Debug build against the local stack. Dictation does not start on the simulator, so the keyboard came up, as it does on a phone without dictation.
+- **Capture sheet:** eight tiles with no hint lines; Reminder has the bell.
+- **Reminder tile:** "buy milk" gave today at 5:00 PM. The gym sentence gave tomorrow at 7:00 AM, weekly Monday to Saturday. "call mom Sunday at 6 and pay rent on the 1st" gave two reminders, Sun Jan 3 at 6:00 PM and Mon Feb 1 at 9:00 AM. Edit opened the reminder sheet with the heard day and time chosen. Undo removed both, put the words back and said "2 reminders removed". `scribe://capture?mode=reminder` opened the step.
+- **Note:** a pasted "You said: … / ChatGPT said: …" was saved as "Chat", with the 💬 emoji.
+- **Ask edit:** "Add a section on what to check next time" on a note showed the Edited card. Open showed the new section, and Undo turned the card to "Undone".
+- **Profile:** Back Tap shortcut showed the steps and the two links. Copy link put `scribe://capture?mode=voice` on the clipboard and showed "Link copied".
+- **Lost taps.** Twice a tap sent straight after a screen or keyboard change did nothing: once on Set reminder and once on the Edited card's Undo. Both worked on the next tap. Four more tries at Set reminder with the keyboard up each worked on the first tap, so this looks like the simulator tool sending the tap before the layout settled, not the app. It is worth a look on a phone (V1).
+- Typing into the Debug build when no field has focus sends the dev client's shortcut keys ("m" opens its menu, "r" reloads). This happens only in the development client, not in the app.
+
+### Known limits
+
+- The Reminder tile's dictation, and Back Tap itself, need a phone (V1, V5).
+- How good the suggestions are is a judgement for the real model on hosted (V2) and for Perce over a few days (V4).
+- `acceptance-m1.mjs` on hosted and `acceptance-m13 --local` add a grocery capture to an account that may already have that reminder. They may now see no suggestion where they used to see one; that would be the duplicate rule working, not a fault.
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.

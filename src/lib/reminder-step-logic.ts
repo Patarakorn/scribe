@@ -28,10 +28,11 @@ export const E2E_REMINDER_PHRASE = 'gym every day except Sunday at 7am';
 
 /**
  * How long a pause counts as having stopped talking. A test build waits longer, so a flow that
- * types instead can tap the field before what it "heard" is sent.
+ * types instead can tap the field before what it "heard" is sent, even after an optional tap on
+ * iOS's "Open in Scribe?" that waits several seconds when the question does not come.
  */
 export function silenceFor(testBuild: boolean): number {
-  return testBuild ? 6000 : 2000;
+  return testBuild ? 15000 : 2000;
 }
 
 export function canSet(text: string): boolean {

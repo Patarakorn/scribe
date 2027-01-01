@@ -59,7 +59,9 @@ describe('when listening ends', () => {
 
   it('waits a little longer in the screen tests, so a flow can start typing first', () => {
     expect(silenceFor(false)).toBe(2000);
-    expect(silenceFor(true)).toBeGreaterThan(silenceFor(false));
+    // Long enough for a flow's optional tap on iOS's "Open in Scribe?" (several seconds when it
+    // does not come) and the taps after it, before what the test build "heard" is sent.
+    expect(silenceFor(true)).toBeGreaterThanOrEqual(15000);
     expect(E2E_REMINDER_PHRASE).toBe('gym every day except Sunday at 7am');
   });
 });

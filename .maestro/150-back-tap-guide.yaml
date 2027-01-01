@@ -30,8 +30,10 @@ tags:
       id: back-tap-copy-reminder
     direction: DOWN
     centerElement: true
-- assertVisible: 'scribe://capture\?mode=voice'
-- assertVisible: 'scribe://capture\?mode=reminder'
+# Each link row is one element for VoiceOver ("Copy link, Voice note"), so the link drawn in it is
+# not there to read; the links themselves are checked by back-tap-guide.test.ts.
+- assertVisible: 'Copy link, Voice note'
+- assertVisible: 'Copy link, Reminder'
 - assertVisible: '.*Settings › Action Button › Shortcut.*'
 
 # Copy link puts the voice note link on the clipboard and says so.

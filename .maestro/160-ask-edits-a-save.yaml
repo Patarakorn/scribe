@@ -46,8 +46,9 @@ tags:
     id: edit-open
 - assertVisible:
     id: article-view
+# The body keeps its paragraph (the demo seed writes the old summary there too, and an edit of the
+# summary leaves the body be), so the short summary is what is looked for, here and after Undo.
 - assertVisible: 'A mild base and a spicy one.'
-- assertNotVisible: 'A mild base and a spicy one, from the same stock.'
 - tapOn:
     id: save-back
 - assertVisible:
@@ -65,5 +66,6 @@ tags:
 - tapOn:
     id: edit-open
 - extendedWaitUntil:
-    visible: 'A mild base and a spicy one, from the same stock.'
+    notVisible: 'A mild base and a spicy one.'
     timeout: 10000
+- assertVisible: 'A mild base and a spicy one, from the same stock.'

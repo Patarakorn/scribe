@@ -41,6 +41,8 @@ tags:
     id: reminder-title
 - eraseText: 30
 - inputText: 'Call mom and dad'
+# Return closes the keyboard first, as the other reminder flows do; a tap with it up only closes it.
+- pressKey: Enter
 - tapOn:
     id: reminder-save
 - assertNotVisible:
