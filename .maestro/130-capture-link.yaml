@@ -20,7 +20,8 @@ tags:
 - assertVisible:
     id: capture-sheet
 - assertVisible: 'Reminder'
-- assertNotVisible: 'AI chat'
+- assertNotVisible:
+    id: source-chat
 - assertNotVisible: 'Write a note'
 # A second link while the sheet is on its sources changes nothing.
 - openLink: 'scribe://capture'

@@ -18,7 +18,8 @@ tags:
 - assertVisible: 'Record'
 - assertVisible: 'Reminder'
 # M18: the AI chat tile gave its place to Reminder, and the tiles carry no line under their names.
-- assertNotVisible: 'AI chat'
+- assertNotVisible:
+    id: source-chat
 - assertNotVisible: 'PDFs, slides'
 - assertNotVisible:
     id: tab-areas

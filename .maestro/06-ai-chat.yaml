@@ -11,7 +11,6 @@ tags:
 - runFlow: common/sign-in.yaml
 - tapOn:
     id: capture-button
-- assertNotVisible: 'AI chat'
 - assertNotVisible:
     id: source-chat
 
