@@ -1,0 +1,81 @@
+# scribe://capture?mode=reminder (M18): the link for a Shortcut opens the sheet straight on the
+# Reminder step, listening. A running recording does not stand in its way, as it does for a voice
+# note. Nothing is set (Back before the quiet is over); leaves one recording titled "Lecture under
+# a reminder" in `owner`'s library.
+appId: com.percemato.scribe
+name: 157-spoken-reminder-link
+tags:
+  - reminders
+  - capture
+  - quick
+---
+- runFlow: common/sign-in.yaml
+
+- openLink: 'scribe://capture?mode=reminder'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
+- assertVisible: 'New reminder'
+- assertVisible:
+    id: reminder-listening
+- tapOn:
+    id: reminder-input
+- tapOn:
+    id: sheet-back
+- assertVisible:
+    id: source-reminder
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+
+# With a recording running, the link still opens the Reminder step, not the recorder.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-record
+- assertVisible:
+    id: recorder
+- tapOn:
+    id: recorder-title
+- inputText: 'Lecture under a reminder'
+- pressKey: Enter
+- tapOn:
+    id: recorder-minimize
+- assertVisible:
+    id: recording-pill
+- openLink: 'scribe://capture?mode=reminder'
+# iOS asks "Open in “Scribe”?" before a link from outside reaches the app.
+- tapOn:
+    text: 'Open'
+    optional: true
+- assertVisible: 'New reminder'
+- assertNotVisible:
+    id: recorder
+- tapOn:
+    id: reminder-input
+- tapOn:
+    id: sheet-back
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+
+# The recording ran on and saves as usual.
+- tapOn:
+    id: recording-pill
+- assertVisible:
+    id: recorder-status
+    text: 'Live'
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*'
+    timeout: 15000
+- tapOn:
+    id: review-done

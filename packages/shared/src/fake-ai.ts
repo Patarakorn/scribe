@@ -3,7 +3,7 @@
 // fixtures. It answers in the same raw shape as the real models, so everything downstream of
 // the model call runs for real. It is never used on a hosted project.
 import { assistantName, parseChatTurns } from './chat';
-import { comingWeekday } from './dates';
+import { addDays, comingWeekday } from './dates';
 import { FAKE_LECTURE, fakeSlide } from './fake-deck';
 import { FAKE_HARNESS, FAKE_MOBILITY, FAKE_PAGE, FAKE_PUSH_DAY, FAKE_SALMON, FAKE_TOKYO, fakeLinkAreas } from './fake-links';
 import { isLinkType, type ItemType } from './items';
@@ -1116,4 +1116,83 @@ export function fakeConversationTitle(question: string, answer: string): { title
   if (topic) return { title: topic.title, summary: topic.summary };
   const first = answer.split(/(?<=[.!?])\s/)[0] ?? '';
   return { title: clip(capitalize(asked.replace(/[?.!]+$/, '')), 40), summary: clip(first, 60) };
+}
+
+// ------------------------------------------------------------------ a reminder said out loud (M18)
+
+const SPOKEN_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const SPOKEN_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+const DAY_NAME = `(${SPOKEN_DAYS.join('|')})s?`;
+/** The words of a request that say when, taken out of the title. */
+const WHEN_WORDS = [
+  new RegExp(`\\bevery day except (?:on )?${DAY_NAME}`, 'gi'),
+  new RegExp(`\\bevery ${DAY_NAME}(?:\\s+and\\s+${DAY_NAME})*`, 'gi'),
+  /\bevery (?:day|week|month|morning|evening|weekday)\b|\b(?:daily|weekly|monthly)\b/gi,
+  /\bon the \d{1,2}(?:st|nd|rd|th)?\b/gi,
+  new RegExp(`\\b(?:on |this |next )?${DAY_NAME}\\b`, 'gi'),
+  /\b(?:today|tonight|tomorrow)\b/gi,
+  /\bat \d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?/gi,
+];
+const FILLER = /^(?:um+|uh+|hmm+|er+|okay|ok|so|nothing|never ?mind)$/i;
+/** What the stand-in turns a bare noun into: "gym" is a place to go. */
+const SPOKEN_TITLES: Record<string, string> = { gym: 'Go to the gym' };
+
+const stripWhen = (clause: string) => WHEN_WORDS.reduce((rest, pattern) => rest.replace(pattern, ' '), clause).replace(/\s+/g, ' ').trim();
+
+function spokenClauses(text: string): string[] {
+  const parts = text.split(/\s*(?:[,.;!?](?!\d)|\band\b|\bthen\b)\s*/i).map((part) => part.trim()).filter(Boolean);
+  const clauses: string[] = [];
+  for (const part of parts) {
+    // "every Monday and Thursday": the second day belongs to the clause before it.
+    if (clauses.length > 0 && !stripWhen(part)) clauses[clauses.length - 1] += ` and ${part}`;
+    else clauses.push(part);
+  }
+  return clauses;
+}
+
+function spokenDraft(clause: string, today: string): { title: string; due_date: string | null; due_time: string | null; repeat: unknown } | null {
+  const words = clause.toLowerCase().replace(/^(?:please\s+)?remind me(?:\s+to)?\s+/, '').replace(/^to\s+/, '');
+  const bare = stripWhen(words);
+  if (!bare || FILLER.test(bare)) return null;
+  const title = SPOKEN_TITLES[bare] ?? capitalize(bare);
+
+  let repeat: { every: 'day' | 'week' | 'month'; weekdays: string[] | null } | null = null;
+  const except = words.match(new RegExp(`every day except (?:on )?${DAY_NAME}`));
+  const everyDays = [...words.matchAll(new RegExp(`every ${DAY_NAME}((?:\\s+and\\s+${DAY_NAME})*)`, 'g'))];
+  if (except) repeat = { every: 'week', weekdays: SPOKEN_CODES.filter((_, index) => SPOKEN_DAYS[index] !== except[1]) };
+  else if (everyDays.length > 0) {
+    const named = SPOKEN_DAYS.filter((name) => new RegExp(`\\b${name}`).test(everyDays.map((match) => match[0]).join(' ')));
+    repeat = { every: 'week', weekdays: SPOKEN_CODES.filter((_, index) => named.includes(SPOKEN_DAYS[index])) };
+  } else if (/\bevery weekday\b/.test(words)) repeat = { every: 'week', weekdays: ['MO', 'TU', 'WE', 'TH', 'FR'] };
+  else if (/\bevery (?:day|morning|evening)\b|\bdaily\b/.test(words)) repeat = { every: 'day', weekdays: null };
+  else if (/\bevery week\b|\bweekly\b/.test(words)) repeat = { every: 'week', weekdays: null };
+  else if (/\bevery month\b|\bmonthly\b/.test(words)) repeat = { every: 'month', weekdays: null };
+
+  let due_date: string | null = null;
+  const monthDay = words.match(/\bon the (\d{1,2})(?:st|nd|rd|th)?\b/);
+  const weekday = SPOKEN_DAYS.findIndex((name) => new RegExp(`\\b${name}`).test(words));
+  if (/\btomorrow\b/.test(words)) due_date = addDays(today, 1);
+  else if (/\btoday\b|\btonight\b/.test(words)) due_date = today;
+  else if (monthDay) {
+    const [year, month, date] = today.split('-').map(Number);
+    const wanted = Number(monthDay[1]);
+    const next = date < wanted ? new Date(Date.UTC(year, month - 1, wanted)) : new Date(Date.UTC(year, month, wanted));
+    due_date = next.toISOString().slice(0, 10);
+  } else if (!repeat && weekday >= 0) due_date = comingWeekday(today, (weekday + 1) % 7);
+
+  let due_time: string | null = null;
+  const clock = words.match(/\bat (\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/);
+  if (clock) {
+    const hour = Number(clock[1]);
+    const half = clock[3]?.replace(/\./g, '');
+    // "At 6" with no half of the day: an evening from one to seven, a morning from eight to eleven.
+    const hours = half === 'am' ? hour % 12 : half === 'pm' ? (hour % 12) + 12 : hour >= 1 && hour <= 7 ? hour + 12 : hour;
+    due_time = `${String(hours).padStart(2, '0')}:${clock[2] ?? '00'}`;
+  } else if (/\btonight\b/.test(words)) due_time = '20:00';
+  return { title: title.slice(0, 60), due_date, due_time, repeat };
+}
+
+/** Every reminder in a few spoken words, as the model answers `spokenRemindersPrompt`. */
+export function fakeSpokenRemindersRaw(input: { text: string; today: string }): unknown {
+  return { reminders: spokenClauses(input.text).flatMap((clause) => spokenDraft(clause, input.today) ?? []) };
 }

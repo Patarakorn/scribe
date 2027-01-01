@@ -44,7 +44,7 @@ import { afterRemoval } from '@/lib/save-logic';
 import { queryClient } from '@/lib/query';
 import { areasStillToFile, newEntry, reconnectMessage, waitingCount, type OutboxEntry } from '@/lib/outbox-logic';
 import { quickCapture, sheetsAbove } from '@/lib/quick-capture';
-import { composeFromHandovers, HANDOVER_CHECKS_MS, holdsHandover, quickAction, type QuickState } from '@/lib/quick-capture-logic';
+import { composeFromHandovers, directStep, HANDOVER_CHECKS_MS, holdsHandover, quickAction, type QuickState } from '@/lib/quick-capture-logic';
 import { recorder } from '@/lib/recorder/engine';
 import { journals } from '@/lib/recorder/journal';
 import { shouldDiscard, type AttachmentKind } from '@/lib/recorder/recorder-logic';
@@ -994,9 +994,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     else if (action.kind === 'recorder') openRecorder();
     else if (action.kind === 'sheet') {
       if (!sheet.open) openSheet();
-      // A note needs nothing asked first. The camera and the recorders go through the sheet's own
-      // tiles, which ask for the camera or the microphone the first time.
-      if (action.source === 'note') setSheet({ open: true, step: 'note' });
+      // A note, and the Reminder step (M18), need nothing asked first. The camera and the recorders
+      // go through the sheet's own tiles, which ask for the camera or the microphone the first time.
+      const step = directStep(action.source);
+      if (step) setSheet({ open: true, step });
       else setQuickSource(action.source);
     }
   };
