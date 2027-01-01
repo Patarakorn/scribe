@@ -41,8 +41,9 @@ describe('typed captures', () => {
   });
 
   it('a note keeps its text word for word', () => {
-    expect(draftFromText('note', '  Buy milk\n\nand eggs ')).toEqual({ type: 'note', text: 'Buy milk\n\nand eggs' });
-    expect(draftFromText('chat', 'User: hi\nAssistant: hello')).toEqual({ type: 'chat', text: 'User: hi\nAssistant: hello' });
+    expect(draftFromText('  Buy milk\n\nand eggs ')).toEqual({ type: 'note', text: 'Buy milk\n\nand eggs' });
+    // A pasted conversation is an AI chat (M18: the AI chat tile is gone).
+    expect(draftFromText('User: hi\nAssistant: hello')).toEqual({ type: 'chat', text: 'User: hi\nAssistant: hello' });
   });
 });
 

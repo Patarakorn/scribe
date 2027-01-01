@@ -176,7 +176,8 @@ type CaptureApi = {
   /** Scribe has the stopped recording and says where it filed it. */
   recordingSaved: (itemId: string, response: CaptureResponse) => void;
 
-  saveText: (type: 'note' | 'chat', text: string) => void;
+  /** Saves what was typed in Note: a note, or an AI chat when it is a pasted conversation (M18). */
+  saveText: (text: string) => void;
   /** Saves the link in `text`. False when there is no link in it, and then nothing happens. */
   saveLink: (text: string) => boolean;
 
@@ -741,22 +742,22 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     toast.show(connected ? addingMessage() : waitingAddMessage());
   };
 
-  const saveText: CaptureApi['saveText'] = (type, text) => {
+  const saveText: CaptureApi['saveText'] = (text) => {
     if (!userId) return;
-    const draft = draftFromText(type, text);
+    const target = adding;
+    const draft = draftFromText(text, { adding: target !== null });
     const id = Crypto.randomUUID();
     const connected = isOnline();
     const capturedAt = new Date().toISOString();
-    const target = type === 'note' ? adding : null;
     begin();
     if (target) {
       // A note added to a save: it is that save's from the start, and no card follows it.
       registerAdd(target, [id], capturedAt, connected);
-      outbox.add(newEntry({ id, type, capturedAt, timezone: timeZone(), text: draft.text, joins: target.id }, connected));
+      outbox.add(newEntry({ id, type: 'note', capturedAt, timezone: timeZone(), text: draft.text, joins: target.id }, connected));
       return;
     }
-    setReview(startReview({ itemId: id, type, thumbUri: null, online: connected }));
-    outbox.add(newEntry({ id, type, capturedAt, timezone: timeZone(), text: draft.text }, connected));
+    setReview(startReview({ itemId: id, type: draft.type, thumbUri: null, online: connected }));
+    outbox.add(newEntry({ id, type: draft.type, capturedAt, timezone: timeZone(), text: draft.text }, connected));
   };
 
   const saveLink: CaptureApi['saveLink'] = (text) => {

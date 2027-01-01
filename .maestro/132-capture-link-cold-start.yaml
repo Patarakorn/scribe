@@ -28,7 +28,7 @@ tags:
 - eraseText: 4
 - tapOn:
     id: sheet-back
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - swipe:
     start: 50%, 75%
     end: 50%, 98%

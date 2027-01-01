@@ -31,7 +31,7 @@ tags:
 # Back keeps what was typed.
 - tapOn:
     id: sheet-back
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - tapOn:
     id: source-link
 - assertVisible: 'youtube.com/watch\?v=t00lperm123'

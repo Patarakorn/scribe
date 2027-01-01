@@ -12,7 +12,7 @@ tags:
     id: source-camera
 - assertVisible: 'To capture what’s in front of you.'
 - tapOn: 'Not now'
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 
 # Continue hands over to the system's own question.
 - tapOn:
@@ -24,7 +24,7 @@ tags:
 - assertVisible: 'Cancel'
 - tapOn:
     id: camera-cancel
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 
 # The simulator has no camera, so test builds photograph a stored frame.
 - tapOn:

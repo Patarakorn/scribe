@@ -109,7 +109,7 @@ describe('what a capture link opens', () => {
   });
 
   it('leaves the sheet alone when the person is already inside one of its steps', () => {
-    for (const step of ['note', 'chat', 'link', 'camera', 'record'] as const) {
+    for (const step of ['note', 'link', 'camera', 'record'] as const) {
       for (const mode of [null, 'note', 'camera', 'record', 'voice'] as const) {
         expect(quickAction({ mode }, { ...idle, sheetOpen: true, step }), `${step} ${mode}`).toEqual({ kind: 'none' });
         // A picture handed over meanwhile waits too: opening compose would put the typed words away.
@@ -166,7 +166,7 @@ describe('what a capture link opens', () => {
     const waiting = { ...idle, handovers: 1 };
     expect(holdsHandover(waiting)).toBe(false);
     expect(holdsHandover({ ...waiting, sheetOpen: true })).toBe(false);
-    for (const step of ['note', 'chat', 'link', 'camera', 'record'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
+    for (const step of ['note', 'link', 'camera', 'record'] as const) expect(holdsHandover({ ...waiting, sheetOpen: true, step }), step).toBe(true);
     expect(holdsHandover({ ...waiting, composeOpen: true })).toBe(true);
     expect(holdsHandover({ ...waiting, formOpen: true })).toBe(true);
     expect(holdsHandover({ ...waiting, sheetAbove: true })).toBe(true);

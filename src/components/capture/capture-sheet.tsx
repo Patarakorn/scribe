@@ -161,7 +161,7 @@ function CameraPrompt({ open, onNo, onYes }: { open: boolean; onNo: () => void; 
 
 /**
  * The capture sheet (PRD 6.2): dark glass that grows out of the + button, with the eight sources,
- * a row for a link on the clipboard, and the camera, link, note and AI chat steps inside it. Dragging the grabber down, or a tap outside, closes it.
+ * a row for a link on the clipboard, and the camera, link, note and reminder steps inside it. Dragging the grabber down, or a tap outside, closes it.
  */
 export function CaptureSheet() {
   const capture = useCapture();
@@ -182,16 +182,16 @@ export function CaptureSheet() {
     return () => sheetsAbove.set('capture-question', false);
   }, [questioning]);
   // What has been typed survives Back, and is cleared each time the sheet opens.
-  const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
+  const [drafts, setDrafts] = useState({ note: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
   const typed = useRef(drafts);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setDrafts({ note: '', chat: '', link: '' });
+    if (open) setDrafts({ note: '', link: '' });
   }
   useEffect(() => {
-    if (open) typed.current = { note: '', chat: '', link: '' };
+    if (open) typed.current = { note: '', link: '' };
   }, [open]);
 
   // A link on the clipboard gets a row of its own. Asking whether there is one does not read it,
@@ -435,15 +435,13 @@ export function CaptureSheet() {
                 />
               ) : step === 'reminder' ? null /* M18: the spoken Reminder step goes here */ : (
                 <TextStep
-                  key={step}
-                  type={step}
-                  text={drafts[step]}
+                  text={drafts.note}
                   onChangeText={(text) => {
-                    typed.current = { ...typed.current, [step]: text };
+                    typed.current = { ...typed.current, note: text };
                     setDrafts(typed.current);
                   }}
-                  onSave={() => capture.saveText(step, typed.current[step])}
-                  saveLabel={adding && step === 'note' ? 'Add' : undefined}
+                  onSave={() => capture.saveText(typed.current.note)}
+                  saveLabel={adding ? 'Add' : undefined}
                 />
               )}
             </Glass>

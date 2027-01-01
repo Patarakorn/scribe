@@ -1,5 +1,6 @@
 // The rules behind the capture sheet (PRD 6.2). No React and nothing native here, so it can be tested.
 import type { CaptureCreate } from '@scribe/shared/capture';
+import { looksLikeChatTranscript } from '@scribe/shared/chat';
 import { shortDate } from '@scribe/shared/dates';
 import { isLinkType, typeLabel, type CaptureType, type ItemType } from '@scribe/shared/items';
 import { findLink, linkLabel, parseLink, type LinkType } from '@scribe/shared/links';
@@ -25,7 +26,7 @@ export const SOURCES: readonly Source[] = [
   { key: 'reminder', label: 'Reminder', icon: 'bell', available: true },
 ];
 
-export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link' | 'record' | 'reminder';
+export type CaptureStep = 'home' | 'camera' | 'note' | 'link' | 'record' | 'reminder';
 
 /**
  * The row above the tiles when a link is on the clipboard. It does not show the address: reading
@@ -49,8 +50,14 @@ export function canSaveText(text: string): boolean {
   return text.trim().length > 0;
 }
 
-export function draftFromText(type: 'note' | 'chat', text: string): { type: 'note' | 'chat'; text: string } {
-  return { type, text: text.trim() };
+/**
+ * What the Note step saves. A conversation pasted into it is saved as an AI chat, as the AI chat
+ * tile saved it before M18 gave that tile's place to Reminder; anything else is a note, word for
+ * word. A note added to a save (M14) is always a note: it becomes part of that save.
+ */
+export function draftFromText(text: string, { adding = false }: { adding?: boolean } = {}): { type: 'note' | 'chat'; text: string } {
+  const trimmed = text.trim();
+  return { type: !adding && looksLikeChatTranscript(trimmed) ? 'chat' : 'note', text: trimmed };
 }
 
 /** iOS screenshots are PNG files; everything else picked from Photos is a photo. */

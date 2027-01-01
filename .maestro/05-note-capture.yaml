@@ -16,7 +16,10 @@ tags:
 - assertVisible: 'Note'
 - assertVisible: 'Voice note'
 - assertVisible: 'Record'
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
+# M18: the AI chat tile gave its place to Reminder, and the tiles carry no line under their names.
+- assertNotVisible: 'AI chat'
+- assertNotVisible: 'PDFs, slides'
 - assertNotVisible:
     id: tab-areas
 
@@ -32,7 +35,7 @@ tags:
 - inputText: 'Study for the algorithms exam on Friday'
 - tapOn:
     id: sheet-back
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - tapOn:
     id: source-note
 - assertVisible: 'Study for the algorithms exam on Friday'

@@ -7,16 +7,16 @@ import { canSaveText } from '@/lib/capture-logic';
 import { useCapture } from '@/providers/capture';
 import { useTheme } from '@/providers/theme';
 
-const COPY = {
-  note: { title: 'Write a note', placeholder: 'Type anything you want to remember', label: 'Note', height: 176, fontSize: 16.5, lineHeight: 24, testID: 'note-input' },
-  chat: { title: 'Add an AI chat', placeholder: 'Paste here', label: 'Share link or transcript', height: 130, fontSize: 16, lineHeight: 22.5, testID: 'chat-input' },
-} as const;
+const COPY = { title: 'Write a note', placeholder: 'Type anything you want to remember', label: 'Note', height: 176, fontSize: 16.5, lineHeight: 24, testID: 'note-input' } as const;
 
-/** The typing step of the capture sheet: a note, or a pasted AI chat. */
-export function TextStep({ type, text, onChangeText, onSave, saveLabel = 'Save' }: { type: 'note' | 'chat'; text: string; onChangeText: (text: string) => void; onSave: () => void; /** "Add" when the note is added to a save (M14). */ saveLabel?: string }) {
+/**
+ * The Note step of the capture sheet. A conversation pasted here is saved as an AI chat
+ * (`draftFromText`): M18 gave the AI chat tile's place to Reminder.
+ */
+export function TextStep({ text, onChangeText, onSave, saveLabel = 'Save' }: { text: string; onChangeText: (text: string) => void; onSave: () => void; /** "Add" when the note is added to a save (M14). */ saveLabel?: string }) {
   const { colors } = useTheme();
   const { setStep } = useCapture();
-  const copy = COPY[type];
+  const copy = COPY;
   const ready = canSaveText(text);
   // Opened by a link while Scribe starts (M15), Ask mounts under the sheet and its field can take the
   // keyboard after this one did. A note typed then went to Ask, so the field asks again once the sheet is up.

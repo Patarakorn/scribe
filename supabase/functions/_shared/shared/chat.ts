@@ -21,6 +21,24 @@ export function parseChatTurns(text: string): ChatTurn[] {
   return turns.map((turn) => ({ role: turn.role, text: turn.lines.join('\n').trim() })).filter((turn) => turn.text.length > 0);
 }
 
+/** Lines of heading allowed before the first turn ("Conversation with Gemini", a title, a date). */
+const HEADING_LINES = 2;
+
+/**
+ * Whether typed or pasted text is a conversation with an AI rather than a note (M18: with the AI
+ * chat tile gone, a transcript pasted into Note is still saved as an AI chat). It is one when its
+ * first turn comes at once or after a short heading, it has at least two turns with words in them,
+ * and both the person and the assistant speak. A note that only mentions ChatGPT, a list with one
+ * speaker, or speaker lines deep inside a longer note stays a note.
+ */
+export function looksLikeChatTranscript(text: string): boolean {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  const first = lines.findIndex((line) => SPEAKER.test(line));
+  if (first < 0 || first > HEADING_LINES) return false;
+  const turns = parseChatTurns(lines.slice(first).join('\n'));
+  return turns.length >= 2 && turns.some((turn) => turn.role === 'user') && turns.some((turn) => turn.role === 'assistant');
+}
+
 /** The assistant's name as the paste labels it ("ChatGPT said:" -> "ChatGPT"), when it names one. */
 export function assistantName(text: string): string | null {
   for (const line of text.split(/\r?\n/)) {

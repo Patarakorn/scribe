@@ -56,7 +56,7 @@ tags:
 - assertVisible:
     id: source-voice
 - assertNotVisible:
-    id: source-chat
+    id: source-reminder
 - assertNotVisible:
     id: source-link
 - assertNotVisible:
