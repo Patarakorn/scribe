@@ -20,6 +20,8 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createUIMessageStreamResponse, isStepCount, type LanguageModel, type ModelMessage, streamText, type ToolSet } from 'ai';
 
 import { callerKind } from '../_shared/caller.ts';
+import { reindexJob } from '../_shared/job-message.ts';
+import { loadQueue, type Queue, queueJob } from '../_shared/queue.ts';
 import { restClient, type Rest, type Row } from '../_shared/rest.ts';
 import { firstKey, isLocalUrl } from '../_shared/settings.ts';
 import {
@@ -82,6 +84,12 @@ type Settings = {
   serverKey: string;
   publishableKey: string;
   ai: { mode: 'fake' } | { mode: 'openai'; apiKey: string };
+  /**
+   * Where Ask's edits send the save to be chunked again (M18), read as `capture` reads it. Null when
+   * it is not configured: Ask still answers, and an edit is refused.
+   */
+  queue: Queue | null;
+  queueMissing: string[];
 };
 
 function loadSettings(env: ChatDeps['env'], request: Request): Settings | { missing: string[] } {
@@ -96,7 +104,15 @@ function loadSettings(env: ChatDeps['env'], request: Request): Settings | { miss
     (name): name is string => typeof name === 'string',
   );
   if (missing.length > 0) return { missing };
-  return { supabaseUrl: supabaseUrl!, serverKey: serverKey!, publishableKey: publishableKey!, ai: fakeAi ? { mode: 'fake' } : { mode: 'openai', apiKey: openaiKey! } };
+  const queue = loadQueue(env, supabaseUrl);
+  return {
+    supabaseUrl: supabaseUrl!,
+    serverKey: serverKey!,
+    publishableKey: publishableKey!,
+    ai: fakeAi ? { mode: 'fake' } : { mode: 'openai', apiKey: openaiKey! },
+    queue: 'missing' in queue ? null : queue,
+    queueMissing: 'missing' in queue ? queue.missing : [],
+  };
 }
 
 type Context = { settings: Settings; deps: ChatDeps; userId: string; user: Rest; server: Rest };
@@ -258,6 +274,7 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
   const areas: Area[] = areaRows.rows.map((row) => ({ id: String(row.id), name: String(row.name), emoji: String(row.emoji ?? '') }));
   const location = input.location ? { lat: input.location.lat, lng: input.location.lng, place: input.location.place?.trim() || null } : null;
   const aiCall = settings.ai.mode === 'openai' ? { apiKey: settings.ai.apiKey, fetch: deps.fetch } : null;
+  const queue = settings.queue;
   const tools: ToolContext = {
     user,
     server,
@@ -270,6 +287,15 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
     scoped: chips.length > 0,
     location,
     web: !webLeft ? 'none' : standIn ? 'stand-in' : 'provider',
+    // M18: the saves this conversation showed before, which Ask may edit, and the queue its edits use.
+    shown: new Set(history.flatMap((message) => shownCards(message.parts).flatMap((card) => (card.item_id ? [card.item_id.toLowerCase()] : [])))),
+    reindex: queue
+      ? (itemId) => {
+          const jobId = deps.uuid();
+          return queueJob({ queue, server, fetch: deps.fetch, now: deps.now }, { id: jobId, userId, stage: 'reindex', subject: { item_id: itemId }, message: reindexJob(jobId, itemId, userId) });
+        }
+      : null,
+    queueMissing: settings.queueMissing,
     embed: async (query) => {
       if (!aiCall) {
         const vector = fakeEmbedding(query, EMBEDDING_DIMENSIONS);
@@ -304,7 +330,16 @@ async function send(context: Context, input: ChatSend, clientGone: AbortSignal):
     (openai
       ? openai(MODELS.chat)
       : stepModel(
-          () => fakeChatStep({ question, today: localDate(now, timeZone), hasLocation: location !== null, hasPhoto: input.photo !== undefined, shown: lastAnswer ? shownCards(lastAnswer.parts) : [], results: run.results }),
+          () =>
+            fakeChatStep({
+              question,
+              today: localDate(now, timeZone),
+              hasLocation: location !== null,
+              hasPhoto: input.photo !== undefined,
+              shown: lastAnswer ? shownCards(lastAnswer.parts) : [],
+              results: run.results,
+              items: chips.flatMap((chip) => (chip.kind === 'item' ? [chip.id.toLowerCase()] : [])),
+            }),
           deps.fakeDelayMs ?? (/^slowly:/i.test(question) ? STAND_IN_SLOW_MS : STAND_IN_DELAY_MS),
         ));
 

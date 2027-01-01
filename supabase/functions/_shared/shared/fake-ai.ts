@@ -906,6 +906,8 @@ export type FakeChatInput = {
   shown: { kind: string; item_id: string | null; title: string | null }[];
   /** The tools that have run for this question so far, in order. */
   results: FakeToolResult[];
+  /** The saves the question is limited to by its context chips ("Ask about this"), M18. */
+  items?: string[];
 };
 export type FakeChatStep = { text?: string; calls?: { tool: string; input: Record<string, unknown> }[] };
 
@@ -962,6 +964,73 @@ const RAIL = {
   beyond: 'For five days inside Tokyo, a prepaid transit card is usually the cheaper choice. A national pass starts to make sense when you add a return trip to Kyoto or Osaka.',
 };
 
+// ------------------------------------------------------------------ Ask edits a save (M18)
+
+/** The edits the stand-in knows how to make. Anything else goes to the usual rules. */
+const EDITS_KNOWN = [
+  /^(?:please\s+)?(?:make|shorten|cut)\b.*\bsummary\b/i,
+  /^(?:please\s+)?add (?:a )?(?:section|part) (?:on|about) /i,
+  /^(?:please\s+)?(?:remove|delete|drop|cut) the last paragraph\b/i,
+  /^(?:please\s+)?rename (?:it|this|the save)\b/i,
+];
+
+/** A shorter summary line that always reads differently: the first sentence, else the first clause, else half the words. */
+export function shorterSummary(dek: string): string {
+  const text = dek.replace(/\s+/g, ' ').trim();
+  const sentence = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
+  if (sentence !== text) return sentence;
+  const clause = text.split(/[,;:—–]/)[0].replace(/[.!?]+$/, '').trim();
+  if (clause && clause.length < text.replace(/[.!?]+$/, '').length) return `${clause}.`;
+  const words = text.replace(/[.!?]+$/, '').split(' ');
+  return `${words.slice(0, Math.max(1, Math.floor(words.length / 2))).join(' ')}.`;
+}
+
+type WriteupRead = { item_id: string; title: string; dek: string | null; blocks: { i: number; type: string }[] };
+
+/** The edit the stand-in makes for a request it knows, from the write-up it read. Null when it knows none. */
+function fakeEdit(question: string, writeup: WriteupRead): Record<string, unknown> | null {
+  const kept = writeup.blocks.map((block) => ({ keep: block.i }));
+  if (/\bsummary\b/i.test(question) && /\b(shorten|shorter|short|one sentence|brief)\b/i.test(question) && writeup.dek) {
+    return { dek: shorterSummary(writeup.dek), summary: 'Shortened the summary' };
+  }
+  const section = question.match(/\badd (?:a )?(?:section|part) (?:on|about) (.+?)[.!]?$/i);
+  if (section) {
+    const topic = section[1].trim();
+    return { blocks: [...kept, { type: 'h', text: capitalize(topic) }, { type: 'p', text: `A section on ${topic}, to fill in.` }], summary: `Added a section on ${topic}` };
+  }
+  if (/\b(remove|delete|drop|cut) the last paragraph\b/i.test(question)) {
+    const last = writeup.blocks.findLast((block) => block.type === 'p');
+    if (!last) return null;
+    return { blocks: kept.filter((entry) => entry.keep !== last.i), summary: 'Removed the last paragraph' };
+  }
+  const rename = question.match(/^(?:please\s+)?rename (?:it|this|the save)\s+(?:to\s+)?(.+?)[.!]?$/i);
+  if (rename) return { title: rename[1].trim(), summary: `Renamed it ${rename[1].trim()}` };
+  return null;
+}
+
+/**
+ * Editing a save the question is about (M18): the save chipped with "Ask about this", else the
+ * one the last answer edited or showed. Read its write-up, send the edit, confirm in a sentence.
+ * Null for anything that is not a request to change a save's words.
+ */
+function fakeEditStep(input: FakeChatInput, question: string, last: (tool: string) => Record<string, unknown> | undefined): FakeChatStep | null {
+  if (!EDITS_KNOWN.some((known) => known.test(question))) return null;
+  const target = input.items?.[0] ?? input.shown.find((card) => card.item_id && (card.kind === 'edit' || card.kind === 'save'))?.item_id ?? null;
+  if (!target) return null;
+  const read = last('get_writeup');
+  if (!read) return { calls: [{ tool: 'get_writeup', input: { item_id: target } }] };
+  if (typeof read.error === 'string') return { text: `I couldn’t change it. ${read.error}` };
+  const done = last('edit_save');
+  if (done) {
+    if (typeof done.error === 'string') return { text: `I couldn’t change it. ${done.error}` };
+    const summary = (done.edited as { summary?: string } | undefined)?.summary ?? 'Changed it';
+    return { text: `Done. ${summary}.` };
+  }
+  const edit = fakeEdit(question, read as unknown as WriteupRead);
+  if (!edit) return { text: 'I’m not sure what to change. Tell me which part, and how.' };
+  return { calls: [{ tool: 'edit_save', input: { item_id: target, ...edit } }] };
+}
+
 /**
  * The stand-in for the chat model: given the question and what the tools have returned so far,
  * the next step. It follows the same rules the real model is given (search first, cards before
@@ -978,6 +1047,9 @@ export function fakeChatStep(input: FakeChatInput): FakeChatStep {
   }
 
   if (/^what can i ask\b/i.test(question)) return last('plain_reply') ? {} : call('plain_reply', { kind: 'help' });
+
+  const editing = fakeEditStep(input, question, last);
+  if (editing) return editing;
 
   const remind = question.match(/^remind me\s+(?:(.+?)\s+)?to\s+(.+?)[.!]?$/i);
   if (remind) {

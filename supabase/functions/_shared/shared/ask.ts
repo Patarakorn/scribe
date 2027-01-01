@@ -164,7 +164,13 @@ export type WebRow = { title: string; url: string; site: string };
 export type WebCard = { kind: 'web'; rows: WebRow[] };
 export type NearRow = { place_id: string; item_id: string; name: string; neighborhood: string | null; lat: number; lng: number; distance_m?: number };
 export type NearCard = { kind: 'near'; rows: NearRow[] };
-export type Card = LabelCard | SaveCard | PlacesCard | ChecklistCard | MediaCard | ReminderCard | WebCard | NearCard;
+/**
+ * A save Ask edited from what the person said (M18). `revision_id` is the `item_revisions` row
+ * that keeps the words from before, for Undo. `undone` is false as the card is made; whether it
+ * was undone since is read from that row (`undone_at`), so it holds across reloads.
+ */
+export type EditCard = { kind: 'edit'; item_id: string; revision_id: string; title: string; summary: string; undone: boolean };
+export type Card = LabelCard | SaveCard | PlacesCard | ChecklistCard | MediaCard | ReminderCard | WebCard | NearCard | EditCard;
 
 /** What the model may ask to show. It names saves by id; the server fills in the rest from the database. */
 export const CardSpec = z.discriminatedUnion('kind', [
@@ -507,6 +513,13 @@ export function stepsFor(tool: string, input: unknown, output: unknown): Step[] 
 
   if (tool === 'list_reminders') return [{ icon: 'clock', label: 'Checking your reminders', detail: count(rows(got.reminders).length, 'reminder', 'reminders') }];
 
+  // M18: reading a save's write-up to edit it, and the edit.
+  if (tool === 'get_writeup') return got.error || typeof got.title !== 'string' ? [] : [{ icon: 'file', label: 'Reading the write-up', detail: got.title || null }];
+  if (tool === 'edit_save') {
+    const edited = got.edited as { summary?: unknown } | undefined;
+    return edited ? [{ icon: 'file', label: 'Editing the save', detail: typeof edited.summary === 'string' && edited.summary ? edited.summary : null }] : [];
+  }
+
   return [];
 }
 
@@ -560,6 +573,8 @@ export function cardNote(card: Card): string | null {
       return `nearby places: ${card.rows.map((row) => row.name).join(', ')}`;
     case 'web':
       return `web pages: ${card.rows.map((row) => row.site).join(', ')}`;
+    case 'edit':
+      return `edited save ${card.item_id} "${card.title}": ${card.summary}`;
     case 'label':
       return null;
   }

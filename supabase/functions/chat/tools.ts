@@ -36,6 +36,7 @@ import { dayStart, shortDate } from '../_shared/shared/dates.ts';
 import { type FakeToolResult, fakeWebSources } from '../_shared/shared/fake-ai.ts';
 import { type ItemType, typeLabel } from '../_shared/shared/items.ts';
 import { BYDAY, repeatFrom as sharedRepeatFrom } from '../_shared/shared/reminder-draft.ts';
+import { applyWriteupEdit, EditedBlock, WRITEUP_COLUMNS, writeupBlocks, writeupDigest, writeupOf } from '../_shared/shared/writeup-edit.ts';
 
 // The reading itself is shared with the `mcp` function: ../_shared/library.ts.
 export type { Area, Save };
@@ -101,6 +102,12 @@ export type ToolContext = {
   embed: (text: string) => Promise<number[] | null>;
   /** 'stand-in' offers the local web search. The provider's own search is added by the handler. */
   web: 'none' | 'stand-in' | 'provider';
+  /** M18: the saves earlier answers in this conversation showed (lowercase ids). Ask may edit these. */
+  shown: ReadonlySet<string>;
+  /** M18: has a save chunked again after an edit. False when it could not be queued; null when there is no queue. */
+  reindex: ((itemId: string) => Promise<boolean>) | null;
+  /** The queue settings that are missing, by name, when `reindex` is null. */
+  queueMissing: string[];
 };
 
 export type ToolRun = {
@@ -199,18 +206,7 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     };
   }
 
-  /** Wraps a tool so its outcome reaches the thread and its result reaches the stand-in model. */
-  const define = <S extends z.ZodType>(name: string, description: string, inputSchema: S, work: (input: z.infer<S>) => Promise<{ output: unknown; outcome: Outcome }>) =>
-    tool({
-      description,
-      inputSchema,
-      execute: async (input: z.infer<S>, options: { toolCallId: string }) => {
-        const { output, outcome } = await work(input);
-        run.outcomes.set(options.toolCallId, outcome);
-        run.results.push({ tool: name, input, output });
-        return output;
-      },
-    });
+  const define = definer(run);
 
   const tools: ToolSet = {
     search_saves: define(
@@ -404,6 +400,9 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
     ),
   };
 
+  // M18: reading a save's write-up and editing it (below).
+  Object.assign(tools, editTools(context, run, define, saves));
+
   const location = context.location;
 
   async function nearestBeyond() {
@@ -485,6 +484,121 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
   }
 
   return tools;
+}
+
+/** Wraps a tool so its outcome reaches the thread and its result reaches the stand-in model. */
+function definer(run: ToolRun) {
+  return <S extends z.ZodType>(name: string, description: string, inputSchema: S, work: (input: z.infer<S>) => Promise<{ output: unknown; outcome: Outcome }>) =>
+    tool({
+      description,
+      inputSchema,
+      execute: async (input: z.infer<S>, options: { toolCallId: string }) => {
+        const { output, outcome } = await work(input);
+        run.outcomes.set(options.toolCallId, outcome);
+        run.results.push({ tool: name, input, output });
+        return output;
+      },
+    });
+}
+
+// ------------------------------------------------------------------ M18: Ask edits a save
+
+const BUSY = 'Scribe is writing this save again. Try again when it is done.';
+const NO_SUCH_SAVE = 'There is no such save here. Edit only the save this question is about, or one found or shown in this conversation.';
+
+/**
+ * `get_writeup` reads a save's write-up as numbered blocks; `edit_save` puts the person's change
+ * in at once. Both go through the caller's token and the chips, as every tool does. An edit is
+ * only for a save the question is about (its chip), or one this conversation found or showed,
+ * and only for a save that is ready and not being written again. What the save said before goes
+ * to `item_revisions` first, so every edit that is stored has its Undo; the save is then chunked
+ * again so Ask finds the new words, and put back as it was when that cannot be queued.
+ */
+function editTools(context: ToolContext, run: ToolRun, define: ReturnType<typeof definer>, saves: (ids: readonly string[]) => Promise<Save[]>): ToolSet {
+  const { user } = context;
+
+  /** The save, when this conversation may edit it: the caller's, inside the chips, and named by a chip, found in this run or shown before. */
+  async function editable(itemId: string): Promise<Save | null> {
+    const id = itemId.toLowerCase();
+    const named = context.filters.item_ids?.some((chipped) => chipped.toLowerCase() === id) ?? false;
+    const seen = named || run.saves.has(id) || context.shown.has(id);
+    if (!seen) return null;
+    const [save] = await saves([id]);
+    return save ?? null;
+  }
+
+  const readRow = async (id: string) => (await user.select(`items?id=eq.${id}&deleted_at=is.null&select=id,status,rewriting,updated_at,${WRITEUP_COLUMNS}`)).rows[0];
+
+  return {
+    get_writeup: define(
+      'get_writeup',
+      'Read a save’s write-up to edit it: its title, its summary line and its blocks, numbered from 0. Call it before edit_save.',
+      z.object({ item_id: Uuid }),
+      async (input) => {
+        const save = await editable(input.item_id);
+        const row = save ? await readRow(save.id) : undefined;
+        if (!save || !row) return { output: { error: NO_SUCH_SAVE }, outcome: {} };
+        const writeup = writeupOf(row);
+        if (writeup.article === null || typeof writeup.article !== 'object') return { output: { error: 'This save has no write-up to edit.' }, outcome: {} };
+        const output = { item_id: save.id, type: save.type, title: writeup.title ?? save.title, dek: writeup.dek, blocks: writeupBlocks(writeup.article), places: save.places.map((place) => place.name) };
+        return { output, outcome: { steps: stepsFor('get_writeup', input, output), found: true } };
+      },
+    ),
+
+    edit_save: define(
+      'edit_save',
+      'Change a save’s title, summary line or write-up, at once; the person can undo it. Give only what changes. blocks is the whole new list: {"keep": i} keeps block i, {"keep": i, "text": "..."} rewords it, a block with its type is new.',
+      z.object({
+        item_id: Uuid,
+        title: z.string().max(200).nullable().optional().describe('The new title. Leave out to keep it.'),
+        dek: z.string().max(2000).nullable().optional().describe('The new summary line; "" for none. Leave out to keep it.'),
+        blocks: z.array(EditedBlock).max(400).nullable().optional().describe('The whole new list of blocks. Leave out to keep them.'),
+        summary: z.string().trim().min(1).max(120).describe('One short line on what changed, for the person: "Shortened the summary".'),
+      }),
+      async (input) => {
+        const refuse = (error: string) => ({ output: { error }, outcome: {} });
+        if (!context.reindex) {
+          console.error('an edit was refused: chat has no queue settings', { missing: context.queueMissing });
+          return refuse('Editing saves is not available right now. Say so in one sentence.');
+        }
+        const save = await editable(input.item_id);
+        const row = save ? await readRow(save.id) : undefined;
+        if (!save || !row) return refuse(NO_SUCH_SAVE);
+        // A save being read or written again is about to get new words: an edit now would be lost.
+        if (row.status !== 'ready' || row.rewriting === true) return refuse(BUSY);
+        const before = writeupOf(row);
+        const result = applyWriteupEdit(before, input, { places: save.places.map((place) => place.name) });
+        if (!result.ok) return refuse(result.reason);
+        const { after } = result;
+
+        // The words from before go first, so an edit that is stored always has its Undo.
+        const revisionId = context.uuid();
+        const kept = await user.insert('item_revisions', { id: revisionId, user_id: context.userId, item_id: save.id, before, after_digest: writeupDigest(after), summary: input.summary });
+        if (!kept.ok) return refuse('The edit could not be saved. Say so, and suggest trying again.');
+        const abandon = () => user.update(`item_revisions?id=eq.${revisionId}`, { undone_at: new Date().toISOString() });
+
+        // Only while the save is as it was read: not being written again, and not changed since.
+        const unchanged = typeof row.updated_at === 'string' ? `&updated_at=eq.${encodeURIComponent(row.updated_at)}` : '';
+        const written = await user.update(`items?id=eq.${save.id}&status=eq.ready&rewriting=is.false&deleted_at=is.null${unchanged}`, { ...after }, true);
+        if (!written.ok || written.rows.length === 0) {
+          await abandon();
+          return refuse(BUSY);
+        }
+        if (!(await context.reindex(save.id))) {
+          // Stored words that Ask cannot find would be half an edit, so the save goes back as it was.
+          await user.update(`items?id=eq.${save.id}`, { ...before });
+          await abandon();
+          return refuse('The edit could not be saved. Say so, and suggest trying again.');
+        }
+        run.saves.delete(save.id);
+
+        const title = after.title ?? save.title;
+        const card: Card = { kind: 'edit', item_id: save.id, revision_id: revisionId, title, summary: input.summary, undone: false };
+        const output = { edited: { item_id: save.id, title, summary: input.summary } };
+        return { output, outcome: { steps: stepsFor('edit_save', input, output), cards: [card], found: true } };
+      },
+    ),
+  };
 }
 
 /** Counts one web search against the day's limit. False when the limit is reached. */
