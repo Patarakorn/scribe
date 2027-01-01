@@ -336,6 +336,8 @@ const CAPTURE_REQUESTS: Record<string, unknown[]> = {
   ],
   moved: [{ action: 'moved', id: capture.ITEM, was_area_ids: [AREA] }],
   apart: [{ action: 'apart', item_ids: [capture.ITEM], note: 'apart again' }],
+  // M18: Undo on Ask's Edited card.
+  revision_undo: [{ action: 'revision_undo', revision_id: OTHER }],
 };
 
 Deno.test('capture: every action of the contract is refused to a connected app, before anything else happens', async () => {

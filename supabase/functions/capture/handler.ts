@@ -18,6 +18,7 @@
 //   combine       saves the person put together: photos saved with one context, or a save added to another (M13, relations.ts)
 //   moved         the person moved a filed save: its reminders follow it (M13, moved.ts)
 //   apart         photos saved as one that the server would not combine are saves of their own again (M13, apart.ts)
+//   revision_undo Undo on Ask's Edited card: the save's words as they were before that edit (M18)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -73,6 +74,7 @@ import { applyTextEdits, editsFit, type TextEdits } from '../_shared/shared/edit
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
+import { WRITEUP_COLUMNS, writeupDigest, writeupOf } from '../_shared/shared/writeup-edit.ts';
 import type { ItemType } from '../_shared/shared/items.ts';
 import { smallJpeg } from '../_shared/shared/jpeg.ts';
 import { MODELS } from '../_shared/shared/models.ts';
@@ -400,6 +402,8 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await moved(context, parsed.data, (subject, known) => triage(context, subject, known));
       case 'apart':
         return await apart(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'revision_undo':
+        return await revisionUndo(context, parsed.data.revision_id);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -1068,6 +1072,49 @@ async function edit(context: Context, id: string, edits: TextEdits): Promise<Res
     return json({ error: 'try again' }, 503);
   }
   return json({ id, status: 'saved' });
+}
+
+// ------------------------------------------------------------------ M18: Undo on Ask's Edited card
+
+/**
+ * Puts back what a save said before Ask edited it (`item_revisions.before`), with the person's
+ * token. Only while the save still says what that edit wrote (`after_digest`): a save changed
+ * since (edited by hand, written again, edited by Ask once more) answers 409 "changed" and keeps
+ * its words. The revision is claimed first, so two taps on Undo put the words back once; the save
+ * is then chunked again, and when that cannot be queued both go back as they were.
+ */
+async function revisionUndo(context: Context, revisionId: string): Promise<Response> {
+  const { user, userId, deps } = context;
+  const revision = (await user.select(`item_revisions?id=eq.${revisionId}&select=id,item_id,before,after_digest,undone_at`)).rows[0];
+  if (!revision) return json({ error: 'not found' }, 404);
+  const id = String(revision.item_id);
+  if (revision.undone_at) return json({ id, status: 'undone' });
+  const item = (await user.select(`items?select=id,status,rewriting,updated_at,${WRITEUP_COLUMNS}&id=eq.${id}&deleted_at=is.null`)).rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.status !== 'ready' || item.rewriting === true) return json({ error: 'busy' }, 409);
+  if (writeupDigest(writeupOf(item)) !== revision.after_digest) return json({ error: 'changed' }, 409);
+  const before = writeupOf((revision.before ?? {}) as Record<string, unknown>);
+  const now = writeupOf(item);
+
+  const claimed = await user.update(`item_revisions?id=eq.${revisionId}&undone_at=is.null`, { undone_at: deps.now().toISOString() }, true);
+  if (!claimed.ok) return json({ error: 'try again' }, 503);
+  if (claimed.rows.length === 0) return json({ id, status: 'undone' });
+  const release = () => user.update(`item_revisions?id=eq.${revisionId}`, { undone_at: null });
+
+  // Only while the save is as it was read just now.
+  const unchanged = typeof item.updated_at === 'string' ? `&updated_at=eq.${encodeURIComponent(item.updated_at)}` : '';
+  const written = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null${unchanged}`, { ...before }, true);
+  if (!written.ok || written.rows.length === 0) {
+    await release();
+    return json({ error: 'changed' }, 409);
+  }
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'reindex', { item_id: id }, reindexJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { ...now });
+    await release();
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'undone' });
 }
 
 /**

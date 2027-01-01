@@ -87,7 +87,7 @@ describe('an edit that is put in', () => {
   });
 
   it('adds a section at the end, keeping every block before it', () => {
-    const blocks = [...BLOCKS.map((_, keep) => ({ keep })), { type: 'h', text: 'Cardio' }, { type: 'p', text: 'Walk home after dinner.' }];
+    const blocks: EditedBlock[] = [...BLOCKS.map((_, keep) => ({ keep })), { type: 'h', text: 'Cardio' }, { type: 'p', text: 'Walk home after dinner.' }];
     const result = ok(applyWriteupEdit(item(), { blocks }));
     expect(blocksOf(result.after)).toEqual([...BLOCKS, { type: 'h', text: 'Cardio' }, { type: 'p', text: 'Walk home after dinner.' }]);
     expect(result.changed.blocks).toBe(true);

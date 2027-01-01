@@ -298,7 +298,10 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
+/** Undo on Ask's Edited card (M18): the save gets back the words it had before that edit. */
+const RevisionUndo = z.object({ action: z.literal('revision_undo'), revision_id: z.uuid() });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart, RevisionUndo]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
