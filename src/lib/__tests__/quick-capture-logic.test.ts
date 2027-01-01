@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   composeFromHandovers,
+  directStep,
   freshRequest,
   HANDOVER_CHECKS_MS,
   HANDOVER_LIMIT,
@@ -335,5 +336,47 @@ describe('a capture link while something is being attached to a recording (M14)'
     const camera = { ...recorder, step: 'camera' as const };
     for (const mode of [null, 'note', 'camera', 'record'] as const) expect(quickAction({ mode }, camera), String(mode)).toEqual({ kind: 'none' });
     expect(holdsHandover({ ...camera, handovers: 1 })).toBe(true);
+  });
+});
+
+describe('scribe://capture?mode=reminder (M18)', () => {
+  it('is read as the Reminder tile, in any spelling', () => {
+    expect(parseCaptureLink('scribe://capture?mode=reminder')).toEqual({ mode: 'reminder' });
+    expect(parseCaptureLink('scribe:///capture?mode=Reminder')).toEqual({ mode: 'reminder' });
+    expect(parseCaptureLink('/capture?mode=reminder')).toEqual({ mode: 'reminder' });
+  });
+
+  it('opens the sheet straight on the Reminder step', () => {
+    expect(quickAction({ mode: 'reminder' }, idle)).toEqual({ kind: 'sheet', source: 'reminder' });
+    // Already open on its sources: on to the step.
+    expect(quickAction({ mode: 'reminder' }, { ...idle, sheetOpen: true })).toEqual({ kind: 'sheet', source: 'reminder' });
+  });
+
+  it('is not held up by a running recording, unlike the voice note: it opens the Reminder step, not the recorder', () => {
+    expect(quickAction({ mode: 'reminder' }, { ...idle, recording: true })).toEqual({ kind: 'sheet', source: 'reminder' });
+    expect(quickAction({ mode: 'voice' }, { ...idle, recording: true })).toEqual({ kind: 'recorder' });
+  });
+
+  it('puts nothing away: inside a step, under a sheet, or while adding to a save, it does nothing', () => {
+    for (const step of ['note', 'link', 'camera', 'record', 'reminder'] as const) {
+      expect(quickAction({ mode: 'reminder' }, { ...idle, sheetOpen: true, step }), step).toEqual({ kind: 'none' });
+    }
+    expect(quickAction({ mode: 'reminder' }, { ...idle, sheetAbove: true })).toEqual({ kind: 'none' });
+    expect(quickAction({ mode: 'reminder' }, { ...idle, adding: true })).toEqual({ kind: 'none' });
+    expect(quickAction({ mode: 'reminder' }, { ...idle, composeOpen: true })).toEqual({ kind: 'none' });
+  });
+
+  it('a picture handed over still wins, as for every mode', () => {
+    expect(quickAction({ mode: 'reminder' }, { ...idle, handovers: 1 })).toEqual({ kind: 'compose' });
+  });
+
+  it('a picture handed over waits while the Reminder step is open', () => {
+    expect(holdsHandover({ ...idle, sheetOpen: true, step: 'reminder', handovers: 1 })).toBe(true);
+  });
+
+  it('the note and the Reminder step need no question first, so the link opens them itself; the rest go through their tiles', () => {
+    expect(directStep('note')).toBe('note');
+    expect(directStep('reminder')).toBe('reminder');
+    for (const source of [null, 'camera', 'record', 'voice', 'photos', 'files', 'link'] as const) expect(directStep(source), String(source)).toBeNull();
   });
 });

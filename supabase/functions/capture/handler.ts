@@ -18,6 +18,7 @@
 //   combine       saves the person put together: photos saved with one context, or a save added to another (M13, relations.ts)
 //   moved         the person moved a filed save: its reminders follow it (M13, moved.ts)
 //   apart         photos saved as one that the server would not combine are saves of their own again (M13, apart.ts)
+//   reminder_spoken  the Reminder tile: every reminder in what was said, made at once (M18, spoken.ts)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -89,6 +90,7 @@ import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
 import { apart, insideGuide } from './apart.ts';
 import { moved } from './moved.ts';
+import { spokenReminders } from './spoken.ts';
 import { userLanguage } from './language.ts';
 import { combineNow, relation } from './relations.ts';
 
@@ -400,6 +402,8 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await moved(context, parsed.data, (subject, known) => triage(context, subject, known));
       case 'apart':
         return await apart(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'reminder_spoken':
+        return await spokenReminders(context, parsed.data);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');

@@ -336,6 +336,7 @@ const CAPTURE_REQUESTS: Record<string, unknown[]> = {
   ],
   moved: [{ action: 'moved', id: capture.ITEM, was_area_ids: [AREA] }],
   apart: [{ action: 'apart', item_ids: [capture.ITEM], note: 'apart again' }],
+  reminder_spoken: [{ action: 'reminder_spoken', text: 'gym every day except Sunday at 7am', timezone: 'America/New_York' }],
 };
 
 Deno.test('capture: every action of the contract is refused to a connected app, before anything else happens', async () => {

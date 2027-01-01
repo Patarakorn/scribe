@@ -11,6 +11,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { CameraStep } from '@/components/capture/camera-step';
 import { ClipboardRow, LinkStep } from '@/components/capture/link-step';
 import { RecorderStep } from '@/components/capture/recorder-step';
+import { ReminderStep } from '@/components/capture/reminder-step';
 import { TextStep } from '@/components/capture/text-step';
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
@@ -21,6 +22,7 @@ import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton, SheetTitle } f
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
 import { ADD_SOURCES, PICK_LIMIT, pickedFiles } from '@/lib/compose-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
+import { requestDictation } from '@/lib/dictation';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
@@ -29,6 +31,7 @@ import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { sheetsAbove } from '@/lib/quick-capture';
 import { MIC_OFF, MIC_REASON, type AttachChoice } from '@/lib/recorder/recorder-logic';
+import { REMINDER_STEP } from '@/lib/reminder-step-logic';
 import { keepSharedLinkForTest, keepSharedPictureForTest, leaveHandoverForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
@@ -175,8 +178,18 @@ export function CaptureSheet() {
   const recordingId = useRecordingId();
   /** Which recorder the microphone question is for, while it shows. */
   const [micFor, setMicFor] = useState<'voice' | 'record' | null>(null);
-  // Both questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
-  const questioning = asking || micFor !== null;
+  /** The Reminder step waits on this answer while the dictation question shows (M18). */
+  const [dictationFor, setDictationFor] = useState<{ answer: (granted: boolean) => void } | null>(null);
+  const askDictation = () => new Promise<boolean>((answer) => setDictationFor({ answer }));
+  const answerDictation = (allowed: boolean) => {
+    const asked = dictationFor;
+    setDictationFor(null);
+    if (!asked) return;
+    if (!allowed) return asked.answer(false);
+    void requestDictation().then(asked.answer);
+  };
+  // The questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
+  const questioning = asking || micFor !== null || dictationFor !== null;
   useEffect(() => {
     sheetsAbove.set('capture-question', questioning);
     return () => sheetsAbove.set('capture-question', false);
@@ -433,7 +446,9 @@ export function CaptureSheet() {
                     if (!capture.saveLink(typed.current.link)) toast.show({ text: NOT_A_LINK });
                   }}
                 />
-              ) : step === 'reminder' ? null /* M18: the spoken Reminder step goes here */ : (
+              ) : step === 'reminder' ? (
+                <ReminderStep askDictation={askDictation} />
+              ) : (
                 <TextStep
                   text={drafts.note}
                   onChangeText={(text) => {
@@ -450,6 +465,7 @@ export function CaptureSheet() {
       </GestureDetector>
       <CameraPrompt open={asking} onNo={() => setAsking(false)} onYes={() => void allowCamera()} />
       <PermissionSheet open={micFor !== null} icon="mic" title="Microphone" line={MIC_REASON} onContinue={() => void allowMicrophone()} onClose={() => setMicFor(null)} />
+      <PermissionSheet open={dictationFor !== null} icon="mic" title="Microphone" line={REMINDER_STEP.why} onContinue={() => answerDictation(true)} onClose={() => answerDictation(false)} />
     </View>
   );
 }

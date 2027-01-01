@@ -173,6 +173,15 @@ export function quickAction(request: QuickRequest, state: QuickState): QuickActi
   return { kind: 'sheet', source: request.mode };
 }
 
+/**
+ * The steps a link opens by itself, because nothing has to be asked first: the note, and the
+ * Reminder step (M18), which asks for dictation inside it. The camera and the recorders go
+ * through their tiles, which ask for the camera or the microphone the first time.
+ */
+export function directStep(source: SourceKey | null): 'note' | 'reminder' | null {
+  return source === 'note' || source === 'reminder' ? source : null;
+}
+
 // ------------------------------------------------------------------ the picture "Save to Scribe" leaves
 
 /**
