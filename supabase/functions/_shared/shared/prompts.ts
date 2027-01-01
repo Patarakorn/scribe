@@ -11,6 +11,7 @@ import type { InputPart } from './openai.ts';
 import { languageRule } from './language.ts';
 import { knownPlaceLines, type KnownPlace } from './places.ts';
 import { LINKED_CHAT_HEADING, RELATE_EXCERPT_CHARS, type RelateSave } from './relate.ts';
+import { MAX_KNOWN_REMINDERS } from './reminder-duplicates.ts';
 import type { AreaRef } from './triage.ts';
 
 export type PromptGoal = { text: string; emoji?: string | null };
@@ -63,10 +64,32 @@ const AREA_RULES = `Areas are the person's own folders. Pick from the list by ke
 - Name an Area after what the save is about, never after how it was saved. "App Screenshots", "Voice Notes" and "Recordings" are wrong: a screenshot of an app the person is building belongs in an Area about that app.
 - The English names in these rules are only examples: a new Area's name follows the language rule at the end.`;
 
-const REMINDER_RULES = `Suggest a reminder only when the save plainly contains something to do or a date to act on (buy, book, call, submit, an event to attend). Otherwise reminder is null.
+// ------------------------------------------------------------------ suggested reminders (M18)
+
+/**
+ * When a save gets a suggested reminder, for triage and the full read alike. "Fewer, sharper"
+ * (M18): most suggestions were dismissed, came from tips, bait, app feedback and screenshots of
+ * Scribe, had no day and never a repeat. Now one only for a concrete, dated act, always with a day.
+ */
+export const REMINDER_RULES = `reminder: at most one, and null is the right answer for most saves. Suggest one only when the save holds a concrete action tied to a date, an event, a person or a place, that the person means to do: book, buy, call, RSVP, pay, submit before a deadline, an event to attend. When the person asks to be reminded ("remind me to…", "create a reminder…"), suggest exactly what they asked for.
+Never suggest a reminder for:
+- tips, how-tos, tutorials, lists of tools or resources, or other educational content, even when it is written as steps: "Set up the skills", "Run the checklist" and "Try the prompt" are wrong;
+- calls to action, giveaways and engagement bait in a caption or a post: "comment X", "follow for more", "link in bio", "DM me", "save this";
+- feedback, bug reports, friction logs, ideas or notes about software or an app the person is building or using;
+- a screenshot of Scribe itself (its reminders, a save, its settings): what it shows is in Scribe already;
+- a recommendation or wish list with no plan to act on it (shops to visit one day, things to try sometime);
+- a routine, program or method the person follows, such as a workout plan or a study method, unless they ask to be reminded;
+- anything in "Reminders the person already has", or one that says nearly the same thing.
 - title: a short instruction, under 60 characters, starting with a verb (in the language the language rule names).
-- due_date: YYYY-MM-DD, or null when no day is stated or implied. Resolve words like "Saturday" to the next such day after today.
-- due_time: HH:MM in 24-hour time, or null when no time is stated.`;
+- due_date: YYYY-MM-DD. Work out a day said in words from today: "Saturday" is the next Saturday after today, "tomorrow" the day after today, "before Friday" the day before that Friday. Null only when the save names or implies no day.
+- due_time: HH:MM in 24-hour time, as said. When no time is said but the save implies one, a sensible time of day: dinner 19:00, lunch 12:00, a morning errand 09:00, an hour or two before an event starts. Null when nothing suggests one: Scribe picks the time then.
+- repeat: null unless the save asks for the reminder to repeat. Every day: {"every":"day","weekdays":null}. Every week on named days: {"every":"week","weekdays":["MO","TH"]}, from MO TU WE TH FR SA SU; "every day except Sunday" is the other six days, MO to SA. Every month: {"every":"month","weekdays":null}, on the day of due_date.`;
+
+/** The reminders the person has, open or suggested, most recent first: shown so none is suggested again. */
+function knownReminderLines(reminders: readonly string[] | undefined): string | null {
+  const titles = (reminders ?? []).map((title) => title.replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean).slice(0, MAX_KNOWN_REMINDERS);
+  return titles.length > 0 ? `Reminders the person already has:\n${titles.map((title) => `- ${title}`).join('\n')}` : null;
+}
 
 export type TriageInput = {
   type: ItemType;
@@ -86,6 +109,8 @@ export type TriageInput = {
   corrections: readonly AreaCorrection[];
   /** What the person told Scribe about themselves (Profile). */
   facts?: readonly string[];
+  /** The titles of the person's open and suggested reminders, most recent first (M18). */
+  reminders?: readonly string[];
   today: string;
   weekday: string;
 } & Language;
@@ -115,6 +140,8 @@ ${languageRule(input.language)}`;
   ];
   const facts = factLines(input.facts);
   if (facts) lines.push(facts);
+  const reminders = knownReminderLines(input.reminders);
+  if (reminders) lines.push(reminders);
   if (input.corrections.length > 0) {
     lines.push(`Recent corrections (where the person moved a save):\n${input.corrections.map((c) => `- ${c.from ?? 'unfiled'} -> ${c.to}`).join('\n')}`);
   }
@@ -174,6 +201,8 @@ export type UnderstandInput = {
   filed?: readonly string[];
   /** The places the person already has, in the order they are keyed p1, p2 (M11). */
   places?: readonly Pick<KnownPlace, 'name' | 'neighborhood' | 'city'>[];
+  /** The titles of the person's open and suggested reminders, most recent first (M18). */
+  reminders?: readonly string[];
 } & Language;
 
 const combinedRules = (count: number) => `This save combines ${count} saves the person made about the same thing. The source is each of them in turn, under a line "Source 1 of ${count}." that says what it was. Write one guide from all of them: merge what overlaps, keep every fact, step, name and number that appears in any source, and order it so it reads as one piece and not source by source. Its view is "article". The title names the subject, not the sources. Actionables come from every source, each once.
@@ -188,7 +217,7 @@ const ATTACHED_RULES = `The person attached things to this recording: photos, PD
 
 `;
 
-const RECORDING_RULES = `This save is a recording. Its view is always "transcript" and transcript is always filled, however short it is. The words come from speech-to-text: fix obvious mishearings of names and terms when the context makes them plain, and never invent what was not said. Lines that say the recording was interrupted, or that a minute could not be transcribed, are Scribe's own marks: leave them out of the write-up. The notes the person typed are what mattered most to them: give each its place in the write-up, and make an actionable of a note that is something to do.
+const RECORDING_RULES = `This save is a recording. Its view is always "transcript" and transcript is always filled, however short it is. The words come from speech-to-text: fix obvious mishearings of names and terms when the context makes them plain, and never invent what was not said. Lines that say the recording was interrupted, or that a minute could not be transcribed, are Scribe's own marks: leave them out of the write-up. The notes the person typed are what mattered most to them: give each its place in the write-up, and make an actionable of a note that is something to do. An actionable is not a reminder: whether the recording gets one is for the reminder rules above, so a voice note that asks for a reminder gets it, and one that gives feedback on software or logs friction gets none.
 
 `;
 
@@ -273,7 +302,7 @@ Times: the source of a video has lines that start with a time in square brackets
 
 areas: keys of the Areas this save belongs in, best first, at most two. Only clear fits. ${AREA_HOLDS_RULE}
 new_area: when no Area fits, one new Area (a short name, in Title Case when the language has capital letters, and one emoji) that does not repeat or nearly repeat an existing one. Otherwise null.
-goals: keys of the active goals this save clearly helps with. Usually empty. When a save does help a goal, let that steer the write-up: lead with the part that serves the goal, and suggest a reminder more readily, because a doable or dated step toward a goal is worth one.
+goals: keys of the active goals this save clearly helps with. Usually empty. When a save does help a goal, let that steer the write-up: lead with the part that serves the goal. A dated step toward a goal is more likely to be worth a reminder, but only within the reminder rules below: tips and how-to content toward a goal still get none.
 
 ${REMINDER_RULES}
 
@@ -306,6 +335,8 @@ ${languageRule(input.language)} The transcript, if you give one, keeps the words
   ];
   const facts = factLines(input.facts);
   if (facts) lines.push(facts);
+  const reminders = knownReminderLines(input.reminders);
+  if (reminders) lines.push(reminders);
   if (input.type === 'recording' && input.title) lines.push(`The person called this recording: ${input.title.slice(0, 200)}`);
   if (input.notes?.length) {
     const typed = input.notes.slice(0, 200).map((note) => `[${clockLabel(note.t)}] ${note.text.replace(/\s+/g, ' ').slice(0, 500)}`);

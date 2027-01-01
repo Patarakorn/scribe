@@ -20,7 +20,7 @@ describe('stand-in triage', () => {
   it('files the grocery screenshot in Fun and suggests a Saturday reminder', () => {
     const result = normalizeTriage(fakeTriageRaw({ type: 'screenshot', width: 900, height: 1948, areas, today }), areas)!;
     expect(result.areas[0]).toEqual({ area_id: id(3), confidence: 0.86 });
-    expect(result.reminder).toEqual({ title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00' });
+    expect(result.reminder).toEqual({ title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', repeat: null });
     expect(result.kind).toBe('screenshot');
   });
 
@@ -41,7 +41,7 @@ describe('stand-in triage', () => {
     const result = normalizeTriage(fakeTriageRaw({ type: 'note', text, areas, today }), areas)!;
     expect(isLowConfidence(result)).toBe(true);
     expect(result.new_area).toEqual({ name: 'Hosting', emoji: '🍲' });
-    expect(result.reminder).toEqual({ title: 'Hot pot Saturday', due_date: '2026-12-26', due_time: null });
+    expect(result.reminder).toEqual({ title: 'Hot pot Saturday', due_date: '2026-12-26', due_time: null, repeat: null });
   });
 
   it('proposes an Area for someone who has none yet', () => {

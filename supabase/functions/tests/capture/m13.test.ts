@@ -583,8 +583,9 @@ Deno.test('moved: the suggestion is changed in place, so the card that shows it 
   const b = moved({ triage: { body: () => ({ kind: 'screenshot', areas: [], new_area: null, reminder: { title: 'File the friction log', due_date: null, due_time: null } }) } });
   b.tables.reminders.push(reminder('r-old', { status: 'suggested' }));
   const body = await json(await handleCapture(post({ action: 'moved', id: ONE, was_area_ids: [FUN] }), b.deps));
-  assertEquals(body.reminder, { id: 'r-old', title: 'File the friction log', due_date: null, due_time: null });
-  assertEquals(b.tables.reminders.map((row) => [row.id, row.title, row.due_date, row.due_time, row.status]), [['r-old', 'File the friction log', null, null, 'suggested']]);
+  // Said with no day or time, it is given the next sensible one (M18): two hours on from 10:00 in New York.
+  assertEquals(body.reminder, { id: 'r-old', title: 'File the friction log', due_date: '2026-12-24', due_time: '12:00', repeat_rule: null });
+  assertEquals(b.tables.reminders.map((row) => [row.id, row.title, row.due_date, row.due_time, row.repeat_rule, row.status]), [['r-old', 'File the friction log', '2026-12-24', '12:00', null, 'suggested']]);
 });
 
 Deno.test('moved: two requests at once leave one suggestion, not two', async () => {

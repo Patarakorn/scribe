@@ -107,7 +107,39 @@ const firstClause = (text: string) => text.trim().split(/[.:\n?!]/)[0].trim().sl
  */
 const MEDIUM_SLIP = /\bscreenshot pile\b/i;
 
+// ------------------------------------------------------------------ suggested reminders (M18)
+
+/** Engagement bait in a caption ("Comment CUT and I'll send you the list"): never a reminder. */
+const BAIT = /\b[Cc]omment\s+["“'‘]?[A-Z]{2,}\b/;
+const SIX_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/**
+ * The reminder a save asks for in so many words ("Create a reminder to go to the gym every day
+ * except for Sunday"), with its repeat. Null when the save asks for none.
+ */
+export function fakeAskedReminder(text: string): { title: string; due_date: null; due_time: null; repeat: { every: 'day' | 'week'; weekdays: string[] | null } | null } | null {
+  const asked = text.match(/\b(?:remind me to|reminder to)\s+(.+?)(?=\s+every\b|\s+daily\b|[.,;!?\n]|$)/i)?.[1]?.trim();
+  if (!asked) return null;
+  const repeat = /\bevery ?day,? except (?:for )?sundays?\b/i.test(text)
+    ? { every: 'week' as const, weekdays: SIX_DAYS }
+    : /\bevery ?day\b|\bdaily\b/i.test(text)
+      ? { every: 'day' as const, weekdays: null }
+      : null;
+  return { title: `${asked[0].toUpperCase()}${asked.slice(1)}`.slice(0, 60), due_date: null, due_time: null, repeat };
+}
+
+/** What the stand-in suggests for a save, with M18's two new rules: bait gets nothing, a request gets what it asks. */
+function sharpened<T extends { reminder: unknown }>(answer: T, text: string): T {
+  return BAIT.test(text) ? { ...answer, reminder: null } : answer;
+}
+
 function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
+  const answer = noteAnswerBase(text, areas, today);
+  const asked = fakeAskedReminder(text);
+  return asked ? { ...answer, reminder: asked } : answer;
+}
+
+function noteAnswerBase(text: string, areas: readonly AreaRef[], today: string) {
   if (MEDIUM_SLIP.test(text)) return { areas: [], new_area: { name: 'App Screenshots', emoji: '📸' }, reminder: null };
   // Unsure too, with a proposal no flow ever creates, so a flow can rely on the question being asked (M17).
   if (PICNIC.test(text)) {
@@ -119,11 +151,11 @@ function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
     return {
       areas: guess ? [{ key: guess, confidence: 0.35 }] : [],
       new_area: { name: 'Hosting', emoji: '🍲' },
-      reminder: /saturday/i.test(text) ? { title: firstClause(text), due_date: comingWeekday(today, 6), due_time: null } : null,
+      reminder: /saturday/i.test(text) ? { title: firstClause(text), due_date: comingWeekday(today, 6), due_time: null, repeat: null } : null,
     };
   }
   const topic = TOPICS.find((entry) => entry.test.test(text));
-  return { ...file(areas, topic?.area ?? FUN), reminder: null };
+  return { ...file(areas, topic?.area ?? FUN), reminder: null as ReturnType<typeof fakeAskedReminder> };
 }
 
 // ------------------------------------------------------------------ a note about a save (M13)
@@ -174,7 +206,7 @@ export type FakeTriageInput = {
 };
 
 export function fakeTriageRaw(input: FakeTriageInput): unknown {
-  const base = triageAnswer(input) as { kind: unknown; areas: unknown[]; new_area: unknown; reminder: unknown };
+  const base = sharpened(triageAnswer(input) as { kind: unknown; areas: unknown[]; new_area: unknown; reminder: unknown }, input.text ?? '');
   const own = answerArea(base, input.areas);
   // The person said where it is: a reminder that fits another kind of save is not suggested.
   if (input.filed) return input.filed.some((name) => sameName(own, name)) ? base : { ...base, reminder: null };
@@ -202,7 +234,7 @@ function triageAnswer(input: FakeTriageInput): unknown {
   return {
     kind: input.type,
     ...file(input.areas, match.area),
-    reminder: groceries ? { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00' } : null,
+    reminder: groceries ? { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00', repeat: null } : null,
   };
 }
 
@@ -262,7 +294,7 @@ const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: nu
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = byNote(withPlaces(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input), input);
+  const answer = sharpened(byNote(withPlaces(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input), input), input.rawText);
   if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
   const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
@@ -319,7 +351,7 @@ function withGoals(answer: Answer, input: FakeUnderstandInput): Answer {
   const goals = (input.goals ?? []).flatMap((goal, index) => (fakeGoalFits(goal.text, text) ? [`g${index + 1}`] : []));
   if (goals.length === 0) return answer;
   const day = WEEKDAYS.findIndex((name) => new RegExp(`\\b${name}\\b`, 'i').test(input.rawText));
-  const reminder = answer.reminder ?? (day >= 0 && !input.combined ? { title: firstClause(input.rawText).slice(0, 60), due_date: comingWeekday(input.today, day), due_time: null } : null);
+  const reminder = answer.reminder ?? (day >= 0 && !input.combined ? { title: firstClause(input.rawText).slice(0, 60), due_date: comingWeekday(input.today, day), due_time: null, repeat: null } : null);
   return { ...answer, goals, reminder };
 }
 
@@ -394,7 +426,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
       view: 'list',
       blocks: [block('p', 'Hot pot at home on Saturday at 7 PM. Eight things to buy first.')],
       actionables: GROCERIES.map((text) => ({ text, detail: null, url: null, reminder_title: null })),
-      reminder: { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00' },
+      reminder: { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00', repeat: null },
     };
   }
   if (match === FLYER) {
@@ -417,7 +449,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
         { text: 'Bring your student ID', detail: null, url: null, reminder_title: null },
       ],
       places: [{ name: 'Sanders Theatre', neighborhood: 'Cambridge', city: 'Cambridge', address: '45 Quincy St, Cambridge', note: 'Winter concert, Jan 16 at 8 PM.' }],
-      reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00' },
+      reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00', repeat: null },
       event: {
         title: 'Winter concert',
         organizer: 'University Symphony',
@@ -697,7 +729,8 @@ export function fakeChaptersRaw(input: { text: string; max: number }): unknown {
 function recordingAnswer(input: FakeUnderstandInput): unknown {
   const spoken = parseTimedText(input.rawText).filter((line) => !isMarkerLine(line.text));
   const answer = noteAnswer(`${input.title ?? ''} ${spoken.map((line) => line.text).join(' ').slice(0, 4000)}`, input.areas, input.today);
-  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area };
+  // A voice note is suggested a reminder only when it asks for one (M18).
+  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area, reminder: fakeAskedReminder(spoken.map((line) => line.text).join(' ')) };
   const every = Math.max(1, Math.ceil(spoken.length / 6));
   const heads = spoken.filter((_, index) => index % every === 0);
   const length = spoken.at(-1)?.t ?? 0;

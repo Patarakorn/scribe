@@ -20,7 +20,7 @@ describe('normalizeTriage', () => {
     const result = normalizeTriage(raw(), areas)!;
     expect(result.areas).toEqual([{ area_id: fun.id, confidence: 0.82 }]);
     expect(result.kind).toBe('screenshot');
-    expect(result.reminder).toEqual({ title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00' });
+    expect(result.reminder).toEqual({ title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', repeat: null });
     expect(TriageResult.safeParse(result).success).toBe(true);
   });
 
@@ -62,12 +62,13 @@ describe('normalizeTriage', () => {
 
   it('keeps a reminder’s title when its date or time is not usable', () => {
     const result = normalizeTriage(raw({ reminder: { title: ' Call the ryokan ', due_date: 'Saturday', due_time: '9am' } }), areas)!;
-    expect(result.reminder).toEqual({ title: 'Call the ryokan', due_date: null, due_time: null });
+    expect(result.reminder).toEqual({ title: 'Call the ryokan', due_date: null, due_time: null, repeat: null });
     expect(normalizeTriage(raw({ reminder: { title: '  ', due_date: null, due_time: null } }), areas)!.reminder).toBeNull();
     expect(normalizeTriage(raw({ reminder: { title: 'x', due_date: '2026-02-31', due_time: '25:00' } }), areas)!.reminder).toEqual({
       title: 'x',
       due_date: null,
       due_time: null,
+      repeat: null,
     });
   });
 
