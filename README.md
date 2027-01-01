@@ -18,7 +18,7 @@ Built with Expo (React Native) and Supabase, with AWS for background work. See `
 | `supabase/functions/mcp`, `connect` | Scribe's library for another app (M16). `mcp` is an Edge Function that speaks the Model Context Protocol: four read-only tools, for an app the person approved through Supabase Auth's OAuth server. `connect` is the static web page where they approve an app or remove one; it is not part of the app and has no build step |
 | `workers` | AWS Lambda functions and their SAM template (queue, dead-letter queue, dispatcher, durable worker). `workers/src/links` reads links: the guarded fetch, the page reader and the Supadata client. `workers/src/pdf` draws a PDF's pages as pictures with PDFium (WebAssembly, inside the bundle), for the deck |
 | `docs/DEVIATIONS.md` | Where the build differs from the PRD or the design, and why |
-| `docs/back-tap.md` | How to open Scribe's capture sheet, or send it a screenshot, with a tap on the back of the phone: two Shortcuts and where to bind them |
+| `docs/back-tap.md` | How to start a voice note in Scribe, or send it a screenshot, with a tap on the back of the phone: two Shortcuts and where to bind them (the first is also in the app, Profile › Back Tap shortcut) |
 
 ## Run the app
 
@@ -105,7 +105,7 @@ Install Maestro with `brew trust mobile-dev-inc/tap` and `brew install mobile-de
 
 The share card is its own target, so a change to `targets/share` needs a native build (`npx expo run:ios`), not a reload. It talks to the `capture` function with a capture token that Scribe makes at sign-in and removes at sign-out; the server keeps only the token's hash. To try it on a simulator, sign in to Scribe, open a page in Safari, choose Share, then Scribe. It takes photos too, up to ten at a time: share them from Photos. The token can save a link or one picture and settle it, and nothing else, and it reaches only the saves its own phone's card made (`items.card_device_id`); `docs/DEVIATIONS.md` (M15) says what a stolen one could do.
 
-`scribe://capture` opens the capture sheet from outside the app, and `?mode=note`, `camera`, `record` or `voice` goes straight to that source. On a simulator: `xcrun simctl openurl booted 'scribe://capture?mode=note'`. `docs/back-tap.md` binds it to Back Tap.
+`scribe://capture` opens the capture sheet from outside the app, and `?mode=note`, `camera`, `record`, `voice` or `reminder` goes straight to that source. On a simulator: `xcrun simctl openurl booted 'scribe://capture?mode=voice'`. `docs/back-tap.md` binds `scribe://capture?mode=voice` to Back Tap as a Shortcut called "Voice note", so a double tap on the back of the phone starts a voice note; the same steps are in the app under Profile › Shortcuts › Back Tap shortcut.
 
 The Supadata key that reads videos and reels lives in Parameter Store. Store it with `node workers/scripts/wire-secrets.mjs supadata`. The local worker uses a stand-in reader unless `SUPADATA_API_KEY` is set.
 

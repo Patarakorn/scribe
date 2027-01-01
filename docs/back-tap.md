@@ -2,36 +2,41 @@
 
 Two Shortcuts, each bound to Back Tap, so that a save starts without finding Scribe first. Setting both up takes about two minutes.
 
-- **Quick capture** opens Scribe's capture sheet, or goes straight to a note, the camera or the recorder.
+- **Voice note** starts a voice note in Scribe at once: double-tap, talk, done. (Before M18 this Shortcut was called Quick capture and opened the capture sheet; the same Shortcut can still open any source, see the table.)
 - **Screenshot to Scribe** takes a screenshot of whatever is on screen, Scribe included, and opens Scribe's compose sheet with it attached, ready for a line about what it is.
 
 This guide was written before either was tried on a phone (`docs/verify/m15.md`, V9). The steps follow iOS 18; a menu may be named a little differently on another version.
 
+The same steps are in the app: **Profile** › **Shortcuts** › **Back Tap shortcut**, with a button that copies the link for you.
+
 You need to be signed in to Scribe. Signed out, the link opens Scribe's sign-in screen and nothing else, and "Save to Scribe" says "Open Scribe and sign in first."
 
-## 1. Quick capture
+## 1. Voice note
 
 1. Open the **Shortcuts** app and tap **+**.
 2. Tap **Add Action**, search for **Open URLs** and choose it.
-3. Tap the faint **URL** and type one of these:
+3. Tap the faint **URL** and paste `scribe://capture?mode=voice` (in Scribe, **Profile** › **Back Tap shortcut** › **Copy link** puts it on the clipboard).
+4. Tap the name at the top, choose **Rename** and call it **Voice note**. Tap **Done**.
 
-   | Type this | What it opens |
-   | --- | --- |
-   | `scribe://capture` | The capture sheet, with every source |
-   | `scribe://capture?mode=note` | A note, with the keyboard up |
-   | `scribe://capture?mode=camera` | The camera |
-   | `scribe://capture?mode=record` | The recorder, already recording |
-   | `scribe://capture?mode=voice` | A voice note, already recording |
+Run it once from the Shortcuts app. The first time, iOS may ask whether the Shortcut may open Scribe; allow it. The voice note asks for the microphone the first time, as it does from the + button.
 
-4. Tap the name at the top, choose **Rename** and call it **Quick capture**. Tap **Done**.
+The same Shortcut can open something else instead. Put one of these links in step 3 (and name the Shortcut after it):
 
-Run it once from the Shortcuts app. The first time, iOS may ask whether the Shortcut may open Scribe; allow it. The camera and the recorder ask for the camera and the microphone the first time, as they do from the + button.
+| Link | What it opens |
+| --- | --- |
+| `scribe://capture?mode=voice` | A voice note, already recording (the one above) |
+| `scribe://capture?mode=reminder` | A reminder, listening: say it, and it is set |
+| `scribe://capture` | The capture sheet, with every source |
+| `scribe://capture?mode=note` | A note, with the keyboard up |
+| `scribe://capture?mode=camera` | The camera |
+| `scribe://capture?mode=record` | The recorder, already recording |
 
 Good to know:
 
 - The sheet opens over whatever screen Scribe was showing. Nothing you were doing is put away.
 - If you are in the middle of writing a save (the compose sheet or a new Area), the link does nothing, so no typed words are lost.
 - If a recording is already running, `mode=record` and `mode=voice` show that recording. They never start a second one and never stop the first.
+- A second Shortcut with `scribe://capture?mode=reminder` (call it **Reminder**) can go on Triple Tap or the Action Button, if you would rather say reminders than record notes.
 
 ## 2. Screenshot to Scribe
 
@@ -53,19 +58,19 @@ If you run the Shortcut again while a compose sheet is open, the open one is lef
 ## 3. Bind them to Back Tap
 
 1. Open **Settings** › **Accessibility** › **Touch** › **Back Tap** (at the bottom).
-2. Tap **Double Tap**, scroll down to **Shortcuts** and choose **Quick capture**.
+2. Tap **Double Tap**, scroll down to **Shortcuts** and choose **Voice note**.
 3. Go back, tap **Triple Tap** and choose **Screenshot to Scribe**.
 
 Tap the back of the phone firmly, twice or three times, near the middle. It works through most cases. It does not work while the phone is locked.
 
-Which gesture gets which Shortcut is up to you. Double Tap fires by accident more often, so the one that is harmless when it does (Quick capture) is the better fit there.
+Which gesture gets which Shortcut is up to you. Double Tap is the quickest to reach, so it suits the Shortcut you use most, which for most people is the voice note.
 
 ## The Action Button instead
 
 On an iPhone with an Action Button (iPhone 15 Pro and later):
 
 1. Open **Settings** › **Action Button**.
-2. Swipe to **Shortcut**, tap **Choose a Shortcut** and pick **Quick capture** or **Screenshot to Scribe**.
+2. Swipe to **Shortcut**, tap **Choose a Shortcut** and pick **Voice note**, **Reminder** or **Screenshot to Scribe**.
 
 Press and hold the button to run it. The Action Button holds one Shortcut, so the other can stay on Back Tap.
 

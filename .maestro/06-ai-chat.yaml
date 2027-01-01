@@ -1,20 +1,48 @@
+# M18: the AI chat tile gave its place to Reminder. A share link from ChatGPT, Claude or Gemini
+# goes in through Paste link, and a conversation pasted into Note is saved as an AI chat, as the
+# tile saved them. Leaves two AI chats in `owner`'s library: the stand-in reader's shared chat
+# ("Should tool permissions for an agent live in …") and "How do I deploy an agent safely".
 appId: com.percemato.scribe
 name: 06-ai-chat
 tags:
   - capture
+  - links
 ---
 - runFlow: common/sign-in.yaml
 - tapOn:
     id: capture-button
-- tapOn:
+- assertNotVisible: 'AI chat'
+- assertNotVisible:
     id: source-chat
-- assertVisible: 'Add an AI chat'
-# The white button is off until the field has something in it, on every sheet.
+
+# A ChatGPT share link in Paste link is an AI chat.
+- tapOn:
+    id: source-link
+- tapOn:
+    id: link-input
+- inputText: 'https://chatgpt.com/share/6761-m18a-chat'
+- tapOn:
+    id: link-save
+- extendedWaitUntil:
+    visible:
+      id: review-title
+      text: 'Saved to .*'
+    timeout: 10000
+- assertVisible: 'Chat · just now'
+- tapOn:
+    id: review-skip
+
+# A conversation pasted into Note is an AI chat too. Save is off until the field has something in it.
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-note
+- assertVisible: 'Write a note'
 - assertVisible:
     id: text-save
     enabled: false
 - tapOn:
-    id: chat-input
+    id: note-input
 - inputText: "User: How do I deploy an agent safely\nAssistant: Start with a small durable function and add checks."
 - assertVisible:
     id: text-save
@@ -29,9 +57,16 @@ tags:
 - assertVisible: 'Chat · just now'
 - tapOn:
     id: review-skip
+
+# Both are read as AI chats: the pasted one opens as a thread.
 - tapOn:
     id: tab-areas
 - tapOn: 'Building'
 - extendedWaitUntil:
     visible: 'How do I deploy an agent safely.*'
     timeout: 20000
+- tapOn: 'How do I deploy an agent safely.*'
+- extendedWaitUntil:
+    visible:
+      id: thread-view
+    timeout: 10000
