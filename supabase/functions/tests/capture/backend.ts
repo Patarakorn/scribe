@@ -26,7 +26,8 @@ export const ENV: Record<string, string> = {
 
 type Row = Record<string, unknown>;
 // recording_segments is read by its owner and written by the server only, so it is not in this list.
-const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes', 'item_goals', 'memory_facts', 'reminder_areas']);
+// item_revisions (M18): what Ask's edit put back on Undo, read and marked undone with the person's token.
+const USER_TABLES = new Set(['items', 'areas', 'item_areas', 'reminders', 'profiles', 'goals', 'corrections', 'devices', 'recording_notes', 'item_goals', 'memory_facts', 'reminder_areas', 'item_revisions']);
 // A person may answer a proposal (its status) and nothing else: rows are made and removed by the server.
 const USER_PATCH_ONLY: Record<string, string[]> = { item_relations: ['status'] };
 const SERVER_ONLY_WRITES = new Set(['job_log', 'usage_daily']);
@@ -89,6 +90,7 @@ export function backend(options: { env?: Record<string, string>; triage?: Triage
     item_relations: [],
     item_goals: [],
     memory_facts: [],
+    item_revisions: [],
   };
   const files = new Set<string>();
   /** What the server put in storage itself (M15: a shared picture's thumbnail): its type and size, by path. */

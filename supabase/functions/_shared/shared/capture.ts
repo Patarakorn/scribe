@@ -318,7 +318,10 @@ export type SpokenReminder = { id: string; title: string; due_date: string; due_
 /** `found: false`: nothing in what was said asks for a reminder, and nothing was made. */
 export type SpokenRemindersResponse = { found: boolean; reminders: SpokenReminder[] };
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart, SpokenReminders]);
+/** Undo on Ask's Edited card (M18): the save gets back the words it had before that edit. */
+const RevisionUndo = z.object({ action: z.literal('revision_undo'), revision_id: z.uuid() });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart, SpokenReminders, RevisionUndo]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
