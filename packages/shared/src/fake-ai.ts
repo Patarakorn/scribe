@@ -3,7 +3,7 @@
 // fixtures. It answers in the same raw shape as the real models, so everything downstream of
 // the model call runs for real. It is never used on a hosted project.
 import { assistantName, parseChatTurns } from './chat';
-import { comingWeekday } from './dates';
+import { addDays, comingWeekday } from './dates';
 import { FAKE_LECTURE, fakeSlide } from './fake-deck';
 import { FAKE_HARNESS, FAKE_MOBILITY, FAKE_PAGE, FAKE_PUSH_DAY, FAKE_SALMON, FAKE_TOKYO, fakeLinkAreas } from './fake-links';
 import { isLinkType, type ItemType } from './items';
@@ -107,7 +107,39 @@ const firstClause = (text: string) => text.trim().split(/[.:\n?!]/)[0].trim().sl
  */
 const MEDIUM_SLIP = /\bscreenshot pile\b/i;
 
+// ------------------------------------------------------------------ suggested reminders (M18)
+
+/** Engagement bait in a caption ("Comment CUT and I'll send you the list"): never a reminder. */
+const BAIT = /\b[Cc]omment\s+["“'‘]?[A-Z]{2,}\b/;
+const SIX_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/**
+ * The reminder a save asks for in so many words ("Create a reminder to go to the gym every day
+ * except for Sunday"), with its repeat. Null when the save asks for none.
+ */
+export function fakeAskedReminder(text: string): { title: string; due_date: null; due_time: null; repeat: { every: 'day' | 'week'; weekdays: string[] | null } | null } | null {
+  const asked = text.match(/\b(?:remind me to|reminder to)\s+(.+?)(?=\s+every\b|\s+daily\b|[.,;!?\n]|$)/i)?.[1]?.trim();
+  if (!asked) return null;
+  const repeat = /\bevery ?day,? except (?:for )?sundays?\b/i.test(text)
+    ? { every: 'week' as const, weekdays: SIX_DAYS }
+    : /\bevery ?day\b|\bdaily\b/i.test(text)
+      ? { every: 'day' as const, weekdays: null }
+      : null;
+  return { title: `${asked[0].toUpperCase()}${asked.slice(1)}`.slice(0, 60), due_date: null, due_time: null, repeat };
+}
+
+/** What the stand-in suggests for a save, with M18's two new rules: bait gets nothing, a request gets what it asks. */
+function sharpened<T extends { reminder: unknown }>(answer: T, text: string): T {
+  return BAIT.test(text) ? { ...answer, reminder: null } : answer;
+}
+
 function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
+  const answer = noteAnswerBase(text, areas, today);
+  const asked = fakeAskedReminder(text);
+  return asked ? { ...answer, reminder: asked } : answer;
+}
+
+function noteAnswerBase(text: string, areas: readonly AreaRef[], today: string) {
   if (MEDIUM_SLIP.test(text)) return { areas: [], new_area: { name: 'App Screenshots', emoji: '📸' }, reminder: null };
   // Unsure too, with a proposal no flow ever creates, so a flow can rely on the question being asked (M17).
   if (PICNIC.test(text)) {
@@ -119,11 +151,11 @@ function noteAnswer(text: string, areas: readonly AreaRef[], today: string) {
     return {
       areas: guess ? [{ key: guess, confidence: 0.35 }] : [],
       new_area: { name: 'Hosting', emoji: '🍲' },
-      reminder: /saturday/i.test(text) ? { title: firstClause(text), due_date: comingWeekday(today, 6), due_time: null } : null,
+      reminder: /saturday/i.test(text) ? { title: firstClause(text), due_date: comingWeekday(today, 6), due_time: null, repeat: null } : null,
     };
   }
   const topic = TOPICS.find((entry) => entry.test.test(text));
-  return { ...file(areas, topic?.area ?? FUN), reminder: null };
+  return { ...file(areas, topic?.area ?? FUN), reminder: null as ReturnType<typeof fakeAskedReminder> };
 }
 
 // ------------------------------------------------------------------ a note about a save (M13)
@@ -174,7 +206,7 @@ export type FakeTriageInput = {
 };
 
 export function fakeTriageRaw(input: FakeTriageInput): unknown {
-  const base = triageAnswer(input) as { kind: unknown; areas: unknown[]; new_area: unknown; reminder: unknown };
+  const base = sharpened(triageAnswer(input) as { kind: unknown; areas: unknown[]; new_area: unknown; reminder: unknown }, input.text ?? '');
   const own = answerArea(base, input.areas);
   // The person said where it is: a reminder that fits another kind of save is not suggested.
   if (input.filed) return input.filed.some((name) => sameName(own, name)) ? base : { ...base, reminder: null };
@@ -202,7 +234,7 @@ function triageAnswer(input: FakeTriageInput): unknown {
   return {
     kind: input.type,
     ...file(input.areas, match.area),
-    reminder: groceries ? { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00' } : null,
+    reminder: groceries ? { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00', repeat: null } : null,
   };
 }
 
@@ -262,7 +294,7 @@ const empty = { blocks: [], actionables: [], places: [], goals: [], reminder: nu
 const block = (type: string, text: string) => ({ type, text, attribution: null, name: null, neighborhood: null });
 
 export function fakeUnderstandRaw(input: FakeUnderstandInput): unknown {
-  const answer = byNote(withPlaces(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input), input);
+  const answer = sharpened(byNote(withPlaces(withGoals(whereFiled(understandAnswer(input) as Answer, input), input), input), input), input.rawText);
   if (answer.view === 'media_only') return answer;
   const note = input.contextNote?.trim();
   const chats = (input.linkedChats ?? []).flatMap((chat) => [block('h', LINKED_CHAT_HEADING), block('p', chatSettled(chat.text))]);
@@ -319,7 +351,7 @@ function withGoals(answer: Answer, input: FakeUnderstandInput): Answer {
   const goals = (input.goals ?? []).flatMap((goal, index) => (fakeGoalFits(goal.text, text) ? [`g${index + 1}`] : []));
   if (goals.length === 0) return answer;
   const day = WEEKDAYS.findIndex((name) => new RegExp(`\\b${name}\\b`, 'i').test(input.rawText));
-  const reminder = answer.reminder ?? (day >= 0 && !input.combined ? { title: firstClause(input.rawText).slice(0, 60), due_date: comingWeekday(input.today, day), due_time: null } : null);
+  const reminder = answer.reminder ?? (day >= 0 && !input.combined ? { title: firstClause(input.rawText).slice(0, 60), due_date: comingWeekday(input.today, day), due_time: null, repeat: null } : null);
   return { ...answer, goals, reminder };
 }
 
@@ -394,7 +426,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
       view: 'list',
       blocks: [block('p', 'Hot pot at home on Saturday at 7 PM. Eight things to buy first.')],
       actionables: GROCERIES.map((text) => ({ text, detail: null, url: null, reminder_title: null })),
-      reminder: { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00' },
+      reminder: { title: 'Buy groceries', due_date: comingWeekday(input.today, 6), due_time: '10:00', repeat: null },
     };
   }
   if (match === FLYER) {
@@ -417,7 +449,7 @@ function understandAnswer(input: FakeUnderstandInput): unknown {
         { text: 'Bring your student ID', detail: null, url: null, reminder_title: null },
       ],
       places: [{ name: 'Sanders Theatre', neighborhood: 'Cambridge', city: 'Cambridge', address: '45 Quincy St, Cambridge', note: 'Winter concert, Jan 16 at 8 PM.' }],
-      reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00' },
+      reminder: { title: 'Winter concert tomorrow, 8 PM', due_date: '2027-01-15', due_time: '18:00', repeat: null },
       event: {
         title: 'Winter concert',
         organizer: 'University Symphony',
@@ -697,7 +729,8 @@ export function fakeChaptersRaw(input: { text: string; max: number }): unknown {
 function recordingAnswer(input: FakeUnderstandInput): unknown {
   const spoken = parseTimedText(input.rawText).filter((line) => !isMarkerLine(line.text));
   const answer = noteAnswer(`${input.title ?? ''} ${spoken.map((line) => line.text).join(' ').slice(0, 4000)}`, input.areas, input.today);
-  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area };
+  // A voice note is suggested a reminder only when it asks for one (M18).
+  const filed = { areas: answer.areas.filter((entry) => entry.confidence >= 0.6).map((entry) => entry.key), new_area: answer.new_area, reminder: fakeAskedReminder(spoken.map((line) => line.text).join(' ')) };
   const every = Math.max(1, Math.ceil(spoken.length / 6));
   const heads = spoken.filter((_, index) => index % every === 0);
   const length = spoken.at(-1)?.t ?? 0;
@@ -905,6 +938,8 @@ export type FakeChatInput = {
   shown: { kind: string; item_id: string | null; title: string | null }[];
   /** The tools that have run for this question so far, in order. */
   results: FakeToolResult[];
+  /** The saves the question is limited to by its context chips ("Ask about this"), M18. */
+  items?: string[];
 };
 export type FakeChatStep = { text?: string; calls?: { tool: string; input: Record<string, unknown> }[] };
 
@@ -961,6 +996,73 @@ const RAIL = {
   beyond: 'For five days inside Tokyo, a prepaid transit card is usually the cheaper choice. A national pass starts to make sense when you add a return trip to Kyoto or Osaka.',
 };
 
+// ------------------------------------------------------------------ Ask edits a save (M18)
+
+/** The edits the stand-in knows how to make. Anything else goes to the usual rules. */
+const EDITS_KNOWN = [
+  /^(?:please\s+)?(?:make|shorten|cut)\b.*\bsummary\b/i,
+  /^(?:please\s+)?add (?:a )?(?:section|part) (?:on|about) /i,
+  /^(?:please\s+)?(?:remove|delete|drop|cut) the last paragraph\b/i,
+  /^(?:please\s+)?rename (?:it|this|the save)\b/i,
+];
+
+/** A shorter summary line that always reads differently: the first sentence, else the first clause, else half the words. */
+export function shorterSummary(dek: string): string {
+  const text = dek.replace(/\s+/g, ' ').trim();
+  const sentence = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
+  if (sentence !== text) return sentence;
+  const clause = text.split(/[,;:—–]/)[0].replace(/[.!?]+$/, '').trim();
+  if (clause && clause.length < text.replace(/[.!?]+$/, '').length) return `${clause}.`;
+  const words = text.replace(/[.!?]+$/, '').split(' ');
+  return `${words.slice(0, Math.max(1, Math.floor(words.length / 2))).join(' ')}.`;
+}
+
+type WriteupRead = { item_id: string; title: string; dek: string | null; blocks: { i: number; type: string }[] };
+
+/** The edit the stand-in makes for a request it knows, from the write-up it read. Null when it knows none. */
+function fakeEdit(question: string, writeup: WriteupRead): Record<string, unknown> | null {
+  const kept = writeup.blocks.map((block) => ({ keep: block.i }));
+  if (/\bsummary\b/i.test(question) && /\b(shorten|shorter|short|one sentence|brief)\b/i.test(question) && writeup.dek) {
+    return { dek: shorterSummary(writeup.dek), summary: 'Shortened the summary' };
+  }
+  const section = question.match(/\badd (?:a )?(?:section|part) (?:on|about) (.+?)[.!]?$/i);
+  if (section) {
+    const topic = section[1].trim();
+    return { blocks: [...kept, { type: 'h', text: capitalize(topic) }, { type: 'p', text: `A section on ${topic}, to fill in.` }], summary: `Added a section on ${topic}` };
+  }
+  if (/\b(remove|delete|drop|cut) the last paragraph\b/i.test(question)) {
+    const last = writeup.blocks.findLast((block) => block.type === 'p');
+    if (!last) return null;
+    return { blocks: kept.filter((entry) => entry.keep !== last.i), summary: 'Removed the last paragraph' };
+  }
+  const rename = question.match(/^(?:please\s+)?rename (?:it|this|the save)\s+(?:to\s+)?(.+?)[.!]?$/i);
+  if (rename) return { title: rename[1].trim(), summary: `Renamed it ${rename[1].trim()}` };
+  return null;
+}
+
+/**
+ * Editing a save the question is about (M18): the save chipped with "Ask about this", else the
+ * one the last answer edited or showed. Read its write-up, send the edit, confirm in a sentence.
+ * Null for anything that is not a request to change a save's words.
+ */
+function fakeEditStep(input: FakeChatInput, question: string, last: (tool: string) => Record<string, unknown> | undefined): FakeChatStep | null {
+  if (!EDITS_KNOWN.some((known) => known.test(question))) return null;
+  const target = input.items?.[0] ?? input.shown.find((card) => card.item_id && (card.kind === 'edit' || card.kind === 'save'))?.item_id ?? null;
+  if (!target) return null;
+  const read = last('get_writeup');
+  if (!read) return { calls: [{ tool: 'get_writeup', input: { item_id: target } }] };
+  if (typeof read.error === 'string') return { text: `I couldn’t change it. ${read.error}` };
+  const done = last('edit_save');
+  if (done) {
+    if (typeof done.error === 'string') return { text: `I couldn’t change it. ${done.error}` };
+    const summary = (done.edited as { summary?: string } | undefined)?.summary ?? 'Changed it';
+    return { text: `Done. ${summary}.` };
+  }
+  const edit = fakeEdit(question, read as unknown as WriteupRead);
+  if (!edit) return { text: 'I’m not sure what to change. Tell me which part, and how.' };
+  return { calls: [{ tool: 'edit_save', input: { item_id: target, ...edit } }] };
+}
+
 /**
  * The stand-in for the chat model: given the question and what the tools have returned so far,
  * the next step. It follows the same rules the real model is given (search first, cards before
@@ -977,6 +1079,9 @@ export function fakeChatStep(input: FakeChatInput): FakeChatStep {
   }
 
   if (/^what can i ask\b/i.test(question)) return last('plain_reply') ? {} : call('plain_reply', { kind: 'help' });
+
+  const editing = fakeEditStep(input, question, last);
+  if (editing) return editing;
 
   const remind = question.match(/^remind me\s+(?:(.+?)\s+)?to\s+(.+?)[.!]?$/i);
   if (remind) {
@@ -1116,4 +1221,85 @@ export function fakeConversationTitle(question: string, answer: string): { title
   if (topic) return { title: topic.title, summary: topic.summary };
   const first = answer.split(/(?<=[.!?])\s/)[0] ?? '';
   return { title: clip(capitalize(asked.replace(/[?.!]+$/, '')), 40), summary: clip(first, 60) };
+}
+
+// ------------------------------------------------------------------ a reminder said out loud (M18)
+
+const SPOKEN_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const SPOKEN_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+const DAY_NAME = `(${SPOKEN_DAYS.join('|')})s?`;
+/** The words of a request that say when, taken out of the title. */
+const WHEN_WORDS = [
+  new RegExp(`\\bevery day except (?:on )?${DAY_NAME}`, 'gi'),
+  new RegExp(`\\bevery ${DAY_NAME}(?:\\s+and\\s+${DAY_NAME})*`, 'gi'),
+  /\bevery (?:day|week|month|morning|evening|weekday)\b|\b(?:daily|weekly|monthly)\b/gi,
+  /\bon the \d{1,2}(?:st|nd|rd|th)?\b/gi,
+  new RegExp(`\\b(?:on |this |next )?${DAY_NAME}\\b`, 'gi'),
+  /\b(?:today|tonight|tomorrow)\b/gi,
+  /\bat \d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?/gi,
+];
+const FILLER = /^(?:um+|uh+|hmm+|er+|okay|ok|so|nothing|never ?mind)$/i;
+/** A remark, not an ask: "the weather is nice today", "I am tired". The real model reads these as no reminder too. */
+const REMARK = /^(?:the|it|it's|its|this|that|there|i'm|i am|we're|we are|today is)\b/i;
+/** What the stand-in turns a bare noun into: "gym" is a place to go. */
+const SPOKEN_TITLES: Record<string, string> = { gym: 'Go to the gym' };
+
+const stripWhen = (clause: string) => WHEN_WORDS.reduce((rest, pattern) => rest.replace(pattern, ' '), clause).replace(/\s+/g, ' ').trim();
+
+function spokenClauses(text: string): string[] {
+  const parts = text.split(/\s*(?:[,.;!?](?!\d)|\band\b|\bthen\b)\s*/i).map((part) => part.trim()).filter(Boolean);
+  const clauses: string[] = [];
+  for (const part of parts) {
+    // "every Monday and Thursday": the second day belongs to the clause before it.
+    if (clauses.length > 0 && !stripWhen(part)) clauses[clauses.length - 1] += ` and ${part}`;
+    else clauses.push(part);
+  }
+  return clauses;
+}
+
+function spokenDraft(clause: string, today: string): { title: string; due_date: string | null; due_time: string | null; repeat: unknown } | null {
+  const words = clause.toLowerCase().replace(/^(?:please\s+)?remind me(?:\s+to)?\s+/, '').replace(/^to\s+/, '');
+  const bare = stripWhen(words);
+  if (!bare || FILLER.test(bare) || (!/^(?:please\s+)?remind me\b/i.test(clause.trim()) && REMARK.test(bare))) return null;
+  const title = SPOKEN_TITLES[bare] ?? capitalize(bare);
+
+  let repeat: { every: 'day' | 'week' | 'month'; weekdays: string[] | null } | null = null;
+  const except = words.match(new RegExp(`every day except (?:on )?${DAY_NAME}`));
+  const everyDays = [...words.matchAll(new RegExp(`every ${DAY_NAME}((?:\\s+and\\s+${DAY_NAME})*)`, 'g'))];
+  if (except) repeat = { every: 'week', weekdays: SPOKEN_CODES.filter((_, index) => SPOKEN_DAYS[index] !== except[1]) };
+  else if (everyDays.length > 0) {
+    const named = SPOKEN_DAYS.filter((name) => new RegExp(`\\b${name}`).test(everyDays.map((match) => match[0]).join(' ')));
+    repeat = { every: 'week', weekdays: SPOKEN_CODES.filter((_, index) => named.includes(SPOKEN_DAYS[index])) };
+  } else if (/\bevery weekday\b/.test(words)) repeat = { every: 'week', weekdays: ['MO', 'TU', 'WE', 'TH', 'FR'] };
+  else if (/\bevery (?:day|morning|evening)\b|\bdaily\b/.test(words)) repeat = { every: 'day', weekdays: null };
+  else if (/\bevery week\b|\bweekly\b/.test(words)) repeat = { every: 'week', weekdays: null };
+  else if (/\bevery month\b|\bmonthly\b/.test(words)) repeat = { every: 'month', weekdays: null };
+
+  let due_date: string | null = null;
+  const monthDay = words.match(/\bon the (\d{1,2})(?:st|nd|rd|th)?\b/);
+  const weekday = SPOKEN_DAYS.findIndex((name) => new RegExp(`\\b${name}`).test(words));
+  if (/\btomorrow\b/.test(words)) due_date = addDays(today, 1);
+  else if (/\btoday\b|\btonight\b/.test(words)) due_date = today;
+  else if (monthDay) {
+    const [year, month, date] = today.split('-').map(Number);
+    const wanted = Number(monthDay[1]);
+    const next = date < wanted ? new Date(Date.UTC(year, month - 1, wanted)) : new Date(Date.UTC(year, month, wanted));
+    due_date = next.toISOString().slice(0, 10);
+  } else if (!repeat && weekday >= 0) due_date = comingWeekday(today, (weekday + 1) % 7);
+
+  let due_time: string | null = null;
+  const clock = words.match(/\bat (\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/);
+  if (clock) {
+    const hour = Number(clock[1]);
+    const half = clock[3]?.replace(/\./g, '');
+    // "At 6" with no half of the day: an evening from one to seven, a morning from eight to eleven.
+    const hours = half === 'am' ? hour % 12 : half === 'pm' ? (hour % 12) + 12 : hour >= 1 && hour <= 7 ? hour + 12 : hour;
+    due_time = `${String(hours).padStart(2, '0')}:${clock[2] ?? '00'}`;
+  } else if (/\btonight\b/.test(words)) due_time = '20:00';
+  return { title: title.slice(0, 60), due_date, due_time, repeat };
+}
+
+/** Every reminder in a few spoken words, as the model answers `spokenRemindersPrompt`. */
+export function fakeSpokenRemindersRaw(input: { text: string; today: string }): unknown {
+  return { reminders: spokenClauses(input.text).flatMap((clause) => spokenDraft(clause, input.today) ?? []) };
 }

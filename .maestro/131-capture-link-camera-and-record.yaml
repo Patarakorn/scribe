@@ -26,7 +26,7 @@ tags:
     id: shutter
 - tapOn:
     id: camera-cancel
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - swipe:
     start: 50%, 75%
     end: 50%, 98%

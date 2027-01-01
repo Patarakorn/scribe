@@ -14,7 +14,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(206);
+select plan(209);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users (id, instance_id, aud, role, email)
@@ -44,7 +44,7 @@ insert into tests.tables (name, readable) values
   ('profiles', false), ('conversations', false), ('messages', false), ('memory_facts', false), ('goals', false),
   ('item_goals', false), ('corrections', false), ('devices', false), ('job_log', false),
   ('usage_daily', false), ('recording_segments', false), ('recording_notes', false),
-  ('item_relations', false), ('reminder_areas', false);
+  ('item_relations', false), ('reminder_areas', false), ('item_revisions', false);
 update tests.tables set upd = 'timezone' where name = 'profiles';
 update tests.tables set upd = 'status' where name = 'item_relations';
 grant select on tests.tables to authenticated, anon;

@@ -1,0 +1,51 @@
+appId: com.percemato.scribe
+name: 150-back-tap-guide
+tags:
+  - profile
+---
+# M18: Profile has a Back Tap shortcut row. It opens the steps for a Shortcut that starts a voice
+# note, with the links to copy. Changes nothing in the account.
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: profile-back-tap
+    direction: DOWN
+    # Clear of the tab bar, which would take a tap low on the screen.
+    centerElement: true
+- assertVisible:
+    id: profile-back-tap
+    text: 'Back Tap shortcut'
+- tapOn:
+    id: profile-back-tap
+- assertVisible:
+    id: back-tap-view
+- assertVisible: 'Back Tap shortcut'
+- assertVisible: '.*Open URLs.*'
+- assertVisible: '.*Rename and call it “Voice note”.*'
+- assertVisible: '.*Back Tap › Double Tap.*'
+- scrollUntilVisible:
+    element:
+      id: back-tap-copy-reminder
+    direction: DOWN
+    centerElement: true
+# Each link row is one element for VoiceOver ("Copy link, Voice note"), so the link drawn in it is
+# not there to read; the links themselves are checked by back-tap-guide.test.ts.
+- assertVisible: 'Copy link, Voice note'
+- assertVisible: 'Copy link, Reminder'
+- assertVisible: '.*Settings › Action Button › Shortcut.*'
+
+# Copy link puts the voice note link on the clipboard and says so.
+- tapOn:
+    id: back-tap-copy-voice
+- assertVisible: 'Link copied'
+- tapOn:
+    id: back-tap-copy-reminder
+- assertVisible: 'Link copied'
+
+# Back goes to Profile, where the row still is.
+- tapOn:
+    id: back-tap-back
+- assertVisible:
+    id: profile-back-tap

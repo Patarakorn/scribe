@@ -19,6 +19,8 @@ import { articleWords } from '@scribe/shared/edits';
 import { isImageType, isLinkType, isVideoType, type ItemType, sourceLine } from '@scribe/shared/items';
 import { startsLikeJpeg } from '@scribe/shared/jpeg';
 import { isLinkPlatform, linkPreamble, linkRawText, linkSourceLine, parseLink, parseTimedText, readLinkRawText, type ResolvedLink } from '@scribe/shared/links';
+import { draftToRow } from '@scribe/shared/reminder-draft';
+import { isDuplicateReminder, MAX_KNOWN_REMINDERS } from '@scribe/shared/reminder-duplicates';
 import type { AreaRef, ProposedArea } from '@scribe/shared/triage';
 import { type Article, DeckData, FollowAlongData, normalizeUnderstand } from '@scribe/shared/understand';
 
@@ -279,6 +281,9 @@ export function extract(job: Job, deps: PipelineDeps): Promise<StageResult<Extra
 
 // ------------------------------------------------------------------ understand
 
+/** How many open and suggested reminders are read to find the newest (the store reads oldest first). */
+const KNOWN_REMINDER_ROWS = 1000;
+
 /**
  * `again`: the save has been read before (a rewrite, or a second read by the pipeline), so what
  * only a first read does is skipped and its suggestion is this read's to decide. `last`: no read
@@ -292,15 +297,23 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const started = Date.parse(deps.now());
     if (!options.again) await deps.db.update('items', owned(job), { status: 'understanding' });
 
-    const [areas, goals, profiles, facts, links] = await Promise.all([
+    const [areas, goals, profiles, facts, links, reminderRows] = await Promise.all([
       deps.db.select<AreaRef>('areas', { user_id: job.user_id, deleted_at: null }, { columns: 'id,name,emoji,summary', order: 'sort' }),
       deps.db.select<{ id: string; text: string; emoji: string | null }>('goals', { user_id: job.user_id, active: true }, { columns: 'id,text,emoji' }),
       deps.db.select<{ timezone: string | null; settings: { suggestions_on?: boolean; language?: unknown } | null }>('profiles', { id: job.user_id }, { columns: 'timezone,settings', limit: 1 }),
       // What the person told Scribe about themselves, and the AI chats they linked to this save.
       deps.db.select<{ text: string }>('memory_facts', { user_id: job.user_id, active: true }, { columns: 'text', limit: 20 }),
       deps.db.select<{ child_item_id: string }>('item_relations', { user_id: job.user_id, parent_item_id: job.item_id, kind: 'linked', status: 'accepted' }, { columns: 'child_item_id', limit: 3 }),
+      // The reminders the person has, open or suggested (M18), so none is suggested again.
+      deps.db.select<{ title: string; source_item_id: string | null }>('reminders', { user_id: job.user_id, status: ['open', 'suggested'], deleted_at: null }, { columns: 'title,source_item_id', order: 'created_at', limit: KNOWN_REMINDER_ROWS }),
     ]);
     const timeZone = profiles[0]?.timezone ?? 'UTC';
+    // Newest first, at most thirty. This save's own suggestion is not one of them: it is this read's to decide.
+    const knownReminders = reminderRows
+      .filter((row) => row.source_item_id !== job.item_id && row.title)
+      .map((row) => row.title)
+      .reverse()
+      .slice(0, MAX_KNOWN_REMINDERS);
     const chats =
       links.length > 0
         ? await deps.db.select<{ id: string; title: string | null; raw_text: string | null; captured_at: string }>(
@@ -372,6 +385,7 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
       height: item.original_height,
       ...(deckPages ? { deckPages } : {}),
       ...(places.length > 0 ? { places } : {}),
+      ...(knownReminders.length > 0 ? { reminders: knownReminders } : {}),
       language,
     });
     // An image save's article opens with the picture itself. A screenshot is read from the top.
@@ -442,7 +456,9 @@ export function understand(job: Job, deps: PipelineDeps, options: { again?: bool
     const after = await filedWhere(job, deps);
     const assumed = movedTo.length > 0 ? movedTo : before.first;
     const fits = after.moved.join() === movedTo.join() || assumed.every((areaId) => after.all.includes(areaId));
-    const reminder = fits && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false ? result.reminder : null;
+    // Never one the person has already (M18), and always a day and a time, with the repeat the save asked for.
+    const drafted = fits && shown?.hidden_in_areas !== true && profiles[0]?.settings?.suggestions_on !== false ? result.reminder : null;
+    const reminder = drafted && !isDuplicateReminder(drafted.title, knownReminders) ? draftToRow(drafted, new Date(deps.now()), timeZone) : null;
     // A suggestion that is still only a suggestion is this read's to decide when the save was
     // read before (the note changed, or something was added), when the person moved it before it
     // was read (what triage suggested was for where Scribe had put it), and when its note arrived

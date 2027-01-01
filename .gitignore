@@ -61,3 +61,6 @@ workers/.local/
 
 # Design images used by the local demo seed (kept out of the public repo)
 fixtures/design/
+
+# Claude Code subagent worktrees (local only)
+.claude/worktrees/

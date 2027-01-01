@@ -15,8 +15,11 @@ import type { ComposeInput } from '@/lib/compose-logic';
 
 // ------------------------------------------------------------------ the link
 
-/** The sources a link can name. `voice` is the short voice note, `record` the long recording. */
-export const QUICK_MODES = ['note', 'record', 'voice', 'camera'] as const;
+/**
+ * The sources a link can name. `voice` is the short voice note, `record` the long recording,
+ * `reminder` the spoken Reminder tile (M18).
+ */
+export const QUICK_MODES = ['note', 'record', 'voice', 'camera', 'reminder'] as const;
 export type QuickMode = (typeof QUICK_MODES)[number];
 /** A capture link, read. `mode` is null when the link names none, or one Scribe does not know. */
 export type QuickRequest = { mode: QuickMode | null };
@@ -168,6 +171,15 @@ export function quickAction(request: QuickRequest, state: QuickState): QuickActi
   if (state.sheetOpen && request.mode === null) return { kind: 'none' };
   if (state.recording && (request.mode === 'record' || request.mode === 'voice')) return { kind: 'recorder' };
   return { kind: 'sheet', source: request.mode };
+}
+
+/**
+ * The steps a link opens by itself, because nothing has to be asked first: the note, and the
+ * Reminder step (M18), which asks for dictation inside it. The camera and the recorders go
+ * through their tiles, which ask for the camera or the microphone the first time.
+ */
+export function directStep(source: SourceKey | null): 'note' | 'reminder' | null {
+  return source === 'note' || source === 'reminder' ? source : null;
 }
 
 // ------------------------------------------------------------------ the picture "Save to Scribe" leaves

@@ -1,0 +1,73 @@
+# The Reminder tile (M18), typed instead of said: a tap on the field stops listening and keeps the
+# words, which are then typed over. Two reminders in one go, one changed with Edit, and both in the
+# Reminders tab. Uses nothing an earlier flow left; leaves "Call mom and dad" (Sunday, 6 PM) and
+# "Pay rent" (the next 1st, 9 AM) in `owner`'s reminders.
+appId: com.percemato.scribe
+name: 156-spoken-two-reminders
+tags:
+  - reminders
+  - capture
+---
+- runFlow: common/sign-in.yaml
+- tapOn:
+    id: capture-button
+- tapOn:
+    id: source-reminder
+- assertVisible:
+    id: reminder-listening
+
+# Typing stops listening.
+- tapOn:
+    id: reminder-input
+- assertNotVisible:
+    id: reminder-listening
+- eraseText: 60
+- inputText: 'call mom Sunday at 6 and pay rent on the 1st'
+- tapOn:
+    id: reminder-set
+
+- extendedWaitUntil:
+    visible:
+      id: spoken-card
+    timeout: 15000
+- assertVisible: '2 reminders set'
+- assertVisible: 'Call mom, Sun, .*6:00 PM'
+- assertVisible: 'Pay rent, .*9:00 AM'
+
+# Edit changes one; the card shows it as it is now.
+- tapOn:
+    id: spoken-edit-0
+- tapOn:
+    id: reminder-title
+- eraseText: 30
+- inputText: 'Call mom and dad'
+# Return closes the keyboard first, as the other reminder flows do; a tap with it up only closes it.
+- pressKey: Enter
+- tapOn:
+    id: reminder-save
+- assertNotVisible:
+    id: reminder-sheet
+- assertVisible: 'Call mom and dad, Sun, .*6:00 PM'
+- tapOn:
+    id: spoken-done
+- assertNotVisible:
+    id: capture-sheet
+
+# Both are in the Reminders tab.
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- assertVisible:
+    id: reminders-list-title
+    text: 'All'
+- scrollUntilVisible:
+    element: 'Call mom and dad, .*6:00 PM'
+    direction: DOWN
+    centerElement: true
+    speed: 80
+- scrollUntilVisible:
+    element: 'Pay rent, .*9:00 AM'
+    direction: DOWN
+    centerElement: true
+    speed: 80

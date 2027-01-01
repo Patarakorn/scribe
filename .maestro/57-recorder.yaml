@@ -24,7 +24,7 @@ tags:
     id: source-record
 - assertVisible: 'To record lectures, meetings and voice notes.'
 - tapOn: 'Not now'
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 
 # Continue hands over to the system's own question, and the recorder starts.
 - tapOn:

@@ -1,0 +1,71 @@
+# M18: Ask edits a save from what the person says, at once, with Undo. "Ask about this" on a
+# save, "make the summary one sentence": the Edited card, Open shows the new summary, Undo puts
+# the old one back and the card reads "Undone". The stand-in model cuts the summary at its first
+# comma (packages/shared/src/fake-ai.ts, shorterSummary).
+appId: com.percemato.scribe
+name: 160-ask-edits-a-save
+tags:
+  - ask
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_BROTH}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_BROTH}
+- assertVisible:
+    id: article-view
+- assertVisible: 'A mild base and a spicy one, from the same stock.'
+
+# "Ask about this" opens Ask with the save as context; the edit is asked for in plain words.
+- tapOn:
+    id: ask-about-this
+- assertVisible:
+    id: composer-input
+- assertVisible: 'Hot pot broth, two ways'
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'make the summary one sentence'
+- assertVisible: 'Done. Shortened the summary.'
+- assertVisible:
+    id: card-edit
+- assertVisible: 'Edited'
+- assertVisible: 'Shortened the summary'
+- assertVisible:
+    id: edit-undo
+
+# Open shows the save as it is now.
+- tapOn:
+    id: edit-open
+- assertVisible:
+    id: article-view
+# The body keeps its paragraph (the demo seed writes the old summary there too, and an edit of the
+# summary leaves the body be), so the short summary is what is looked for, here and after Undo.
+- assertVisible: 'A mild base and a spicy one.'
+- tapOn:
+    id: save-back
+- assertVisible:
+    id: card-edit
+
+# Undo puts the old summary back; the card says so and offers no second Undo.
+- tapOn:
+    id: edit-undo
+- extendedWaitUntil:
+    visible:
+      id: edit-undone
+    timeout: 10000
+- assertNotVisible:
+    id: edit-undo
+- tapOn:
+    id: edit-open
+- extendedWaitUntil:
+    notVisible: 'A mild base and a spicy one.'
+    timeout: 10000
+- assertVisible: 'A mild base and a spicy one, from the same stock.'

@@ -1,27 +1,32 @@
 // The rules behind the capture sheet (PRD 6.2). No React and nothing native here, so it can be tested.
 import type { CaptureCreate } from '@scribe/shared/capture';
+import { looksLikeChatTranscript } from '@scribe/shared/chat';
 import { shortDate } from '@scribe/shared/dates';
 import { isLinkType, typeLabel, type CaptureType, type ItemType } from '@scribe/shared/items';
 import { findLink, linkLabel, parseLink, type LinkType } from '@scribe/shared/links';
 
 import type { IconName } from '@/components/icon';
 
-export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'chat';
-export type Source = { key: SourceKey; label: string; hint: string; icon: IconName; available: boolean };
+export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'reminder';
+/** A tile: an icon and a label, with no line under it (M18: Perce asked for the hints to go). */
+export type Source = { key: SourceKey; label: string; icon: IconName; available: boolean };
 
-/** The eight tiles, in the board's order. */
+/**
+ * The eight tiles, in the board's order. M18: AI chat gave its place to Reminder (a share link
+ * from ChatGPT, Claude or Gemini goes in Paste link, a pasted transcript in Note).
+ */
 export const SOURCES: readonly Source[] = [
-  { key: 'camera', label: 'Camera', hint: '', icon: 'camera', available: true },
-  { key: 'photos', label: 'Photos', hint: 'Screenshots', icon: 'photo', available: true },
-  { key: 'files', label: 'Files', hint: 'PDFs, slides', icon: 'file', available: true },
-  { key: 'link', label: 'Paste link', hint: 'YouTube, web', icon: 'link', available: true },
-  { key: 'note', label: 'Note', hint: 'Type it in', icon: 'pencil', available: true },
-  { key: 'voice', label: 'Voice note', hint: '', icon: 'mic', available: true },
-  { key: 'record', label: 'Record', hint: 'Lecture, meeting', icon: 'rec', available: true },
-  { key: 'chat', label: 'AI chat', hint: 'Link, transcript', icon: 'chat', available: true },
+  { key: 'camera', label: 'Camera', icon: 'camera', available: true },
+  { key: 'photos', label: 'Photos', icon: 'photo', available: true },
+  { key: 'files', label: 'Files', icon: 'file', available: true },
+  { key: 'link', label: 'Paste link', icon: 'link', available: true },
+  { key: 'note', label: 'Note', icon: 'pencil', available: true },
+  { key: 'voice', label: 'Voice note', icon: 'mic', available: true },
+  { key: 'record', label: 'Record', icon: 'rec', available: true },
+  { key: 'reminder', label: 'Reminder', icon: 'bell', available: true },
 ];
 
-export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link' | 'record';
+export type CaptureStep = 'home' | 'camera' | 'note' | 'link' | 'record' | 'reminder';
 
 /**
  * The row above the tiles when a link is on the clipboard. It does not show the address: reading
@@ -45,8 +50,14 @@ export function canSaveText(text: string): boolean {
   return text.trim().length > 0;
 }
 
-export function draftFromText(type: 'note' | 'chat', text: string): { type: 'note' | 'chat'; text: string } {
-  return { type, text: text.trim() };
+/**
+ * What the Note step saves. A conversation pasted into it is saved as an AI chat, as the AI chat
+ * tile saved it before M18 gave that tile's place to Reminder; anything else is a note, word for
+ * word. A note added to a save (M14) is always a note: it becomes part of that save.
+ */
+export function draftFromText(text: string, { adding = false }: { adding?: boolean } = {}): { type: 'note' | 'chat'; text: string } {
+  const trimmed = text.trim();
+  return { type: !adding && looksLikeChatTranscript(trimmed) ? 'chat' : 'note', text: trimmed };
 }
 
 /** iOS screenshots are PNG files; everything else picked from Photos is a photo. */

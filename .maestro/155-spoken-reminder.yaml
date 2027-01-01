@@ -1,0 +1,89 @@
+# The Reminder tile (M18): it starts listening at once, and once the person stops talking what was
+# said is set. A test build "hears" the phrase in src/lib/reminder-step-logic.ts (a simulator has
+# no microphone) and waits six seconds of quiet before it sends. Uses nothing an earlier flow left;
+# leaves nothing behind (Undo takes the reminder away again).
+appId: com.percemato.scribe
+name: 155-spoken-reminder
+tags:
+  - reminders
+  - capture
+---
+- runFlow: common/sign-in.yaml
+
+# The tile has taken AI chat's place, with no line under it.
+- tapOn:
+    id: capture-button
+- assertVisible:
+    id: source-reminder
+- assertNotVisible: 'AI chat'
+- tapOn:
+    id: source-reminder
+- assertVisible: 'New reminder'
+- assertVisible:
+    id: reminder-listening
+- extendedWaitUntil:
+    visible:
+      id: reminder-input
+      text: 'gym every day except Sunday at 7am'
+    timeout: 5000
+
+# Quiet for a moment: it is set, and the card says what was set.
+- extendedWaitUntil:
+    visible:
+      id: spoken-card
+    timeout: 30000
+- assertVisible: 'Reminder set'
+- assertVisible: 'Go to the gym, .*7:00 AM · Weekly on Mon, Tue, Wed, Thu, Fri, Sat'
+- assertNotVisible:
+    id: reminder-listening
+
+# Edit opens the reminder's own sheet: weekly, Monday to Saturday, at seven.
+- tapOn:
+    id: spoken-edit-0
+- assertVisible:
+    id: reminder-sheet
+- assertVisible:
+    id: reminder-title
+    text: 'Go to the gym'
+- assertVisible:
+    id: reminder-repeat-weekly
+    selected: true
+- assertVisible:
+    id: reminder-weekday-sat
+    selected: true
+- assertVisible:
+    id: reminder-weekday-sun
+    selected: false
+- tapOn:
+    id: reminder-cancel
+- assertNotVisible:
+    id: reminder-sheet
+
+# Undo takes it away, and the words come back to be fixed.
+- tapOn:
+    id: spoken-undo
+- assertVisible: 'Reminder removed'
+- assertNotVisible:
+    id: spoken-card
+- assertVisible:
+    id: reminder-input
+    text: 'gym every day except Sunday at 7am'
+- hideKeyboard
+- tapOn:
+    id: sheet-back
+- swipe:
+    start: 50%, 75%
+    end: 50%, 98%
+    duration: 500
+- assertNotVisible:
+    id: capture-sheet
+
+# Nothing is left in Reminders.
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- assertVisible:
+    id: reminders-list-title
+    text: 'All'
+- assertNotVisible: 'Go to the gym, .*'

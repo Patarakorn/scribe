@@ -18,6 +18,8 @@
 //   combine       saves the person put together: photos saved with one context, or a save added to another (M13, relations.ts)
 //   moved         the person moved a filed save: its reminders follow it (M13, moved.ts)
 //   apart         photos saved as one that the server would not combine are saves of their own again (M13, apart.ts)
+//   reminder_spoken  the Reminder tile: every reminder in what was said, made at once (M18, spoken.ts)
+//   revision_undo Undo on Ask's Edited card: the save's words as they were before that edit (M18)
 //
 // Who the caller is comes from Supabase Auth, never from the request body. Everything the
 // caller could do from the app (items, Areas, reminders) is written with the caller's own token,
@@ -73,6 +75,7 @@ import { applyTextEdits, editsFit, type TextEdits } from '../_shared/shared/edit
 import { fakeRefileRaw, fakeTriageRaw } from '../_shared/shared/fake-ai.ts';
 import { fakeLinkTitle } from '../_shared/shared/fake-links.ts';
 import { type Link, parseLink } from '../_shared/shared/links.ts';
+import { WRITEUP_COLUMNS, writeupDigest, writeupOf } from '../_shared/shared/writeup-edit.ts';
 import type { ItemType } from '../_shared/shared/items.ts';
 import { smallJpeg } from '../_shared/shared/jpeg.ts';
 import { MODELS } from '../_shared/shared/models.ts';
@@ -81,6 +84,8 @@ import { languageOf } from '../_shared/shared/language.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
 import { audioDeleteAfterFor, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
+import { draftToRow } from '../_shared/shared/reminder-draft.ts';
+import { isDuplicateReminder, MAX_KNOWN_REMINDERS } from '../_shared/shared/reminder-duplicates.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, TriageResult } from '../_shared/shared/triage.ts';
 import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
 import { callerKind } from '../_shared/caller.ts';
@@ -89,6 +94,7 @@ import { sendMessage, type SqsConfig } from '../_shared/sqs.ts';
 import { correction as factFromCorrection, memory, tagReminder } from './memory.ts';
 import { apart, insideGuide } from './apart.ts';
 import { moved } from './moved.ts';
+import { spokenReminders } from './spoken.ts';
 import { userLanguage } from './language.ts';
 import { combineNow, relation } from './relations.ts';
 
@@ -115,6 +121,17 @@ const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
 /** What the person told Scribe about themselves (Profile), for triage to file by. */
 const FACTS = 'memory_facts?select=text&active=is.true&order=created_at.asc&limit=20';
+/**
+ * The reminders the person has, open or only suggested, newest first (M18): triage is shown their
+ * titles so it suggests none of them again, and a suggestion that repeats one is dropped here.
+ */
+export const KNOWN_REMINDERS = `reminders?select=id,title,source_item_id&status=in.(open,suggested)&deleted_at=is.null&order=created_at.desc&limit=${MAX_KNOWN_REMINDERS}`;
+/** The titles of those rows, leaving out the ones that came from `except` (the save being read again). */
+export const reminderTitles = (rows: readonly Record<string, unknown>[], except?: string) =>
+  rows.filter((row) => !except || row.source_item_id !== except).map((row) => String(row.title ?? '')).filter(Boolean);
+/** What triage suggested, unless it repeats or nearly repeats a reminder the person has. */
+export const unlessKnown = (result: TriageResult | null, known: readonly string[]): TriageResult | null =>
+  result?.reminder && isDuplicateReminder(result.reminder.title, known) ? { ...result, reminder: null } : result;
 const factTexts = (rows: Row[]) => rows.map((row) => String(row.text ?? '')).filter(Boolean);
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
 /** What the model is shown of an Area: its name, its emoji and what it holds (M13). */
@@ -400,6 +417,10 @@ export async function handleCapture(request: Request, deps: CaptureDeps): Promis
         return await moved(context, parsed.data, (subject, known) => triage(context, subject, known));
       case 'apart':
         return await apart(context, parsed.data, (jobId, stage, subject, message) => queueJob(context, jobId, stage, subject, message));
+      case 'reminder_spoken':
+        return await spokenReminders(context, parsed.data);
+      case 'revision_undo':
+        return await revisionUndo(context, parsed.data.revision_id);
       case 'warm':
         // One small read as the caller: the path a save takes right after (session, Data API, database) is now awake.
         await context.user.select('areas?select=id&limit=1');
@@ -581,7 +602,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   // it is counted first (below), so here it is only asked whether it is there already.
   const saveStarted = performance.now();
   const insert = () => user.insert('items', row, { ignoreDuplicates: 'id', returning: true });
-  const [insertedNow, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview, before, foreign] = await Promise.all([
+  const [insertedNow, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview, before, foreign, remindersResult] = await Promise.all([
     claimFirst ? null : insert(),
     user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
@@ -592,6 +613,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     claimFirst ? user.select(`items?select=id&id=eq.${input.id}&limit=1`) : null,
     // Anything in the named batch that this phone's card did not make.
     claimFirst && input.batch_id ? user.select(`items?select=id&import_batch_id=eq.${input.batch_id}&or=(card_device_id.is.null,card_device_id.neq.${context.deviceId})&limit=1`) : null,
+    user.select(KNOWN_REMINDERS),
   ]);
   if (insertedNow && !insertedNow.ok) {
     console.error('could not save the item', { item_id: input.id, status: insertedNow.status });
@@ -656,6 +678,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   // The card's picture: its thumbnail and its upload address, asked for while triage reads.
   const forCard = context.card && paths ? cardUpload(context, input.id, input.thumb) : null;
 
+  const known = remindersResult.ok ? reminderTitles(remindersResult.rows) : [];
   const started = deps.now().getTime();
   const triageStarted = performance.now();
   const outcome = await triage(context, { ...input, type, note: paths ? [shared, note].filter(Boolean).join('\n') || null : null }, {
@@ -666,16 +689,19 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
     language: languageOf(profile?.settings),
+    reminders: known,
   });
   // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
-  const result: TriageResult | null = outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result;
+  // Nor one the person has already (M18), whatever the model said.
+  const result: TriageResult | null = unlessKnown(outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result, known);
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
   const chosen = (input.area_ids ?? []).filter((id) => areas.some((area) => area.id === id));
   const filed = chosen.length > 0 ? chosen : result ? confidentAreaIds(result) : [];
   const assignedBy = chosen.length > 0 ? 'user' : 'ai';
-  const reminder: CaptureReminder | null = result?.reminder ? { id: deps.uuid(), ...result.reminder } : null;
+  // Always a day and a time, in the person's own zone, and the repeat the save asked for (M18).
+  const reminder: CaptureReminder | null = result?.reminder ? { id: deps.uuid(), ...draftToRow(result.reminder, deps.now(), zone) } : null;
 
   const [areasWrite, reminderWrite, , , , queued] = await Promise.all([
     filed.length > 0
@@ -744,7 +770,7 @@ async function existing(context: Context, input: Pick<CaptureCreate, 'id' | 'url
   const [item, filed, reminders] = await Promise.all([
     user.select(`items?select=id,status,triage,source_url,original_path,original_mime,created_at,deleted_at,card_device_id&id=eq.${id}`),
     user.select(`item_areas?select=area_id&item_id=eq.${id}`),
-    user.select(`reminders?select=id,title,due_date,due_time&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
+    user.select(`reminders?select=id,title,due_date,due_time,repeat_rule&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
   ]);
   // Not visible to the caller: the id belongs to someone else.
   if (item.rows.length === 0) return json({ error: 'conflict' }, 409);
@@ -774,7 +800,7 @@ async function existing(context: Context, input: Pick<CaptureCreate, 'id' | 'url
     status: item.rows[0].status,
     area_ids: filed.rows.map((entry) => entry.area_id),
     triage: item.rows[0].triage ?? null,
-    reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null } : null,
+    reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null, repeat_rule: reminder.repeat_rule ?? null } : null,
     duplicate: true,
     ...(upload ?? {}),
   });
@@ -828,8 +854,8 @@ export type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'tr
   /** The Areas the person put the save in: only a reminder is asked for (M13, moved.ts). */
   filed?: readonly AreaRef[];
 };
-/** `language`: the one chosen in Profile (M17); absent writes as the save does. */
-export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null; language?: string };
+/** `language`: the one chosen in Profile (M17); absent writes as the save does. `reminders`: the titles of the person's open and suggested ones (M18). */
+export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null; language?: string; reminders?: string[] };
 export type Triage = (input: TriageSubject, known: TriageKnown) => Promise<TriageOutcome>;
 
 async function triage(
@@ -872,6 +898,7 @@ async function triage(
     today: known.today,
     weekday: weekdayName(known.today),
     language: known.language,
+    reminders: known.reminders,
   });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), deps.triageTimeoutMs ?? TRIAGE_TIMEOUT_MS);
@@ -1068,6 +1095,49 @@ async function edit(context: Context, id: string, edits: TextEdits): Promise<Res
     return json({ error: 'try again' }, 503);
   }
   return json({ id, status: 'saved' });
+}
+
+// ------------------------------------------------------------------ M18: Undo on Ask's Edited card
+
+/**
+ * Puts back what a save said before Ask edited it (`item_revisions.before`), with the person's
+ * token. Only while the save still says what that edit wrote (`after_digest`): a save changed
+ * since (edited by hand, written again, edited by Ask once more) answers 409 "changed" and keeps
+ * its words. The revision is claimed first, so two taps on Undo put the words back once; the save
+ * is then chunked again, and when that cannot be queued both go back as they were.
+ */
+async function revisionUndo(context: Context, revisionId: string): Promise<Response> {
+  const { user, userId, deps } = context;
+  const revision = (await user.select(`item_revisions?id=eq.${revisionId}&select=id,item_id,before,after_digest,undone_at`)).rows[0];
+  if (!revision) return json({ error: 'not found' }, 404);
+  const id = String(revision.item_id);
+  if (revision.undone_at) return json({ id, status: 'undone' });
+  const item = (await user.select(`items?select=id,status,rewriting,updated_at,${WRITEUP_COLUMNS}&id=eq.${id}&deleted_at=is.null`)).rows[0];
+  if (!item) return json({ error: 'not found' }, 404);
+  if (item.status !== 'ready' || item.rewriting === true) return json({ error: 'busy' }, 409);
+  if (writeupDigest(writeupOf(item)) !== revision.after_digest) return json({ error: 'changed' }, 409);
+  const before = writeupOf((revision.before ?? {}) as Record<string, unknown>);
+  const now = writeupOf(item);
+
+  const claimed = await user.update(`item_revisions?id=eq.${revisionId}&undone_at=is.null`, { undone_at: deps.now().toISOString() }, true);
+  if (!claimed.ok) return json({ error: 'try again' }, 503);
+  if (claimed.rows.length === 0) return json({ id, status: 'undone' });
+  const release = () => user.update(`item_revisions?id=eq.${revisionId}`, { undone_at: null });
+
+  // Only while the save is as it was read just now.
+  const unchanged = typeof item.updated_at === 'string' ? `&updated_at=eq.${encodeURIComponent(item.updated_at)}` : '';
+  const written = await user.update(`items?id=eq.${id}&status=eq.ready&rewriting=is.false&deleted_at=is.null${unchanged}`, { ...before }, true);
+  if (!written.ok || written.rows.length === 0) {
+    await release();
+    return json({ error: 'changed' }, 409);
+  }
+  const jobId = deps.uuid();
+  if (!(await queueJob(context, jobId, 'reindex', { item_id: id }, reindexJob(jobId, id, userId)))) {
+    await user.update(`items?id=eq.${id}`, { ...now });
+    await release();
+    return json({ error: 'try again' }, 503);
+  }
+  return json({ id, status: 'undone' });
 }
 
 /**

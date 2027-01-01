@@ -1,7 +1,10 @@
-import type { ConversationRow, ReminderWhen } from '@scribe/shared/ask';
+import type { ConversationRow, EditCard, ReminderWhen } from '@scribe/shared/ask';
 import { useQuery } from '@tanstack/react-query';
 
 import { fetchStarters } from '@/lib/ask-api';
+import { callCapture } from '@/lib/capture-api';
+import { undoOutcome, type UndoOutcome } from '@/lib/edit-card-logic';
+import { saveKey } from '@/lib/library';
 import type { AskMessage, AskPart } from '@/lib/ask-logic';
 import { queryClient } from '@/lib/query';
 import { supabase } from '@/lib/supabase';
@@ -121,3 +124,31 @@ export const setReminderDone = (seed: LiveReminder, done: boolean) =>
   changeReminder(seed.id, { status: done ? 'done' : 'open', completed_at: done ? new Date().toISOString() : null }, seed);
 /** Undo on the card takes the reminder away; Restore brings it back. */
 export const setReminderRemoved = (seed: LiveReminder, removed: boolean) => changeReminder(seed.id, { deleted_at: removed ? new Date().toISOString() : null }, seed);
+
+// ------------------------------------------------------------------ the save Ask edited (M18)
+
+const revisionKey = (id: string) => ['item-revision', id] as const;
+
+/** Whether an edit Ask made was undone since: the revision row, read as it is now. Null when it cannot be read. */
+export function useRevision(id: string) {
+  return useQuery({
+    queryKey: revisionKey(id),
+    queryFn: async (): Promise<{ undone_at: string | null } | null> => {
+      const { data, error } = await supabase.from('item_revisions').select('undone_at').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return (data as { undone_at: string | null } | null) ?? null;
+    },
+  });
+}
+
+/**
+ * Undo on the Edited card: the capture function puts back the words the save had before the edit,
+ * unless it changed since. The card reads "Undone" at once when it did; the open save reads its
+ * row again (Realtime does the same, this is for a feed that is behind).
+ */
+export async function undoEdit(card: EditCard): Promise<UndoOutcome> {
+  const outcome = undoOutcome(await callCapture<{ id: string; status: 'undone' }>({ action: 'revision_undo', revision_id: card.revision_id }));
+  if (outcome === 'undone') queryClient.setQueryData(revisionKey(card.revision_id), { undone_at: new Date().toISOString() });
+  void queryClient.invalidateQueries({ queryKey: saveKey(card.item_id) });
+  return outcome;
+}

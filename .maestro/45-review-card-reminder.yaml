@@ -78,3 +78,6 @@ tags:
     id: tile-flagged
 - assertVisible: '0 flagged'
 - assertVisible: 'Nothing here.'
+
+# M18: leave no open "Buy groceries" behind for the next flow on this account.
+- runFlow: common/complete-groceries.yaml

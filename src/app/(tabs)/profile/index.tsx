@@ -14,6 +14,7 @@ import { Portal } from '@/components/portal';
 import { Screen } from '@/components/screen';
 import { Switch } from '@/components/switch';
 import { Caption, LargeTitle, SectionTitle } from '@/components/text';
+import { BACK_TAP } from '@/lib/back-tap-guide';
 import { alertPermission, answerSuggestionForTest, sendSampleAlert } from '@/lib/alerts';
 import { cleanName, firstName, initial, NAME_MAX } from '@/lib/auth-logic';
 import { E2E } from '@/lib/env';
@@ -246,6 +247,21 @@ export default function Profile() {
         </Press>
       </View>
       <Caption style={{ fontSize: 13, lineHeight: 17, paddingHorizontal: 16, paddingTop: 8 }}>The language Scribe writes titles, summaries, reminders and answers in.</Caption>
+
+      {/* M18: the Shortcut that starts a voice note from a double tap on the back of the phone. */}
+      <SectionTitle>Shortcuts</SectionTitle>
+      <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>
+        <Press
+          onPress={() => router.push('/profile/back-tap')}
+          accessibilityRole="button"
+          accessibilityLabel={BACK_TAP.row}
+          accessibilityHint="Shows how to start a voice note from the back of your iPhone"
+          testID="profile-back-tap"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingLeft: 16, paddingRight: 12 }}>
+          <Text style={{ flex: 1, fontSize: 16, color: colors.t1 }}>{BACK_TAP.row}</Text>
+          <Icon name="chevRight" size={18} color={colors.t3} />
+        </Press>
+      </View>
 
       <SectionTitle>Account</SectionTitle>
       <View style={{ backgroundColor: colors.s1, borderRadius: layout.card.radius, borderCurve: 'continuous', paddingVertical: 2 }}>

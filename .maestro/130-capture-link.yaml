@@ -19,7 +19,9 @@ tags:
     optional: true
 - assertVisible:
     id: capture-sheet
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
+- assertNotVisible:
+    id: source-chat
 - assertNotVisible: 'Write a note'
 # A second link while the sheet is on its sources changes nothing.
 - openLink: 'scribe://capture'
@@ -27,7 +29,7 @@ tags:
 - tapOn:
     text: 'Open'
     optional: true
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - swipe:
     start: 50%, 75%
     end: 50%, 98%
@@ -66,7 +68,7 @@ tags:
 - tapOn:
     text: 'Open'
     optional: true
-- assertVisible: 'AI chat'
+- assertVisible: 'Reminder'
 - assertNotVisible: 'Write a note'
 
 # With the sheet on its sources, a link that names one goes on to it.

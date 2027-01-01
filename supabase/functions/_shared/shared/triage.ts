@@ -5,8 +5,8 @@
 import { z } from 'zod';
 
 import { findSimilarArea, isMediumAreaName } from './areas.ts';
-import { isDay, isTime } from './dates.ts';
 import { CAPTURE_TYPES } from './items.ts';
+import { BYDAY, normalizeDraft, REMINDER_DRAFT_JSON_SCHEMA } from './reminder-draft.ts';
 
 /** At or above this, Scribe files the save without asking. Below it, the card asks. */
 export const AREA_CONFIDENT = 0.6;
@@ -15,10 +15,15 @@ export const MAX_AUTO_AREAS = 2;
 /** `summary` is what the Area holds (M13), shown to the model beside its name. */
 export type AreaRef = { id: string; name: string; emoji: string; summary?: string | null };
 
+/**
+ * A suggested reminder is a ReminderDraft (M18): the same shape the spoken tile and Ask answer in,
+ * with a repeat. A triage stored before M18 has no repeat, and reads as having none.
+ */
 export const SuggestedReminder = z.object({
   title: z.string().min(1).max(200),
   due_date: z.string().nullable(),
   due_time: z.string().nullable(),
+  repeat: z.object({ every: z.enum(['day', 'week', 'month']), weekdays: z.array(z.enum(BYDAY)).nullable() }).nullable().default(null),
 });
 export type SuggestedReminder = z.infer<typeof SuggestedReminder>;
 
@@ -32,15 +37,6 @@ export const TriageResult = z.object({
   reminder: SuggestedReminder.nullable(),
 });
 export type TriageResult = z.infer<typeof TriageResult>;
-
-const nullable = (type: string) => ({ type: [type, 'null'] });
-
-export const REMINDER_JSON_SCHEMA = {
-  type: ['object', 'null'],
-  additionalProperties: false,
-  required: ['title', 'due_date', 'due_time'],
-  properties: { title: { type: 'string' }, due_date: nullable('string'), due_time: nullable('string') },
-} as const;
 
 export const NEW_AREA_JSON_SCHEMA = {
   type: ['object', 'null'],
@@ -66,19 +62,12 @@ export const TRIAGE_JSON_SCHEMA = {
       },
     },
     new_area: NEW_AREA_JSON_SCHEMA,
-    reminder: REMINDER_JSON_SCHEMA,
+    reminder: REMINDER_DRAFT_JSON_SCHEMA,
   },
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-
-export function normalizeReminder(raw: unknown): SuggestedReminder | null {
-  if (!isRecord(raw)) return null;
-  const title = text(raw.title, 200);
-  if (!title) return null;
-  return { title, due_date: isDay(raw.due_date) ? raw.due_date : null, due_time: isTime(raw.due_time) ? raw.due_time : null };
-}
 
 /**
  * The Area the model proposes, if it is one Scribe may make. `existing` is the Areas the person
@@ -127,7 +116,7 @@ export function normalizeTriage(raw: unknown, areas: readonly AreaRef[]): Triage
   if (matches.some((match) => match.confidence >= AREA_CONFIDENT)) proposal = null;
 
   const kind = (CAPTURE_TYPES as readonly string[]).includes(raw.kind as string) ? (raw.kind as TriageResult['kind']) : null;
-  return { kind, areas: matches, new_area: proposal, reminder: normalizeReminder(raw.reminder) };
+  return { kind, areas: matches, new_area: proposal, reminder: normalizeDraft(raw.reminder) };
 }
 
 /** The Areas Scribe files a save in on its own: at most two, each a confident match. */

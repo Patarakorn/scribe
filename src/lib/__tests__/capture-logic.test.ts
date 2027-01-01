@@ -23,21 +23,13 @@ const AT = '2026-12-24T15:00:00.000Z';
 const ID = '6f1c1f0a-3a55-4e1e-9d5e-0d2d1f6f7a11';
 
 describe('the eight capture tiles', () => {
-  it('are drawn in the board’s order, with its labels and hints', () => {
-    expect(SOURCES.map((source) => [source.label, source.hint])).toEqual([
-      ['Camera', ''],
-      ['Photos', 'Screenshots'],
-      ['Files', 'PDFs, slides'],
-      ['Paste link', 'YouTube, web'],
-      ['Note', 'Type it in'],
-      ['Voice note', ''],
-      ['Record', 'Lecture, meeting'],
-      ['AI chat', 'Link, transcript'],
-    ]);
+  it('are drawn in the board’s order, with labels and no hints (M18)', () => {
+    expect(SOURCES.map((source) => source.label)).toEqual(['Camera', 'Photos', 'Files', 'Paste link', 'Note', 'Voice note', 'Record', 'Reminder']);
+    expect(SOURCES.some((source) => 'hint' in source)).toBe(false);
   });
 
   it('every one of them works', () => {
-    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'link', 'note', 'voice', 'record', 'chat']);
+    expect(SOURCES.filter((source) => source.available).map((source) => source.key)).toEqual(['camera', 'photos', 'files', 'link', 'note', 'voice', 'record', 'reminder']);
   });
 });
 
@@ -49,8 +41,9 @@ describe('typed captures', () => {
   });
 
   it('a note keeps its text word for word', () => {
-    expect(draftFromText('note', '  Buy milk\n\nand eggs ')).toEqual({ type: 'note', text: 'Buy milk\n\nand eggs' });
-    expect(draftFromText('chat', 'User: hi\nAssistant: hello')).toEqual({ type: 'chat', text: 'User: hi\nAssistant: hello' });
+    expect(draftFromText('  Buy milk\n\nand eggs ')).toEqual({ type: 'note', text: 'Buy milk\n\nand eggs' });
+    // A pasted conversation is an AI chat (M18: the AI chat tile is gone).
+    expect(draftFromText('User: hi\nAssistant: hello')).toEqual({ type: 'chat', text: 'User: hi\nAssistant: hello' });
   });
 });
 

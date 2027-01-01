@@ -11,6 +11,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { CameraStep } from '@/components/capture/camera-step';
 import { ClipboardRow, LinkStep } from '@/components/capture/link-step';
 import { RecorderStep } from '@/components/capture/recorder-step';
+import { ReminderStep } from '@/components/capture/reminder-step';
 import { TextStep } from '@/components/capture/text-step';
 import { Glass } from '@/components/glass';
 import { Icon } from '@/components/icon';
@@ -21,6 +22,7 @@ import { Backdrop, Sheet, SHEET_INSET, SHEET_RADIUS, SheetButton, SheetTitle } f
 import { NOT_A_LINK, SOURCES, type Source } from '@/lib/capture-logic';
 import { ADD_SOURCES, PICK_LIMIT, pickedFiles } from '@/lib/compose-logic';
 import { isPretendingOffline, setPretendOffline } from '@/lib/connectivity';
+import { requestDictation } from '@/lib/dictation';
 import { useDragToDismiss } from '@/lib/drag-dismiss';
 import { fixtureFiles } from '@/lib/e2e-fixtures';
 import { E2E } from '@/lib/env';
@@ -29,6 +31,7 @@ import { SHEET_EASING } from '@/lib/motion';
 import { usePresence } from '@/lib/presence';
 import { sheetsAbove } from '@/lib/quick-capture';
 import { MIC_OFF, MIC_REASON, type AttachChoice } from '@/lib/recorder/recorder-logic';
+import { REMINDER_STEP } from '@/lib/reminder-step-logic';
 import { keepSharedLinkForTest, keepSharedPictureForTest, leaveHandoverForTest } from '@/lib/share';
 import { layout, motion } from '@/lib/tokens';
 import { useAuth } from '@/providers/auth';
@@ -51,7 +54,7 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
       accessibilityRole="button"
       accessibilityLabel={source.label}
       accessibilityState={{ disabled: !source.available }}
-      accessibilityHint={source.available ? source.hint || undefined : 'Not available yet'}
+      accessibilityHint={source.available ? undefined : 'Not available yet'}
       testID={`source-${source.key}`}
       style={{ flex: 1, alignItems: 'center', gap: 7, paddingVertical: 2 }}>
       <View style={{ width: 62, height: 62, borderRadius: 21, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.11)', alignItems: 'center', justifyContent: 'center' }}>
@@ -59,9 +62,6 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
       </View>
       <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '600', lineHeight: 15, textAlign: 'center', color: colors.t1 }}>
         {source.label}
-      </Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ alignSelf: 'stretch', fontSize: 11.5, lineHeight: 14, minHeight: 14, marginTop: -5, textAlign: 'center', color: colors.t2 }}>
-        {source.hint}
       </Text>
     </Press>
   );
@@ -164,7 +164,7 @@ function CameraPrompt({ open, onNo, onYes }: { open: boolean; onNo: () => void; 
 
 /**
  * The capture sheet (PRD 6.2): dark glass that grows out of the + button, with the eight sources,
- * a row for a link on the clipboard, and the camera, link, note and AI chat steps inside it. Dragging the grabber down, or a tap outside, closes it.
+ * a row for a link on the clipboard, and the camera, link, note and reminder steps inside it. Dragging the grabber down, or a tap outside, closes it.
  */
 export function CaptureSheet() {
   const capture = useCapture();
@@ -178,23 +178,33 @@ export function CaptureSheet() {
   const recordingId = useRecordingId();
   /** Which recorder the microphone question is for, while it shows. */
   const [micFor, setMicFor] = useState<'voice' | 'record' | null>(null);
-  // Both questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
-  const questioning = asking || micFor !== null;
+  /** The Reminder step waits on this answer while the dictation question shows (M18). */
+  const [dictationFor, setDictationFor] = useState<{ answer: (granted: boolean) => void } | null>(null);
+  const askDictation = () => new Promise<boolean>((answer) => setDictationFor({ answer }));
+  const answerDictation = (allowed: boolean) => {
+    const asked = dictationFor;
+    setDictationFor(null);
+    if (!asked) return;
+    if (!allowed) return asked.answer(false);
+    void requestDictation().then(asked.answer);
+  };
+  // The questions are drawn above the sheet: while one shows, a capture link opens nothing under it.
+  const questioning = asking || micFor !== null || dictationFor !== null;
   useEffect(() => {
     sheetsAbove.set('capture-question', questioning);
     return () => sheetsAbove.set('capture-question', false);
   }, [questioning]);
   // What has been typed survives Back, and is cleared each time the sheet opens.
-  const [drafts, setDrafts] = useState({ note: '', chat: '', link: '' });
+  const [drafts, setDrafts] = useState({ note: '', link: '' });
   // Save reads what the keyboard last reported, which can be a keystroke ahead of what has been drawn.
   const typed = useRef(drafts);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setDrafts({ note: '', chat: '', link: '' });
+    if (open) setDrafts({ note: '', link: '' });
   }
   useEffect(() => {
-    if (open) typed.current = { note: '', chat: '', link: '' };
+    if (open) typed.current = { note: '', link: '' };
   }, [open]);
 
   // A link on the clipboard gets a row of its own. Asking whether there is one does not read it,
@@ -347,7 +357,7 @@ export function CaptureSheet() {
     }
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
-    else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
+    else if (source.key === 'note' || source.key === 'link' || source.key === 'reminder') setStep(source.key);
   };
 
   // A capture link named a source (M15): the same as a tap on its tile, questions included. For
@@ -436,17 +446,17 @@ export function CaptureSheet() {
                     if (!capture.saveLink(typed.current.link)) toast.show({ text: NOT_A_LINK });
                   }}
                 />
+              ) : step === 'reminder' ? (
+                <ReminderStep askDictation={askDictation} />
               ) : (
                 <TextStep
-                  key={step}
-                  type={step}
-                  text={drafts[step]}
+                  text={drafts.note}
                   onChangeText={(text) => {
-                    typed.current = { ...typed.current, [step]: text };
+                    typed.current = { ...typed.current, note: text };
                     setDrafts(typed.current);
                   }}
-                  onSave={() => capture.saveText(step, typed.current[step])}
-                  saveLabel={adding && step === 'note' ? 'Add' : undefined}
+                  onSave={() => capture.saveText(typed.current.note)}
+                  saveLabel={adding ? 'Add' : undefined}
                 />
               )}
             </Glass>
@@ -455,6 +465,7 @@ export function CaptureSheet() {
       </GestureDetector>
       <CameraPrompt open={asking} onNo={() => setAsking(false)} onYes={() => void allowCamera()} />
       <PermissionSheet open={micFor !== null} icon="mic" title="Microphone" line={MIC_REASON} onContinue={() => void allowMicrophone()} onClose={() => setMicFor(null)} />
+      <PermissionSheet open={dictationFor !== null} icon="mic" title="Microphone" line={REMINDER_STEP.why} onContinue={() => answerDictation(true)} onClose={() => answerDictation(false)} />
     </View>
   );
 }

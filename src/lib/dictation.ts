@@ -37,6 +37,8 @@ type Handlers = {
   onText: (text: string) => void;
   /** Listening is over: the person stopped it, went quiet, or it failed. */
   onEnd: () => void;
+  /** What a test build hears instead of the Ask phrase (M18: the Reminder tile says a reminder). */
+  testPhrase?: string;
 };
 
 export type Dictation = {
@@ -50,9 +52,9 @@ export type Dictation = {
 };
 
 /** Starts listening. */
-export function startDictation({ onText, onEnd }: Handlers): Dictation {
+export function startDictation({ onText, onEnd, testPhrase = E2E_PHRASE }: Handlers): Dictation {
   if (E2E) {
-    const words = E2E_PHRASE.split(' ');
+    const words = testPhrase.split(' ');
     let said = 0;
     let done = false;
     const timer = setInterval(() => {
@@ -64,7 +66,7 @@ export function startDictation({ onText, onEnd }: Handlers): Dictation {
       if (done) return;
       done = true;
       clearInterval(timer);
-      if (last) onText(E2E_PHRASE);
+      if (last) onText(testPhrase);
       onEnd();
     };
     return { stop: () => end(true), discard: () => end(false) };

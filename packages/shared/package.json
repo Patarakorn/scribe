@@ -39,8 +39,11 @@
     "./refile": "./src/refile.ts",
     "./reminder-labels": "./src/reminder-labels.ts",
     "./reminders": "./src/reminders.ts",
+    "./reminder-duplicates": "./src/reminder-duplicates.ts",
     "./push": "./src/push.ts",
-    "./usage": "./src/usage.ts"
+    "./usage": "./src/usage.ts",
+    "./reminder-draft": "./src/reminder-draft.ts",
+    "./writeup-edit": "./src/writeup-edit.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

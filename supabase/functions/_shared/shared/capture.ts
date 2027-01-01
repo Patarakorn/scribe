@@ -299,7 +299,29 @@ const Correction = z
     if (value.kind !== 'answer' && !value.item_id) context.addIssue({ code: 'custom', path: ['item_id'], message: 'the save is required' });
   });
 
-export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart]);
+// ------------------------------------------------------------------ a reminder said out loud (M18)
+
+/** The most words one spoken request may carry: a few sentences, never a note. */
+export const MAX_SPOKEN_CHARS = 1000;
+/**
+ * The Reminder tile (M18): what was said (or typed instead), and where the phone is. Every
+ * reminder in it is made at once; nothing is saved to the library.
+ */
+const SpokenReminders = z.object({
+  action: z.literal('reminder_spoken'),
+  text: z.string().trim().min(1).max(MAX_SPOKEN_CHARS),
+  timezone: z.string().min(1).max(64),
+});
+export type CaptureSpokenReminders = z.infer<typeof SpokenReminders>;
+/** One reminder the Reminder tile made, as it was stored: always with a day and a time. */
+export type SpokenReminder = { id: string; title: string; due_date: string; due_time: string; repeat_rule: string | null };
+/** `found: false`: nothing in what was said asks for a reminder, and nothing was made. */
+export type SpokenRemindersResponse = { found: boolean; reminders: SpokenReminder[] };
+
+/** Undo on Ask's Edited card (M18): the save gets back the words it had before that edit. */
+const RevisionUndo = z.object({ action: z.literal('revision_undo'), revision_id: z.uuid() });
+
+export const CaptureRequest = z.union([Create, Uploaded, Retry, Warm, Rewrite, Edit, RewriteOriginal, Cover, Refile, ShareSettle, ShareCancel, RecordStart, RecordSegment, RecordStop, Retranscribe, Relation, Memory, TagReminder, Correction, Combine, Moved, Apart, SpokenReminders, RevisionUndo]);
 export type CaptureRelation = z.infer<typeof Relation>;
 export type CaptureMemory = z.infer<typeof Memory>;
 export type CaptureCorrection = z.infer<typeof Correction>;
@@ -314,7 +336,8 @@ export type CaptureCreate = z.infer<typeof Create>;
 export type CaptureShareSettle = z.infer<typeof ShareSettle>;
 export type CaptureShareCancel = z.infer<typeof ShareCancel>;
 
-export type CaptureReminder = { id: string; title: string; due_date: string | null; due_time: string | null };
+/** A suggested reminder as the card shows it. `repeat_rule` (M18): its stored rule, as `reminders.repeat_rule`. */
+export type CaptureReminder = { id: string; title: string; due_date: string | null; due_time: string | null; repeat_rule?: string | null };
 
 export type CaptureResponse = {
   /** For a link: what its address turned out to be. */

@@ -77,14 +77,14 @@ Deno.test('capture: saves a note under the caller, files it, suggests a reminder
   const reminder = b.tables.reminders[0];
   assertEquals(
     { ...reminder, id: undefined },
-    { id: undefined, user_id: USER_A, title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', status: 'suggested', created_via: 'suggestion', source_item_id: ITEM },
+    { id: undefined, user_id: USER_A, title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', repeat_rule: null, status: 'suggested', created_via: 'suggestion', source_item_id: ITEM },
   );
 
   assertEquals(body.id, ITEM);
   assertEquals(body.status, 'queued');
   assertEquals(body.area_ids, [FUN]);
   assertEquals(body.triage.areas, [{ area_id: FUN, confidence: 0.86 }]);
-  assertEquals(body.reminder, { id: reminder.id, title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00' });
+  assertEquals(body.reminder, { id: reminder.id, title: 'Buy groceries', due_date: '2026-12-26', due_time: '10:00', repeat_rule: null });
   assertEquals((item.triage as any).areas, body.triage.areas, 'what triage proposed is kept on the save');
 
   // Queued for the pipeline: a job row, then one message that names the save and its owner.

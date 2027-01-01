@@ -23,6 +23,8 @@ export const ENV: Record<string, string> = {
   SUPABASE_SECRET_KEYS: JSON.stringify({ default: SECRET_KEY }),
   SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: PUBLISHABLE_KEY }),
   SCRIBE_AI: 'fake',
+  // Jobs (M18's reindex after an edit) go to the local queue, as on this machine.
+  SCRIBE_QUEUE_MODE: 'local',
 };
 
 const hex = (n: number) => n.toString(16).padStart(2, '0');
@@ -43,7 +45,8 @@ export const SECRET = itemId(40);
 export const HIBIYA = { lat: 35.6738, lng: 139.7595, accuracy: 18, place: 'Hibiya, Tokyo' };
 
 type Row = Record<string, unknown>;
-const USER_WRITES = new Set(['conversations', 'messages', 'reminders', 'reminder_areas', 'corrections']);
+// M18: Ask edits a save's write-up (items) and keeps what it said before (item_revisions), with the person's token.
+const USER_WRITES = new Set(['conversations', 'messages', 'reminders', 'reminder_areas', 'corrections', 'items', 'item_revisions']);
 
 const save = (n: number, user: string, type: string, title: string, about: string, day: string, more: Row = {}): Row => ({
   id: itemId(n),
@@ -129,10 +132,12 @@ export function backend(options: { env?: Record<string, string>; steps?: FakeCha
     messages: [],
     corrections: [],
     usage_daily: [],
+    item_revisions: [],
+    job_log: [],
   };
   const calls: { request: Request; body: string }[] = [];
   const modelCalls: { tools: string[]; prompt: string }[] = [];
-  const state = { titleStatus: 200 };
+  const state = { titleStatus: 200, sqsStatus: 200 };
   let counter = 0;
   let clock = 0;
 
@@ -301,6 +306,8 @@ export function backend(options: { env?: Record<string, string>; steps?: FakeCha
     calls.push({ request, body });
     const url = new URL(request.url);
     if (url.host === 'api.openai.com') return openai(body);
+    // The queue (M18: an edit has the save chunked again). The status is the test's to set.
+    if (url.host.startsWith('sqs.')) return state.sqsStatus === 200 ? Response.json({ MessageId: 'message-1' }) : Response.json({ __type: 'com.amazonaws.sqs#QueueDoesNotExist' }, { status: state.sqsStatus });
     if (url.origin !== new URL(env.SUPABASE_URL ?? LOCAL_URL).origin) return new Response('unexpected host', { status: 599 });
     if (url.pathname === '/auth/v1/user') {
       const caller = who(request);
