@@ -2516,6 +2516,10 @@ As `walk`, on the Debug build against the local stack. Dictation does not start 
 - How good the suggestions are is a judgement for the real model on hosted (V2) and for Perce over a few days (V4).
 - `acceptance-m1.mjs` on hosted and `acceptance-m13 --local` add a grocery capture to an account that may already have that reminder. They may now see no suggestion where they used to see one; that would be the duplicate rule working, not a fault.
 
+### Run on the hosted project (1 Jan 2027)
+
+After pull request 29 was merged, in the order of `docs/verify/m18.md`: the migration (`supabase db push --remote`; the advisors show only the earlier leaked-password warning), then `supabase functions deploy capture --yes` and `chat --yes`. The first try at the workers failed: `sam deploy` got "S3 Access Denied" when creating the change set, and CloudFormation through the AWS MCP server got "security token invalid", because the `aws login` session had gone bad. The failed change set was deleted and the stack was left as it was. After Perce signed in again, the workers deployed with SAM (`scribe-workers`, no new AWS resource). **The M18 acceptance on hosted passed three times in a row** (V2): the Reminder tile's one, two and no-time reminders, with nothing in the library; all 15 synthetic saves, with no suggestion for the bait, how-tos, friction logs, the screenshot of Scribe, the wish list, the routine and the reminder already there, and one with a day and a time for the booking, the RSVP, the bill and the two spoken repeats (Monday to Saturday, and daily); and Ask's edit with Undo, put back exactly, once. Not done, because they are Perce's: the app update, dictation and Back Tap on a phone (V1, V5), and how the suggestions feel over a few days (V4).
+
 ## Supabase project inspection (agreement 12), 23 Dec 2026
 
 Read with the Supabase CLI. The Supabase MCP server was not authorised in this session, so the plan tier and the Edge Function limits were not read from the dashboard.
