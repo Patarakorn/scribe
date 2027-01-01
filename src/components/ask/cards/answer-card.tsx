@@ -1,6 +1,7 @@
 import type { Card } from '@scribe/shared/ask';
 
 import { ChecklistCard } from '@/components/ask/cards/checklist-card';
+import { EditCard } from '@/components/ask/cards/edit-card';
 import { MediaCard } from '@/components/ask/cards/media-card';
 import { NearCard } from '@/components/ask/cards/near-card';
 import { PlacesCard } from '@/components/ask/cards/places-card';
@@ -28,6 +29,8 @@ export function AnswerCard({ card, onOpen }: { card: Card; onOpen: (itemId: stri
       return <WebCard card={card} />;
     case 'near':
       return <NearCard card={card} />;
+    case 'edit':
+      return <EditCard card={card} />;
     default:
       return null;
   }

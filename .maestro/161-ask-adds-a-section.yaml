@@ -1,0 +1,55 @@
+# M18: Ask adds to a save's write-up. "add a section on cardio" appends a heading and a paragraph
+# (the stand-in model's rule); Open shows them, Undo takes them away again.
+appId: com.percemato.scribe
+name: 161-ask-adds-a-section
+tags:
+  - ask
+  - saves
+---
+- runFlow: common/sign-in-demo.yaml
+- tapOn:
+    id: area-fun
+- scrollUntilVisible:
+    element:
+      id: save-${ID_ITEM_BROTH}
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- tapOn:
+    id: save-${ID_ITEM_BROTH}
+- tapOn:
+    id: ask-about-this
+- assertVisible:
+    id: composer-input
+- runFlow:
+    file: common/ask.yaml
+    env:
+      QUESTION: 'add a section on cardio'
+- assertVisible: 'Done. Added a section on cardio.'
+- assertVisible:
+    id: card-edit
+
+- tapOn:
+    id: edit-open
+- assertVisible:
+    id: article-view
+- scrollUntilVisible:
+    element: 'A section on cardio, to fill in.'
+    direction: DOWN
+    centerElement: true
+    speed: 40
+- assertVisible: 'Cardio'
+- tapOn:
+    id: save-back
+
+- tapOn:
+    id: edit-undo
+- extendedWaitUntil:
+    visible:
+      id: edit-undone
+    timeout: 10000
+- tapOn:
+    id: edit-open
+- assertVisible:
+    id: article-view
+- assertNotVisible: 'A section on cardio, to fill in.'
