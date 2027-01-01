@@ -10,7 +10,7 @@ select tables_are(
     'profiles', 'areas', 'items', 'item_areas', 'item_chunks', 'actionables', 'places',
     'recording_segments', 'recording_notes', 'item_relations', 'reminders', 'reminder_areas',
     'goals', 'item_goals', 'memory_facts', 'conversations', 'messages', 'corrections',
-    'devices', 'usage_daily', 'job_log'
+    'devices', 'usage_daily', 'job_log', 'item_revisions'
   ],
   'public holds exactly the tables of PRD section 5'
 );

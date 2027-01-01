@@ -51,7 +51,7 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
       accessibilityRole="button"
       accessibilityLabel={source.label}
       accessibilityState={{ disabled: !source.available }}
-      accessibilityHint={source.available ? source.hint || undefined : 'Not available yet'}
+      accessibilityHint={source.available ? undefined : 'Not available yet'}
       testID={`source-${source.key}`}
       style={{ flex: 1, alignItems: 'center', gap: 7, paddingVertical: 2 }}>
       <View style={{ width: 62, height: 62, borderRadius: 21, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.11)', alignItems: 'center', justifyContent: 'center' }}>
@@ -59,9 +59,6 @@ function SourceTile({ source, onPress }: { source: Source; onPress: () => void }
       </View>
       <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '600', lineHeight: 15, textAlign: 'center', color: colors.t1 }}>
         {source.label}
-      </Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ alignSelf: 'stretch', fontSize: 11.5, lineHeight: 14, minHeight: 14, marginTop: -5, textAlign: 'center', color: colors.t2 }}>
-        {source.hint}
       </Text>
     </Press>
   );
@@ -347,7 +344,7 @@ export function CaptureSheet() {
     }
     else if (source.key === 'photos') void pickPhotos();
     else if (source.key === 'files') void pickFile();
-    else if (source.key === 'note' || source.key === 'chat' || source.key === 'link') setStep(source.key);
+    else if (source.key === 'note' || source.key === 'link' || source.key === 'reminder') setStep(source.key);
   };
 
   // A capture link named a source (M15): the same as a tap on its tile, questions included. For
@@ -436,7 +433,7 @@ export function CaptureSheet() {
                     if (!capture.saveLink(typed.current.link)) toast.show({ text: NOT_A_LINK });
                   }}
                 />
-              ) : (
+              ) : step === 'reminder' ? null /* M18: the spoken Reminder step goes here */ : (
                 <TextStep
                   key={step}
                   type={step}

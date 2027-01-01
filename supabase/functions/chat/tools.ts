@@ -32,10 +32,10 @@ import {
   WEB_SEARCHES_PER_DAY,
   type WebSource,
 } from '../_shared/shared/ask.ts';
-import { addDays, dayStart, shortDate } from '../_shared/shared/dates.ts';
+import { dayStart, shortDate } from '../_shared/shared/dates.ts';
 import { type FakeToolResult, fakeWebSources } from '../_shared/shared/fake-ai.ts';
 import { type ItemType, typeLabel } from '../_shared/shared/items.ts';
-import { buildRule, weekdayOf } from '../_shared/shared/reminders.ts';
+import { BYDAY, repeatFrom as sharedRepeatFrom } from '../_shared/shared/reminder-draft.ts';
 
 // The reading itself is shared with the `mcp` function: ../_shared/library.ts.
 export type { Area, Save };
@@ -44,7 +44,6 @@ const Uuid = z.string().regex(UUID);
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
-const BYDAY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 const RepeatInput = z
   .object({
     every: z.enum(['day', 'week', 'month']),
@@ -52,19 +51,8 @@ const RepeatInput = z
   })
   .describe('How it repeats. Only when the person asked for something every day, week or month.');
 
-/**
- * The stored rule for a repeat, and the day it starts on: a weekly reminder starts on the first of
- * its days on or after the day given, a monthly one repeats on that day of the month.
- */
-function repeatFrom(repeat: z.infer<typeof RepeatInput>, day: string): { rule: string | null; day: string } {
-  if (repeat.every === 'day') return { rule: buildRule({ freq: 'daily' }), day };
-  if (repeat.every === 'month') return { rule: buildRule({ freq: 'monthly', monthDay: Number(day.slice(8, 10)) }), day };
-  const chosen = [...new Set((repeat.weekdays ?? []).map((name) => BYDAY.indexOf(name)))].sort((a, b) => a - b);
-  const weekdays = chosen.length > 0 ? chosen : [weekdayOf(day)];
-  let start = day;
-  while (!weekdays.includes(weekdayOf(start))) start = addDays(start, 1);
-  return { rule: buildRule({ freq: 'weekly', weekdays }), day: start };
-}
+/** Shared with the spoken Reminder tile and suggestions (M18): `reminder-draft.ts`. */
+const repeatFrom = (repeat: z.infer<typeof RepeatInput>, day: string) => sharedRepeatFrom({ every: repeat.every, weekdays: repeat.weekdays ?? null }, day);
 
 const SEARCH_HITS = 8;
 const READ_AT_ONCE = 6;

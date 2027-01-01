@@ -15,8 +15,11 @@ import type { ComposeInput } from '@/lib/compose-logic';
 
 // ------------------------------------------------------------------ the link
 
-/** The sources a link can name. `voice` is the short voice note, `record` the long recording. */
-export const QUICK_MODES = ['note', 'record', 'voice', 'camera'] as const;
+/**
+ * The sources a link can name. `voice` is the short voice note, `record` the long recording,
+ * `reminder` the spoken Reminder tile (M18).
+ */
+export const QUICK_MODES = ['note', 'record', 'voice', 'camera', 'reminder'] as const;
 export type QuickMode = (typeof QUICK_MODES)[number];
 /** A capture link, read. `mode` is null when the link names none, or one Scribe does not know. */
 export type QuickRequest = { mode: QuickMode | null };

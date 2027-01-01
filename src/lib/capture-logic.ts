@@ -6,22 +6,26 @@ import { findLink, linkLabel, parseLink, type LinkType } from '@scribe/shared/li
 
 import type { IconName } from '@/components/icon';
 
-export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'chat';
-export type Source = { key: SourceKey; label: string; hint: string; icon: IconName; available: boolean };
+export type SourceKey = 'camera' | 'photos' | 'files' | 'link' | 'note' | 'voice' | 'record' | 'reminder';
+/** A tile: an icon and a label, with no line under it (M18: Perce asked for the hints to go). */
+export type Source = { key: SourceKey; label: string; icon: IconName; available: boolean };
 
-/** The eight tiles, in the board's order. */
+/**
+ * The eight tiles, in the board's order. M18: AI chat gave its place to Reminder (a share link
+ * from ChatGPT, Claude or Gemini goes in Paste link, a pasted transcript in Note).
+ */
 export const SOURCES: readonly Source[] = [
-  { key: 'camera', label: 'Camera', hint: '', icon: 'camera', available: true },
-  { key: 'photos', label: 'Photos', hint: 'Screenshots', icon: 'photo', available: true },
-  { key: 'files', label: 'Files', hint: 'PDFs, slides', icon: 'file', available: true },
-  { key: 'link', label: 'Paste link', hint: 'YouTube, web', icon: 'link', available: true },
-  { key: 'note', label: 'Note', hint: 'Type it in', icon: 'pencil', available: true },
-  { key: 'voice', label: 'Voice note', hint: '', icon: 'mic', available: true },
-  { key: 'record', label: 'Record', hint: 'Lecture, meeting', icon: 'rec', available: true },
-  { key: 'chat', label: 'AI chat', hint: 'Link, transcript', icon: 'chat', available: true },
+  { key: 'camera', label: 'Camera', icon: 'camera', available: true },
+  { key: 'photos', label: 'Photos', icon: 'photo', available: true },
+  { key: 'files', label: 'Files', icon: 'file', available: true },
+  { key: 'link', label: 'Paste link', icon: 'link', available: true },
+  { key: 'note', label: 'Note', icon: 'pencil', available: true },
+  { key: 'voice', label: 'Voice note', icon: 'mic', available: true },
+  { key: 'record', label: 'Record', icon: 'rec', available: true },
+  { key: 'reminder', label: 'Reminder', icon: 'bell', available: true },
 ];
 
-export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link' | 'record';
+export type CaptureStep = 'home' | 'camera' | 'note' | 'chat' | 'link' | 'record' | 'reminder';
 
 /**
  * The row above the tiles when a link is on the clipboard. It does not show the address: reading

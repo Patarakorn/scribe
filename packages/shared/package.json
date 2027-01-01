@@ -40,7 +40,8 @@
     "./reminder-labels": "./src/reminder-labels.ts",
     "./reminders": "./src/reminders.ts",
     "./push": "./src/push.ts",
-    "./usage": "./src/usage.ts"
+    "./usage": "./src/usage.ts",
+    "./reminder-draft": "./src/reminder-draft.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"
