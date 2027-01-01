@@ -9,14 +9,13 @@ import { isImageType, isVideoType, PIPELINE_VIEWS, type ItemType, type PipelineV
 import { clockSeconds } from './links.ts';
 import { SlidesData } from './slides.ts';
 import { knownPlaceForKey, placeNameKey, type KnownPlace } from './places.ts';
+import { normalizeDraft, REMINDER_DRAFT_JSON_SCHEMA } from './reminder-draft.ts';
 import {
   areaForKey,
   MAX_AUTO_AREAS,
   NEW_AREA_JSON_SCHEMA,
   normalizeNewArea,
-  normalizeReminder,
   ProposedArea,
-  REMINDER_JSON_SCHEMA,
   SuggestedReminder,
   type AreaRef,
 } from './triage.ts';
@@ -265,7 +264,7 @@ export const UNDERSTAND_JSON_SCHEMA = object({
   areas: { type: 'array', items: { type: 'string' } },
   new_area: NEW_AREA_JSON_SCHEMA,
   goals: { type: 'array', items: { type: 'string' } },
-  reminder: REMINDER_JSON_SCHEMA,
+  reminder: REMINDER_DRAFT_JSON_SCHEMA,
   thread: object({ assistant_name: nullable('string'), takeaways: { type: 'array', items: { type: 'string' } } }, ['object', 'null']),
   event: object(
     {
@@ -582,6 +581,6 @@ export function normalizeUnderstand(raw: unknown, context: UnderstandContext): U
     area_ids: areaIds.slice(0, MAX_AUTO_AREAS),
     goal_ids: goalIds,
     new_area: proposal,
-    reminder: normalizeReminder(raw.reminder),
+    reminder: normalizeDraft(raw.reminder),
   };
 }

@@ -17,7 +17,8 @@ import { localDate } from '../_shared/shared/dates.ts';
 import { languageOf } from '../_shared/shared/language.ts';
 import type { ItemType } from '../_shared/shared/items.ts';
 import { remindersThatFollow } from '../_shared/shared/moved.ts';
-import { AREA_REF, areaRef, type Context, type Triage } from './handler.ts';
+import { draftToRow } from '../_shared/shared/reminder-draft.ts';
+import { AREA_REF, areaRef, type Context, KNOWN_REMINDERS, reminderTitles, type Triage, unlessKnown } from './handler.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const list = (ids: readonly string[]) => `in.(${ids.join(',')})`;
@@ -62,10 +63,17 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
   const written = item.status === 'ready' || item.status === 'embedding';
   if (suggested.length === 0 || !written || now.length === 0) return json({ id, followed, suggestion: suggested.length > 0 ? 'kept' : 'none', reminder: null });
 
-  const [areasResult, profileResult] = await Promise.all([user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`), user.select(`profiles?select=timezone,settings&id=eq.${userId}`)]);
+  const [areasResult, profileResult, remindersResult] = await Promise.all([
+    user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
+    user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
+    user.select(KNOWN_REMINDERS),
+  ]);
   const profile = profileResult.rows[0] as { timezone?: string; settings?: { suggestions_on?: boolean; language?: unknown } } | undefined;
   if (profile?.settings?.suggestions_on === false) return json({ id, followed, suggestion: 'kept', reminder: null });
   const areas = areasResult.rows.map(areaRef);
+  // The person's other reminders (M18): the suggestion made again is none of them. Its own, about to be changed, is left out.
+  const known = remindersResult.ok ? reminderTitles(remindersResult.rows, id) : [];
+  const zone = profile?.timezone ?? 'UTC';
   const text = [item.title, item.dek, typeof item.raw_text === 'string' ? item.raw_text.slice(0, TEXT_CHARS) : null].filter((part) => typeof part === 'string' && part.trim()).join('\n');
   const outcome = await triage(
     {
@@ -76,12 +84,12 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
       note: typeof item.context_note === 'string' ? item.context_note : null,
       filed: areas.filter((area) => now.includes(area.id)),
     },
-    { areas, goals: [], corrections: [], facts: [], today: localDate(deps.now(), profile?.timezone ?? 'UTC'), link: null, language: languageOf(profile?.settings) },
+    { areas, goals: [], corrections: [], facts: [], today: localDate(deps.now(), zone), link: null, language: languageOf(profile?.settings), reminders: known },
   );
   // Scribe could not be asked: what was suggested stays, rather than vanish for no reason the person can see.
   if (!outcome.result) return json({ id, followed, suggestion: 'kept', reminder: null });
 
-  const proposed = outcome.result.reminder;
+  const proposed = unlessKnown(outcome.result, known)?.reminder ?? null;
   if (!proposed) {
     // Nothing fits where the save is now. One the person added meanwhile is no longer `suggested`, and stays.
     const dropped = await user.remove(`reminders?id=${list(suggested)}&status=eq.suggested`);
@@ -96,7 +104,9 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
   // row is there once, and one the person has added is theirs and is not written over. The card
   // that shows it keeps the same reminder under the same id.
   const [keep, ...extra] = suggested;
-  const changed = await user.update(`reminders?id=eq.${keep}&status=eq.suggested&deleted_at=is.null`, { title: proposed.title, due_date: proposed.due_date, due_time: proposed.due_time }, true);
+  // Always a day and a time, and the repeat the save asks for (M18).
+  const row = draftToRow(proposed, deps.now(), zone);
+  const changed = await user.update(`reminders?id=eq.${keep}&status=eq.suggested&deleted_at=is.null`, row, true);
   if (!changed.ok) {
     console.error('could not suggest the reminder again', { item_id: id, status: changed.status });
     return json({ id, followed, suggestion: 'kept', reminder: null });
@@ -104,6 +114,6 @@ export async function moved(context: Context, input: CaptureMoved, triage: Triag
   if (extra.length > 0) await user.remove(`reminders?id=${list(extra)}&status=eq.suggested`);
   // Added, dismissed or removed while Scribe was asked: there is no suggestion any more, and none is made beside it.
   if (changed.rows.length === 0) return json({ id, followed, suggestion: 'none', reminder: null });
-  const reminder: CaptureReminder = { id: keep, ...proposed };
+  const reminder: CaptureReminder = { id: keep, ...row };
   return json({ id, followed, suggestion: 'replaced', reminder });
 }

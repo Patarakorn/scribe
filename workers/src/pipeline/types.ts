@@ -88,6 +88,8 @@ export type UnderstandCall = {
   deckPages?: number | null;
   /** The places the person already has, in the order the model is shown them (p1, p2). */
   places?: readonly KnownPlace[];
+  /** The titles of the person's open and suggested reminders, newest first (M18): none is suggested again. */
+  reminders?: readonly string[];
   /** The language chosen in Profile (M17). */
   language?: string;
 };

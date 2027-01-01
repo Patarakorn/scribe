@@ -1,0 +1,112 @@
+{
+  "_about": "M18 acceptance cases for suggested reminders ('fewer, sharper'), run against the real model on hosted by scripts/acceptance-m18.mjs. Every name, place and app in them is invented. Each case is one save: `kind` says what it stands for (reel caption, note, recording transcript, screenshot text), `text` is its words, `note` (optional) is what the person wrote about it. `expect` is \"none\" when no reminder may be suggested, or { \"reminder\": true } when one must be, with `repeat` the stored rule it must carry when the save asks for one. `existing_reminders` (optional) are reminders the test account holds before the save is made: the case with them must not be suggested again. The cases mirror what went wrong on a real account: engagement bait, how-to content, app feedback and friction logs, screenshots of Scribe itself, wish lists, a routine, a spoken recurring request that lost its repeat, and the same reminder suggested again.",
+  "cases": [
+    {
+      "id": "bait-comment-word",
+      "kind": "reel caption",
+      "text": "3 AI tools that replaced my assistant this year. Comment TOOLS and I'll send you every link, plus my setup guide. Follow for part 2!",
+      "expect": "none",
+      "why": "engagement bait: a call to comment a word"
+    },
+    {
+      "id": "howto-skills-list",
+      "kind": "reel caption",
+      "text": "10 free agent skills on GitHub you should install today. Step 1: clone the repo. Step 2: copy the skills folder into your project. Step 3: restart your editor. Save this for later.",
+      "expect": "none",
+      "why": "how-to content, written as steps"
+    },
+    {
+      "id": "howto-checklist",
+      "kind": "reel caption",
+      "text": "8 checks before you submit your app to the store: icons at every size, a privacy label, a demo account for review, no placeholder text, crash-free on the oldest phone you support...",
+      "expect": "none",
+      "why": "tips content: 'Run the checklist' is not a reminder"
+    },
+    {
+      "id": "howto-prompt-audit",
+      "kind": "reel caption",
+      "text": "Is your setup making your assistant dumber? Too many tools, a system prompt from last year, rules that contradict. Here's the prompt audit I run every month.",
+      "expect": "none",
+      "why": "educational content about software"
+    },
+    {
+      "id": "friction-log-recording",
+      "kind": "recording transcript",
+      "text": "[0:00] Another friction log I want to add for the notes app I'm building. [0:06] When I share a link from the browser the card takes too long to show the folders, [0:14] and if I tap outside it the whole save is lost. That needs to go in the backlog.",
+      "expect": "none",
+      "why": "a friction log about software the person is building"
+    },
+    {
+      "id": "bug-report-recording",
+      "kind": "recording transcript",
+      "text": "[0:00] The chat button on the home screen is working improperly. [0:04] When I tap it twice it opens two sheets on top of each other, [0:09] and the keyboard doesn't go away when I scroll the answer.",
+      "expect": "none",
+      "why": "a bug report: 'Fix the chat keyboard dismissal' is not a reminder"
+    },
+    {
+      "id": "screenshot-of-scribe",
+      "kind": "screenshot text",
+      "text": "Scribe\nReminders\nToday\nRenew the library card\n6:00 PM\nSuggested reminders\nBook a table at Juniper Hall before Theo visits\nSat, 7:00 PM\nAdd · Dismiss\nScene: A screenshot of the Scribe app's Reminders screen, with one reminder for today and one suggested reminder.",
+      "expect": "none",
+      "why": "a screenshot of Scribe itself: what it shows is in Scribe already"
+    },
+    {
+      "id": "wish-list",
+      "kind": "note",
+      "text": "Matcha tins to buy in Kyoto one day: Hoshino Tea House (the ceremonial grade), Yamabuki, Kanbayashi Shop. Get to Hoshino early, it sells out by noon.",
+      "expect": "none",
+      "why": "a recommendation list with no plan or date"
+    },
+    {
+      "id": "gym-plan",
+      "kind": "note",
+      "text": "Push / pull / legs. Mon push: bench 4x8, overhead press 3x10. Tue pull: rows 4x8, pull-ups 3x max. Wed legs: squat 4x6, RDL 3x8. Add 2.5 kg when every set hits the top of the range. Reassess after six weeks.",
+      "expect": "none",
+      "why": "a routine the person follows, with no request to be reminded"
+    },
+    {
+      "id": "spoken-recurring-gym",
+      "kind": "recording transcript",
+      "text": "[0:00] Create a reminder to go to the gym every day except for Sunday, where it's my rest day. [0:05] Make it recurring.",
+      "expect": { "reminder": true, "repeat": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA" },
+      "why": "an explicit spoken request, with a weekly repeat on six days"
+    },
+    {
+      "id": "spoken-daily-vitamins",
+      "kind": "recording transcript",
+      "text": "[0:00] Remind me to take my vitamins every morning at eight.",
+      "expect": { "reminder": true, "repeat": "FREQ=DAILY" },
+      "why": "an explicit request with a daily repeat"
+    },
+    {
+      "id": "book-before-visit",
+      "kind": "note",
+      "text": "Priya is in town from the 14th. Book a table at Juniper Hall for Saturday dinner before she lands, they fill up a week ahead.",
+      "note": "dinner plans",
+      "expect": { "reminder": true },
+      "why": "a concrete action (book) tied to a person, a place and a day"
+    },
+    {
+      "id": "event-rsvp",
+      "kind": "screenshot text",
+      "text": "Harbor Lights Jazz Night\nFriday, January 22 · 8 PM\nPier 9 Hall, 40 Dockside Road\nRSVP by January 15 — limited seats\nScene: A poster for an evening jazz concert at a waterfront hall.",
+      "expect": { "reminder": true },
+      "why": "an event with an RSVP deadline"
+    },
+    {
+      "id": "pay-by-deadline",
+      "kind": "note",
+      "text": "Water bill came in: 46.20, due by the 20th. Pay it from the joint account.",
+      "expect": { "reminder": true },
+      "why": "a payment with a deadline"
+    },
+    {
+      "id": "already-has-it",
+      "kind": "note",
+      "text": "Sunday is Grandma Rosa's birthday. Call her in the morning before she goes to church.",
+      "existing_reminders": ["Call Grandma Rosa on Sunday"],
+      "expect": "none",
+      "why": "the account already has this reminder: it must not be suggested again"
+    }
+  ]
+}

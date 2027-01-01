@@ -82,6 +82,8 @@ import { languageOf } from '../_shared/shared/language.ts';
 import { type AreaCorrection, triagePrompt, weekdayName } from '../_shared/shared/prompts.ts';
 import { audioDeleteAfterFor, audioPath, BUCKET_AUDIO } from '../_shared/shared/recording.ts';
 import { planRefile, REFILE_JSON_SCHEMA, refilePrompt, type RefileSave } from '../_shared/shared/refile.ts';
+import { draftToRow } from '../_shared/shared/reminder-draft.ts';
+import { isDuplicateReminder, MAX_KNOWN_REMINDERS } from '../_shared/shared/reminder-duplicates.ts';
 import { type AreaRef, confidentAreaIds, normalizeTriage, TRIAGE_JSON_SCHEMA, TriageResult } from '../_shared/shared/triage.ts';
 import { CAPTURES_PER_DAY, type CaptureLimit, RECORDING_SECONDS_PER_DAY } from '../_shared/shared/usage.ts';
 import { callerKind } from '../_shared/caller.ts';
@@ -117,6 +119,17 @@ const REFILE_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 1_000_000;
 /** What the person told Scribe about themselves (Profile), for triage to file by. */
 const FACTS = 'memory_facts?select=text&active=is.true&order=created_at.asc&limit=20';
+/**
+ * The reminders the person has, open or only suggested, newest first (M18): triage is shown their
+ * titles so it suggests none of them again, and a suggestion that repeats one is dropped here.
+ */
+export const KNOWN_REMINDERS = `reminders?select=id,title,source_item_id&status=in.(open,suggested)&deleted_at=is.null&order=created_at.desc&limit=${MAX_KNOWN_REMINDERS}`;
+/** The titles of those rows, leaving out the ones that came from `except` (the save being read again). */
+export const reminderTitles = (rows: readonly Record<string, unknown>[], except?: string) =>
+  rows.filter((row) => !except || row.source_item_id !== except).map((row) => String(row.title ?? '')).filter(Boolean);
+/** What triage suggested, unless it repeats or nearly repeats a reminder the person has. */
+export const unlessKnown = (result: TriageResult | null, known: readonly string[]): TriageResult | null =>
+  result?.reminder && isDuplicateReminder(result.reminder.title, known) ? { ...result, reminder: null } : result;
 const factTexts = (rows: Row[]) => rows.map((row) => String(row.text ?? '')).filter(Boolean);
 /** Shown on the failed row's detail line later; the row itself says "Couldn’t read this". */
 /** What the model is shown of an Area: its name, its emoji and what it holds (M13). */
@@ -585,7 +598,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   // it is counted first (below), so here it is only asked whether it is there already.
   const saveStarted = performance.now();
   const insert = () => user.insert('items', row, { ignoreDuplicates: 'id', returning: true });
-  const [insertedNow, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview, before, foreign] = await Promise.all([
+  const [insertedNow, areasResult, profileResult, goalsResult, correctionsResult, factsResult, preview, before, foreign, remindersResult] = await Promise.all([
     claimFirst ? null : insert(),
     user.select(`areas?select=${AREA_REF}&deleted_at=is.null&order=sort.asc,created_at.asc`),
     user.select(`profiles?select=timezone,settings&id=eq.${userId}`),
@@ -596,6 +609,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     claimFirst ? user.select(`items?select=id&id=eq.${input.id}&limit=1`) : null,
     // Anything in the named batch that this phone's card did not make.
     claimFirst && input.batch_id ? user.select(`items?select=id&import_batch_id=eq.${input.batch_id}&or=(card_device_id.is.null,card_device_id.neq.${context.deviceId})&limit=1`) : null,
+    user.select(KNOWN_REMINDERS),
   ]);
   if (insertedNow && !insertedNow.ok) {
     console.error('could not save the item', { item_id: input.id, status: insertedNow.status });
@@ -660,6 +674,7 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
   // The card's picture: its thumbnail and its upload address, asked for while triage reads.
   const forCard = context.card && paths ? cardUpload(context, input.id, input.thumb) : null;
 
+  const known = remindersResult.ok ? reminderTitles(remindersResult.rows) : [];
   const started = deps.now().getTime();
   const triageStarted = performance.now();
   const outcome = await triage(context, { ...input, type, note: paths ? [shared, note].filter(Boolean).join('\n') || null : null }, {
@@ -670,16 +685,19 @@ async function create(context: Context, input: CaptureCreate): Promise<Response>
     today,
     link: link ? { url: link.url, title: preview?.title ?? null, author: preview?.author ?? null, note } : null,
     language: languageOf(profile?.settings),
+    reminders: known,
   });
   // No reminder for a page of a save to come: the one save its photos become gets the suggestion.
-  const result: TriageResult | null = outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result;
+  // Nor one the person has already (M18), whatever the model said.
+  const result: TriageResult | null = unlessKnown(outcome.result && (!suggestions || page) ? { ...outcome.result, reminder: null } : outcome.result, known);
   const writeStarted = performance.now();
 
   // Areas the person already picked win. Otherwise Scribe files only where it is confident.
   const chosen = (input.area_ids ?? []).filter((id) => areas.some((area) => area.id === id));
   const filed = chosen.length > 0 ? chosen : result ? confidentAreaIds(result) : [];
   const assignedBy = chosen.length > 0 ? 'user' : 'ai';
-  const reminder: CaptureReminder | null = result?.reminder ? { id: deps.uuid(), ...result.reminder } : null;
+  // Always a day and a time, in the person's own zone, and the repeat the save asked for (M18).
+  const reminder: CaptureReminder | null = result?.reminder ? { id: deps.uuid(), ...draftToRow(result.reminder, deps.now(), zone) } : null;
 
   const [areasWrite, reminderWrite, , , , queued] = await Promise.all([
     filed.length > 0
@@ -748,7 +766,7 @@ async function existing(context: Context, input: Pick<CaptureCreate, 'id' | 'url
   const [item, filed, reminders] = await Promise.all([
     user.select(`items?select=id,status,triage,source_url,original_path,original_mime,created_at,deleted_at,card_device_id&id=eq.${id}`),
     user.select(`item_areas?select=area_id&item_id=eq.${id}`),
-    user.select(`reminders?select=id,title,due_date,due_time&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
+    user.select(`reminders?select=id,title,due_date,due_time,repeat_rule&source_item_id=eq.${id}&created_via=eq.suggestion&limit=1`),
   ]);
   // Not visible to the caller: the id belongs to someone else.
   if (item.rows.length === 0) return json({ error: 'conflict' }, 409);
@@ -778,7 +796,7 @@ async function existing(context: Context, input: Pick<CaptureCreate, 'id' | 'url
     status: item.rows[0].status,
     area_ids: filed.rows.map((entry) => entry.area_id),
     triage: item.rows[0].triage ?? null,
-    reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null } : null,
+    reminder: reminder ? { id: reminder.id, title: reminder.title, due_date: reminder.due_date ?? null, due_time: reminder.due_time ?? null, repeat_rule: reminder.repeat_rule ?? null } : null,
     duplicate: true,
     ...(upload ?? {}),
   });
@@ -832,8 +850,8 @@ export type TriageSubject = Pick<CaptureCreate, 'id' | 'text' | 'original' | 'tr
   /** The Areas the person put the save in: only a reminder is asked for (M13, moved.ts). */
   filed?: readonly AreaRef[];
 };
-/** `language`: the one chosen in Profile (M17); absent writes as the save does. */
-export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null; language?: string };
+/** `language`: the one chosen in Profile (M17); absent writes as the save does. `reminders`: the titles of the person's open and suggested ones (M18). */
+export type TriageKnown = { areas: AreaRef[]; goals: { text: string; emoji: string | null }[]; corrections: AreaCorrection[]; facts: string[]; today: string; link: KnownLink | null; language?: string; reminders?: string[] };
 export type Triage = (input: TriageSubject, known: TriageKnown) => Promise<TriageOutcome>;
 
 async function triage(
@@ -876,6 +894,7 @@ async function triage(
     today: known.today,
     weekday: weekdayName(known.today),
     language: known.language,
+    reminders: known.reminders,
   });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), deps.triageTimeoutMs ?? TRIAGE_TIMEOUT_MS);

@@ -332,7 +332,8 @@ export type CaptureCreate = z.infer<typeof Create>;
 export type CaptureShareSettle = z.infer<typeof ShareSettle>;
 export type CaptureShareCancel = z.infer<typeof ShareCancel>;
 
-export type CaptureReminder = { id: string; title: string; due_date: string | null; due_time: string | null };
+/** A suggested reminder as the card shows it. `repeat_rule` (M18): its stored rule, as `reminders.repeat_rule`. */
+export type CaptureReminder = { id: string; title: string; due_date: string | null; due_time: string | null; repeat_rule?: string | null };
 
 export type CaptureResponse = {
   /** For a link: what its address turned out to be. */
