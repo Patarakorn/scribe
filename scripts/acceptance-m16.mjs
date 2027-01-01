@@ -494,6 +494,24 @@ try {
     const afterGreedy = await page.apps(otherIn.accessToken);
     check(afterGreedy.ok && afterGreedy.apps.length === 0, 'and nothing was allowed');
   }
+  // A request that asks to stay connected (`offline_access`, as Claude Code does): allowed since
+  // 1 Jan 2027. The page says so, sends Auth only the person's choice, and Auth approves the
+  // request's own scopes; the app gets its tokens. Then the person removes it again.
+  const staying = await authorize(clientId, REDIRECT, true, { scope: 'email offline_access' });
+  const stayingRequest = readRequest(staying.location ? new URL(staying.location).search : '');
+  const stayingShown = stayingRequest.view === 'consent' && otherIn.ok ? await page.authorization(stayingRequest.authorizationId, otherIn.accessToken) : null;
+  check(stayingShown?.ok === true && stayingShown.model.kind === 'ask' && stayingShown.model.staysConnected === true, `a request to stay connected is put to the person, and says so (${stayingShown?.ok ? stayingShown.model.kind : (stayingShown?.reason ?? staying.status)})`);
+  if (stayingShown?.ok && stayingShown.model.kind === 'ask') {
+    const kept = await page.decide(stayingRequest.authorizationId, otherIn.accessToken, 'approve', stayingShown.model.redirectUri);
+    const keptCode = kept.ok ? new URL(kept.url).searchParams.get('code') : null;
+    const keptTokens = keptCode ? await exchange({ grant_type: 'authorization_code', code: keptCode, client_id: clientId, redirect_uri: REDIRECT, code_verifier: staying.verifier, resource: MCP }, false) : null;
+    check(keptTokens?.ok === true && typeof keptTokens.body?.access_token === 'string' && typeof keptTokens.body?.refresh_token === 'string', `Allow gives the app a code, and the code an access and a refresh token (${keptTokens?.status ?? (kept.ok ? 'no code' : kept.reason)})`);
+    const afterStaying = await page.apps(otherIn.accessToken);
+    const listed = afterStaying.ok ? afterStaying.apps.some((app) => app.clientId === clientId) : false;
+    const removedStaying = listed ? await page.remove(otherIn.accessToken, clientId) : null;
+    const afterRemove = await page.apps(otherIn.accessToken);
+    check(listed && removedStaying?.ok === true && afterRemove.ok && afterRemove.apps.length === 0, 'it is listed under Connected apps, and Remove takes it away');
+  }
   if (otherIn.ok) await page.signOut(otherIn.accessToken);
 
   // ---------------------------------------------------------------- 3. the four tools

@@ -110,7 +110,7 @@ describe('where the browser may be sent', () => {
 
 describe('what the person is shown before they decide', () => {
   it('names the app, where it sends them back to, and the account', () => {
-    expect(consentModel(details())).toEqual({ kind: 'ask', appName: 'Claude', returnsTo: 'claude.ai', email: 'perce@example.com', redirectUri: CALLBACK });
+    expect(consentModel(details())).toEqual({ kind: 'ask', appName: 'Claude', returnsTo: 'claude.ai', email: 'perce@example.com', redirectUri: CALLBACK, staysConnected: false });
     expect(consentModel(details({ redirect_uri: 'http://127.0.0.1:53682/callback' }))).toMatchObject({ kind: 'ask', returnsTo: 'this computer (127.0.0.1:53682)' });
     expect(consentModel(details({ redirect_uri: 'http://localhost:6274/oauth/callback' }))).toMatchObject({ kind: 'ask', returnsTo: 'this computer (localhost:6274)' });
     expect(consentModel(details({ redirect_uri: 'cursor://anysphere.cursor-mcp/oauth/callback' }))).toMatchObject({ kind: 'ask', returnsTo: 'an app on this device (cursor://anysphere.cursor-mcp)' });
@@ -155,9 +155,9 @@ describe('what the person is shown before they decide', () => {
       redirectUri: CALLBACK,
       asked: 'a sign-in token, your name and picture, your phone number',
     });
-    expect(consentModel(details({ scope: 'email offline_access' }))).toMatchObject({ kind: 'refuse', asked: '“offline_access”' });
     // Scopes are told apart by their exact letters.
     expect(consentModel(details({ scope: 'EMAIL' }))).toMatchObject({ kind: 'refuse', asked: '“EMAIL”' });
+    expect(consentModel(details({ scope: 'OFFLINE_ACCESS' }))).toMatchObject({ kind: 'refuse', asked: '“OFFLINE_ACCESS”' });
     expect(consentModel(details({ scope: 'profile profile phone' }))).toMatchObject({ kind: 'refuse', asked: 'your name and picture, your phone number' });
     // What an app wrote there is shown as words, cut to a length, never as markup or hidden characters.
     const odd = consentModel(details({ scope: `<img\u202esrc=x> ${'x'.repeat(500)} ${Array.from({ length: 40 }, (_, n) => `s${n}`).join(' ')}` }));
@@ -170,6 +170,29 @@ describe('what the person is shown before they decide', () => {
     for (const scope of [undefined, null, 7, ['email'], { email: true }]) expect(consentModel(details({ scope })), JSON.stringify(scope)).toEqual({ kind: 'broken' });
     expect(WORDS.tooMuch('Claude', 'your phone number')).toBe('Claude asks for more than Scribe gives to other apps: your phone number. It cannot be connected this way.');
     expect(WORDS.back).toBe('Go back to the app');
+  });
+
+  it('lets an app ask to stay connected, and says so (Perce, 1 Jan 2027)', () => {
+    // Claude Code asks for `offline_access`: a refresh token, so it stays connected. Auth gives one
+    // with `email` alone too, so allowing it widens nothing; the page only says it plainly.
+    expect(consentModel(details({ scope: 'email' }))).toMatchObject({ kind: 'ask', staysConnected: false });
+    expect(consentModel(details({ scope: 'email offline_access' }))).toEqual({
+      kind: 'ask',
+      appName: 'Claude',
+      returnsTo: 'claude.ai',
+      email: 'perce@example.com',
+      redirectUri: CALLBACK,
+      staysConnected: true,
+    });
+    expect(consentModel(details({ scope: 'offline_access' }))).toMatchObject({ kind: 'ask', staysConnected: true });
+    expect(consentModel(details({ scope: ' offline_access  email ' }))).toMatchObject({ kind: 'ask', staysConnected: true });
+    // Anything else beside it is still refused, and only what is refused is named.
+    expect(consentModel(details({ scope: 'email offline_access profile' }))).toMatchObject({ kind: 'refuse', asked: 'your name and picture' });
+    expect(consentModel(details({ scope: 'openid offline_access' }))).toMatchObject({ kind: 'refuse', asked: 'a sign-in token' });
+    expect(WORDS.asks('Claude Code', true)).toBe(
+      'Claude Code wants to read your saves, Areas and reminders. It will see your email address. It cannot add, change or delete anything. It asks to stay connected without signing in again.',
+    );
+    expect(WORDS.asks('Claude', false)).toBe(WORDS.asks('Claude'));
   });
 
   it('shows an app’s name as the app wrote it, cut to a length, never as markup', () => {
@@ -216,7 +239,7 @@ describe('what the page sends to Auth', () => {
 
   it('asks Auth what the request is, as the signed-in person', async () => {
     const { sent, connect } = recorder(() => ({ status: 200, body: details() }));
-    expect(await connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: true, model: { kind: 'ask', appName: 'Claude', returnsTo: 'claude.ai', email: 'perce@example.com', redirectUri: CALLBACK } });
+    expect(await connect.authorization(AUTHORIZATION, ACCESS)).toEqual({ ok: true, model: { kind: 'ask', appName: 'Claude', returnsTo: 'claude.ai', email: 'perce@example.com', redirectUri: CALLBACK, staysConnected: false } });
     expect(sent[0]).toMatchObject({ url: `${URL_}/auth/v1/oauth/authorizations/${AUTHORIZATION}`, method: 'GET' });
     expect(sent[0].headers).toMatchObject({ apikey: KEY, Authorization: `Bearer ${ACCESS}` });
 

@@ -158,7 +158,7 @@ function start() {
       allow.onclick = null;
       deny.textContent = WORDS.back;
     } else {
-      el('consent-asks').textContent = WORDS.asks(model.appName);
+      el('consent-asks').textContent = WORDS.asks(model.appName, model.staysConnected);
       el('consent-returns').hidden = false;
       el('consent-stays').hidden = false;
       allow.hidden = false;

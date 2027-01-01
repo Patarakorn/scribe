@@ -8,7 +8,8 @@
 //   - The person is asked only when the request names the app, where it sends them back to, and
 //     whose account is signed in.
 //   - An app gets what the page says and no more: a request that asks Auth for anything beyond
-//     the account's email address (a name, a phone number, a sign-in token) cannot be allowed.
+//     the account's email address and staying connected (a name, a phone number, a sign-in token)
+//     cannot be allowed.
 //   - Nothing happens without a tap. An app the person allowed before is still asked about.
 //   - The browser is sent only to the address Auth answers with, and only when that is the
 //     address the request named.
@@ -23,8 +24,9 @@ export const WORDS = {
   password: 'Password',
   signIn: 'Sign in',
   signOut: 'Sign out',
-  /** @param {string} app */
-  asks: (app) => `${app} wants to read your saves, Areas and reminders. It will see your email address. It cannot add, change or delete anything.`,
+  /** @param {string} app @param {boolean} [staysConnected] Whether the app asked to stay connected (`offline_access`). */
+  asks: (app, staysConnected = false) =>
+    `${app} wants to read your saves, Areas and reminders. It will see your email address. It cannot add, change or delete anything.${staysConnected ? ' It asks to stay connected without signing in again.' : ''}`,
   /** @param {string} where */
   again: (where) => `You allowed this app before. If you continue, you go back to ${where}.`,
   /** @param {string} app @param {string} asked */
@@ -125,8 +127,12 @@ function whereTo(url) {
   return `an app on this device (${url.protocol}//${url.host})`;
 }
 
-/** The one thing Auth is asked to give an app besides the token: the account's email address, which the token carries anyway. */
-const GIVEN = new Set(['email']);
+/**
+ * What an app may ask Auth for: the account's email address, which the token carries anyway, and
+ * `offline_access`, to stay connected (allowed by Perce on 1 Jan 2027). Auth hands an app a
+ * refresh token whether or not it asks for that, so the second widens nothing; the page says it.
+ */
+const GIVEN = new Set(['email', 'offline_access']);
 /** The other scopes Auth knows, in words. Any other is shown by its own name. */
 const SCOPE_WORDS = new Map([
   ['openid', 'a sign-in token'],
@@ -151,7 +157,7 @@ function askedBeyond(scope) {
  *   refuse  the app asked for more than Scribe gives, and the only way on is back to the app, refused;
  *   broken  the request cannot be shown safely.
  * @param {any} details
- * @returns {{ kind: 'ask', appName: string, returnsTo: string, email: string, redirectUri: string } | { kind: 'refuse', appName: string, returnsTo: string, email: string, redirectUri: string, asked: string } | { kind: 'again', url: string, returnsTo: string } | { kind: 'broken' }}
+ * @returns {{ kind: 'ask', appName: string, returnsTo: string, email: string, redirectUri: string, staysConnected: boolean } | { kind: 'refuse', appName: string, returnsTo: string, email: string, redirectUri: string, asked: string } | { kind: 'again', url: string, returnsTo: string } | { kind: 'broken' }}
  */
 export function consentModel(details) {
   if (details === null || typeof details !== 'object') return { kind: 'broken' };
@@ -168,7 +174,8 @@ export function consentModel(details) {
   if (typeof details.scope !== 'string') return { kind: 'broken' };
   const asked = askedBeyond(details.scope);
   const request = { appName, returnsTo: whereTo(redirect), email, redirectUri: details.redirect_uri };
-  return asked === '' ? { kind: 'ask', ...request } : { kind: 'refuse', ...request, asked };
+  if (asked !== '') return { kind: 'refuse', ...request, asked };
+  return { kind: 'ask', ...request, staysConnected: details.scope.split(/\s+/).includes('offline_access') };
 }
 
 /**
