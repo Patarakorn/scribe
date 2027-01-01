@@ -71,6 +71,12 @@ describe('spokenRemindersPrompt', () => {
 describe('fakeSpokenRemindersRaw (the stand-in model)', () => {
   const rows = (text: string) => normalizeDrafts(fakeSpokenRemindersRaw({ text, today: TODAY })).map((draft) => draftToRow(draft, NOW, tz));
 
+  it('finds no reminder in a remark that asks for nothing', () => {
+    expect(rows('the weather is nice today')).toEqual([]);
+    expect(rows("it's raining again")).toEqual([]);
+    expect(rows('I am tired')).toEqual([]);
+  });
+
   it('"gym every day except Sunday at 7am" is one reminder, weekly Monday to Saturday at seven', () => {
     const raw = fakeSpokenRemindersRaw({ text: 'gym every day except Sunday at 7am', today: TODAY });
     expect(raw).toEqual({ reminders: [{ title: 'Go to the gym', due_date: null, due_time: '07:00', repeat: { every: 'week', weekdays: ['MO', 'TU', 'WE', 'TH', 'FR', 'SA'] } }] });

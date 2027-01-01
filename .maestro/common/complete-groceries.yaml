@@ -1,0 +1,19 @@
+appId: com.percemato.scribe
+name: complete-groceries
+---
+# M18: Scribe no longer suggests a reminder the person already has. Flows 09, 45 and 115 each
+# capture the same grocery list on `owner` and wait for "Buy groceries" to be suggested, so the
+# ones that add it complete it again at the end: a done reminder is not one the person still has.
+- tapOn:
+    id: tab-reminders
+- tapOn:
+    id: tile-all
+- repeat:
+    while:
+      visible: 'Complete Buy groceries'
+    commands:
+      - tapOn: 'Complete Buy groceries'
+      - waitForAnimationToEnd
+- assertNotVisible: 'Complete Buy groceries'
+- tapOn:
+    id: reminders-back

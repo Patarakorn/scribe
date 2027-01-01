@@ -1240,6 +1240,8 @@ const WHEN_WORDS = [
   /\bat \d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?/gi,
 ];
 const FILLER = /^(?:um+|uh+|hmm+|er+|okay|ok|so|nothing|never ?mind)$/i;
+/** A remark, not an ask: "the weather is nice today", "I am tired". The real model reads these as no reminder too. */
+const REMARK = /^(?:the|it|it's|its|this|that|there|i'm|i am|we're|we are|today is)\b/i;
 /** What the stand-in turns a bare noun into: "gym" is a place to go. */
 const SPOKEN_TITLES: Record<string, string> = { gym: 'Go to the gym' };
 
@@ -1259,7 +1261,7 @@ function spokenClauses(text: string): string[] {
 function spokenDraft(clause: string, today: string): { title: string; due_date: string | null; due_time: string | null; repeat: unknown } | null {
   const words = clause.toLowerCase().replace(/^(?:please\s+)?remind me(?:\s+to)?\s+/, '').replace(/^to\s+/, '');
   const bare = stripWhen(words);
-  if (!bare || FILLER.test(bare)) return null;
+  if (!bare || FILLER.test(bare) || (!/^(?:please\s+)?remind me\b/i.test(clause.trim()) && REMARK.test(bare))) return null;
   const title = SPOKEN_TITLES[bare] ?? capitalize(bare);
 
   let repeat: { every: 'day' | 'week' | 'month'; weekdays: string[] | null } | null = null;
