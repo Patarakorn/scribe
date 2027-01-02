@@ -23,7 +23,7 @@ Load the matching skill before starting work in its area:
 Skills from GitHub are pinned in `skills-lock.json`. Update them with `npx skills update -p`.
 
 ## Checks
-Run the cheapest check that can catch the mistake, and the full screen-test suite once.
+Run the cheapest check that can catch the mistake, and the full screen-test suite once. These checks are the gate before a task is done; they take the place of the `npx @expo/agent-cli smoke --ios` gate in `AGENTS.md`. "Smoke" below means `npm run e2e -- --smoke`.
 - **After every change:** `npm run check` (types for the app and the workers, lint, unit tests, Edge Function tests, together in about 5 s). `npm run test:db` when a migration or policy changed.
 - **After a fix to a screen:** only that part of the app, `npm run e2e -- --tags <area>` (`auth`, `capture`, `areas`, `saves`, `ask`, `reminders`, `links`, `recording`, `profile`; `journey` for the five end-to-end walks) or single flows by number (`npm run e2e -- 37 38`), then `npm run e2e -- --smoke` (ten flows, one per part of the app).
 - **Once, before the pull request:** the whole suite, `npm run e2e -- --lanes 3` (about 11 min on three simulators, 30 on one), started in the background. A failure does not stop the run; rerun what failed with `npm run e2e -- --failed`, not the whole suite.
@@ -31,7 +31,7 @@ Run the cheapest check that can catch the mistake, and the full screen-test suit
 - Test by hand as the `walk` account (`npm run seed:walk`): the screen tests never touch it, so a run in the background does not change what is on screen. The `prep` account (`npm run seed:prep`) holds the offers to combine and to link; the screen tests seed it again when they use it. The `capped`, `longday` and `leaver` accounts (`npm run seed:edge`) are at the day's capture limit, at the day's recording limit, and there to be deleted.
 - After `npm run seed:walk` or `seed:edge`, sign out and in again on the development simulator: seeding sets the password again, which ends that account's sessions, and Ask, capture and account deletion then answer 401 until you do.
 - Release: `eas.json` and `docs/RELEASE.md`. No EAS build is started without Perce asking for it.
-- **M11 to M16 were built in a cloud session** (plan: `docs/PLAN-M10-M16.md`) and checked on the Mac on 30 and 31 Dec 2026; what was found is in each milestone's section of `docs/DEVIATIONS.md`. `docs/verify/m11.md` to `m16.md` now hold only what needs the hosted project, a phone or Perce, with each milestone's deploy steps: read the one for a milestone before deploying it.
+- `docs/verify/m<NN>.md` (from M11 on) holds what a milestone still needs on the hosted project, a phone or from Perce, with its deploy steps: read the one for a milestone before deploying it. What each milestone's checks found is in its section of `docs/DEVIATIONS.md`.
 - In a cloud session (Linux, no simulator): `scripts/cloud-stack.sh setup` once, then `scripts/cloud-stack.sh db -- supabase test db` and `scripts/cloud-stack.sh run -- node scripts/acceptance-m7.mjs --local`. What cannot be checked there is written down in `docs/verify/`, as its README says.
 
 ## Rules
