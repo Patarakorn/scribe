@@ -16,8 +16,7 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Expo Services
 
-- Use Expo Build (`eas build`, formerly EAS Build) to build and sign the app in the cloud without local Xcode or Android Studio.
-- Use Expo Submit (`eas submit`, formerly EAS Submit) to submit builds to the app stores.
+- Release and store builds use Expo Build (`eas build`, formerly EAS Build) and Expo Submit (`eas submit`, formerly EAS Submit), started only when Perce asks (CLAUDE.md, Checks). Local builds use `npx @expo/agent-cli dev --ios` and `npm run e2e:build`.
 - Use Expo Update (`eas update`, formerly EAS Update) to ship over-the-air updates.
 
 Run EAS CLI as `bunx eas-cli <command>` in Bun projects or `npx eas-cli@latest <command>` otherwise. Use that form wherever the docs show `eas <command>`.
@@ -28,7 +27,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library, run `npx @expo/agent-cli status` to learn whether the app is compatible with Expo Go or needs a development build.
 - Install packages with `npx @expo/agent-cli install <package>`, never with npm, yarn, pnpm, or bun add. It resolves SDK-compatible versions.
-- Before you declare a task done, run `npx @expo/agent-cli typecheck` and `npx @expo/agent-cli lint`.
+- Before you declare a task done, run `npm run check` (types for the app and the workers, lint and tests; see CLAUDE.md, Checks).
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies.
 
 <!-- BEGIN EXPO AGENT CLI MANAGED BLOCK -->
