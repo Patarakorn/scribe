@@ -77,7 +77,7 @@ export function normalizeCoverPick(raw: unknown, fixedStyle: CoverStyle | null):
   return { subject: text, style: fixedStyle ?? (isCoverStyle(style) ? style : 'painting'), focus: FOCUS.test(where) ? where : 'center' };
 }
 
-export const COVER_PICK_INSTRUCTIONS = `You choose what to paint on the cover of a folder in a personal notebook app. You are given the folder's name, its emoji and the titles of a few things saved in it. Answer in JSON only.
+export const COVER_PICK_INSTRUCTIONS = `You choose what to paint on the cover of a folder in a personal notebook app. You are given the folder's name, its emoji and the titles of a few things saved in it.
 
 subject: one sentence describing a single calm, concrete scene or object that stands for the folder as a whole. No people's faces, no brands, no text or signs, nothing from a film, show or game. Prefer an everyday object or place over an abstract idea.
 style: "painting", "print" or "sketch", whichever suits the subject.

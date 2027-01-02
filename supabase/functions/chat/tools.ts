@@ -347,10 +347,10 @@ export function chatTools(context: ToolContext, run: ToolRun): ToolSet {
       'Change a reminder: its title, day, time or how it repeats. Use the id from create_reminder or list_reminders.',
       z.object({
         reminder_id: Uuid,
-        title: z.string().trim().min(1).max(120).nullable().optional(),
-        due_date: Day.nullable().optional(),
-        due_time: Time.nullable().optional(),
-        when_phrase: z.string().max(80).nullable().optional(),
+        title: z.string().trim().min(1).max(120).nullable().optional().describe('The new title. Leave out to keep it.'),
+        due_date: Day.nullable().optional().describe('The new day, YYYY-MM-DD; null takes the day off. Leave out to keep it.'),
+        due_time: Time.nullable().optional().describe('The new time, HH:MM in 24 hours; null takes the time off. Leave out to keep it.'),
+        when_phrase: z.string().max(80).nullable().optional().describe('The person’s own words for the new time: "Friday evening".'),
         repeat: RepeatInput.nullable().optional().describe('How it repeats from now on; null to make it happen once. Leave out to keep it as it is.'),
       }),
       async (input) => {
