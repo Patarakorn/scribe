@@ -47,7 +47,7 @@ export type AreaSummaryInput = {
 };
 
 export function areaSummaryPrompt(input: AreaSummaryInput): { instructions: string; text: string } {
-  const instructions = `You keep a short description of what one folder in a personal notebook app holds. Answer in JSON only.
+  const instructions = `You keep a short description of what one folder in a personal notebook app holds.
 
 You are given the folder's name, its description so far, and one save that was just filed in it.
 summary: the description, updated. One or two plain sentences, at most ${AREA_SUMMARY_MAX} characters, saying what kinds of things go in this folder and what they are for.

@@ -31,7 +31,7 @@ export const REFILE_JSON_SCHEMA = {
 } as const;
 
 export function refilePrompt(input: { saves: readonly RefileSave[]; areas: readonly AreaRef[]; deletedName: string; language?: string }): { instructions: string; text: string } {
-  const instructions = `You re-file saves in a personal notebook app. The person deleted the folder these saves were in. Answer in JSON only.
+  const instructions = `You re-file saves in a personal notebook app. The person deleted the folder these saves were in.
 
 For each save, give the key of the one existing Area where it clearly belongs, or null when none fits.
 new_area: when at least one save fits no Area, propose exactly one new Area for those saves: a short everyday name of one or two words (in Title Case when the language has capital letters), and one emoji. Otherwise null.

@@ -1,6 +1,6 @@
 // GENERATED from packages/shared/src/models.ts by scripts/sync-shared.mjs. Do not edit: change the source and run `npm run sync:shared`.
 // The only place model IDs live (PRD working agreement 4, section 3.6).
-// Items marked "verify" must be checked against the provider's docs when their milestone starts.
+// When an ID here changes, check it against the provider's docs and note the date beside it, as `image` and `transcription` do.
 
 export const MODELS = {
   /** Chat agent, writing, combining saves. */

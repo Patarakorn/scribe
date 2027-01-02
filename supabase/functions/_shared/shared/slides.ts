@@ -149,7 +149,7 @@ function deckText(slides: readonly SlideIn[]): string {
 }
 
 export function slideMatchPrompt(input: SlideMatchInput): { instructions: string; text: string } {
-  const instructions = `You match the slides of a lecture to the recording of that lecture, for a personal notebook app. You are given the slides in order, and the transcript as lines that each start with a time. Answer in JSON only.
+  const instructions = `You match the slides of a lecture to the recording of that lecture, for a personal notebook app. You are given the slides in order, and the transcript as lines that each start with a time.
 
 slides: for each slide the speaker talked about, when they started talking about it, in the order of the slides.
 - n: the slide's number, as given.

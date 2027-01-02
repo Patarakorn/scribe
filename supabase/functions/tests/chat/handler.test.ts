@@ -335,6 +335,29 @@ Deno.test('chat: update_reminder can set a repeat and take it away', async () =>
   assertEquals(never.tables.reminders[0].repeat_rule, null);
 });
 
+Deno.test('chat: update_reminder keeps a field left out and takes off one given as null', async () => {
+  const b = backend({
+    steps: [
+      { calls: [{ tool: 'create_reminder', input: { title: 'Gym', due_date: '2026-12-27', due_time: '18:00' } }] },
+      { text: 'Done.' },
+    ],
+  });
+  await read(await handleChat(post(ask('remind me Sunday at 6 to go to the gym')), b.deps));
+  const id = b.tables.reminders[0].id as string;
+
+  // A new title alone: the day and the time stay as they were.
+  const renamed = backend({ steps: [{ calls: [{ tool: 'update_reminder', input: { reminder_id: id, title: 'Leg day' } }] }, { text: 'Renamed.' }] });
+  renamed.tables.reminders.push({ ...b.tables.reminders[0] });
+  await read(await handleChat(post(ask('call it leg day')), renamed.deps));
+  assertEquals([renamed.tables.reminders[0].title, renamed.tables.reminders[0].due_date, renamed.tables.reminders[0].due_time], ['Leg day', '2026-12-27', '18:00']);
+
+  // A time given as null is taken off; the day stays.
+  const untimed = backend({ steps: [{ calls: [{ tool: 'update_reminder', input: { reminder_id: id, due_time: null } }] }, { text: 'No time now.' }] });
+  untimed.tables.reminders.push({ ...renamed.tables.reminders[0] });
+  await read(await handleChat(post(ask('any time that day')), untimed.deps));
+  assertEquals([untimed.tables.reminders[0].due_date, untimed.tables.reminders[0].due_time ?? null], ['2026-12-27', null]);
+});
+
 Deno.test('chat: answers a video question with a media card at a moment', async () => {
   const b = backend();
   const answer = await read(await handleChat(post(ask('that YouTube video on agent harnesses')), b.deps));
